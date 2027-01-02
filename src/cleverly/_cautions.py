@@ -667,7 +667,7 @@ def _kind(c: Caution) -> tuple:
         detail,
         c.line if c.code.startswith("few_") or c.code == "poor_overlap" else None,
         c.non_events,
-        c.level_outcome and c.level_outcome[0],
+        (c.where, c.level_outcome) if c.level_outcome else None,
     )
 
 

@@ -1295,7 +1295,9 @@ def test_hidden_variance_compatibility_and_median() -> None:
     for item, action in (
         (high, "added"),
         (_median(high, high), "added"),
-        (_median(low, high), "added"),
+        (_median(low, high), ""),
+        (_median(low, high, low), ""),
+        (_median(high, low, high), "added"),
         (_median(single, single), "added"),
     ):
         assert [note for note in item.assumptions if "Variance for unseen outcomes" in note] == (
@@ -2273,8 +2275,8 @@ def test_allowance_for_missing_outcomes_is_no_caution_by_itself():
             PolynomialFeatures(2, interaction_only=True), logistic_regression(C=1e6)
         )
 
-    for repeats in (1, 3):
-        fit = (
+    def fit_for(repeats, names):
+        return (
             TMLE(
                 outcome_learner=learner(),
                 treatment_learner=logistic_regression(C=1e6),
@@ -2284,11 +2286,15 @@ def test_allowance_for_missing_outcomes_is_no_caution_by_itself():
                 repeats=repeats,
                 random_state=1,
                 simultaneous=False,
-                estimands=("ey0", "ey1", "ate", "rr", "par", "paf"),
+                estimands=names,
             )
             .fit(frame, outcome="Y", treatment="A", delta="R", covariates=["W"])
             .single()
         )
+
+    names = ("ate", "rr", "or", "par", "paf")
+    for repeats in (1, 3):
+        fit = fit_for(repeats, ("ey0", "ey1", "ey_obs", *names))
         wide = fit["ey1"]
         assert wide.std_error > 1.2 * wide._overlap_se
         for name in ("ey1", "ate", "rr"):
@@ -2302,3 +2308,118 @@ def test_allowance_for_missing_outcomes_is_no_caution_by_itself():
             (reading,) = wide._readings
             assert reading.bias / wide._overlap_se > 0.65 > reading.bias / wide.std_error
             assert "limits_bind" not in {c.code for c in wide.cautions}
+
+        difference = fit.contrast(lambda x: x[0] - x[1], ["ey_obs", "ey0"])
+        assert difference.std_error == pytest.approx(fit["par"].std_error)
+        for item in (
+            difference,
+            fit.contrast(lambda x: x[0] - x[1], ["ey_obs", "ey1"]),
+            fit.ratio("ey_obs", "ey0"),
+            fit.ratio("ey0", "ey_obs", kind="or"),
+        ):
+            assert not any(c.where == "hidden variance" for c in item.cautions)
+            assert not any("unseen outcomes" in note for note in item.assumptions)
+
+        only = fit_for(repeats, names)
+        for name in names:
+            assert set(only[name].cautions) == set(fit[name].cautions)
+            assert only[name].assumptions == fit[name].assumptions
+
+
+def test_restored_ratio_keeps_both_arm_counts():
+    from cleverly.estimators import TMLE
+    from cleverly.interventions import Rule, Static
+    from cleverly.learners._sklearn_logistic import logistic_regression
+    from tests.unit.test_level_mean import data
+
+    fit = (
+        TMLE(
+            interventions=[
+                Rule(lambda d: (d["W"] > 0.7).astype(int), "rule", rule_kind="known"),
+                Static(0),
+            ],
+            outcome_learner=logistic_regression(),
+            treatment_learner=logistic_regression(),
+            cross_fit=False,
+            simultaneous=False,
+            random_state=918267,
+        )
+        .fit(
+            data(np.random.default_rng(43), 100, 0.3, 0),
+            outcome="Y",
+            treatment="A",
+            covariates=["W"],
+        )
+        .single()
+    )
+    names = ("ey_regime[rule]", "ey_regime[always 0]")
+    for kind in ("rr", "or"):
+        for order in (names, names[::-1]):
+            ratio = fit.ratio(*order, kind=kind)
+            assert ratio._restored
+            counts = [m for m in ratio.cautions if m.code == "few_rows"]
+            assert [m.where for m in counts] == [f"{name} arm" for name in order]
+            assert all(m in fit[name].cautions for m, name in zip(counts, order, strict=True))
+
+
+def test_longitudinal_contrasts_carry_the_findings_of_both_plans():
+    """A difference or ratio of two plans misses no kind of finding, in either order."""
+    from tests.unit import test_longitudinal_truncation_refit as panel
+
+    frame, _ = panel.make_longitudinal(n=140, seed=17)
+    for options in ({"n_folds": 1}, {"n_folds": 2, "repeats": 3}):
+        fit = panel.LTMLE({"always": 1, "never": 0}, **{**panel.SETTINGS, **options}).fit(
+            frame, **panel.COLUMNS
+        )
+        pair = ("ey_regimen[always]", "ey_regimen[never]")
+        # Several splits keep one reading of each kind, so places may differ there.
+        each = (lambda m: (m.code, m.where)) if options["n_folds"] == 1 else (lambda m: m.code)
+        expected = {each(m) for name in pair for m in fit[name].cautions}
+        assert "poor_overlap" in {m.code for name in pair for m in fit[name].cautions}
+        notes = {note for name in pair for note in fit[name].assumptions}
+        contrasts = [fit["ate_regimen[always vs never]"]] + [
+            fit.ratio(*order, kind=kind) for kind in ("rr", "or") for order in (pair, pair[::-1])
+        ]
+        for contrast in contrasts:
+            assert {each(m) for m in contrast.cautions} == expected
+            assert notes <= set(contrast.assumptions)
+
+
+def test_a_contrast_over_several_splits_keeps_the_count_over_all_splits():
+    """The report counts an arm after pooling, and a contrast taken later reads that count."""
+    import pandas as pd
+
+    from cleverly.estimators import TMLE
+    from cleverly.learners._sklearn_logistic import logistic_regression
+
+    rng = np.random.default_rng(900)
+    w, a = rng.normal(size=160), rng.binomial(1, 0.09, 160)
+    frame = pd.DataFrame({"W": w, "A": a, "Y": rng.binomial(1, 0.4, 160)})
+    fit = (
+        TMLE(
+            outcome_learner=logistic_regression(),
+            treatment_learner=logistic_regression(),
+            n_folds=2,
+            repeats=3,
+            random_state=1,
+            simultaneous=False,
+            estimands=("ey0", "ey1", "ate", "rr"),
+        )
+        .fit(frame, outcome="Y", treatment="A", covariates=["W"])
+        .single()
+    )
+
+    def counts(estimate):
+        return [m.count for m in estimate.cautions if m.code == "few_rows"]
+
+    (count,) = counts(fit["ey1"])
+    assert not any(counts(draw.estimates["ey1"]) for draw in fit._repeats)
+    assert counts(fit["ey0"]) == []
+    pair = ("ey1", "ey0")
+    for item in (
+        fit["ate"],
+        fit["rr"],
+        fit.contrast(lambda x: x[0] - x[1], pair),
+        *(fit.ratio(*order, kind=kind) for order in (pair, pair[::-1]) for kind in ("rr", "or")),
+    ):
+        assert counts(item) == [count]

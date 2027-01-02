@@ -1362,6 +1362,7 @@ class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
                 self._draws_of(chosen, "contrast()"),
                 per_draw,
                 reported_inputs={key: self.estimates[key] for key in chosen},
+                counted={key: self.estimates[key] for key in chosen},
                 transform=transform,
                 cluster=self.data.cluster,
             )
@@ -1559,6 +1560,7 @@ class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
             median = median_derived(
                 self._draws_of((numerator, denominator), "ratio()"),
                 per_draw,
+                counted={key: self.estimates[key] for key in (numerator, denominator)},
                 cluster=self.data.cluster,
             )
             median = correction.applied(median)

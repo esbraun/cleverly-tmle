@@ -1160,6 +1160,15 @@ _DEFAULT_DIFFERENCE = cast(Scale, _DefaultDifference("difference"))
 _UNCHECKED = "Hidden outcomes were not checked for this contrast of derived estimates."
 
 
+def _policy_input(item: ParameterEstimate) -> bool:
+    """Distinguish a dropped policy allowance from a missing-outcome allowance."""
+    return (
+        item._policy_added
+        or item._split_policy_added
+        or (item._inherited_flag == _DROPPED_REASON and not item._missing_drop)
+    )
+
+
 def _input_reason(inputs: Sequence[ParameterEstimate]) -> str:
     if len(inputs) == 2 and any(
         item.scale != "level"
@@ -1304,7 +1313,15 @@ def policy_contrast(
             "p-value give no evidence of no effect."
         )
     bound = hidden_variance(one, zero, estimate.alpha, (float(slopes[0]), float(slopes[1])))
-    part = _PolicyInterval(bound, one.decisions, max(x.variance for x in inputs), reason)
+    # With one natural-course input hidden_variance calls observed_variance,
+    # just as attributable does for the native difference and fraction.
+    part = _PolicyInterval(
+        bound,
+        one.decisions,
+        max(x.variance for x in inputs),
+        reason,
+        missing=(one.response is None) != (zero.response is None),
+    )
     return replace(estimate, _contrast=part, skew_interval=active or estimate.skew_interval)
 
 
@@ -1566,6 +1583,7 @@ def smooth_contrast(
             _event_hits=_event_union(inputs),
             _unspecified_contrast=implicit,
             _inherited_flag=_input_reason(inputs),
+            _missing_drop=not any(map(_policy_input, inputs)),
             sampled_clusters=fewest_sampled_clusters(inputs),
             score_offset=offset,
         ),
@@ -2160,6 +2178,7 @@ def transform_estimate(
         _event_df=estimate._event_df,
         _incidence=estimate._incidence,
         _inherited_flag=_input_reason([estimate]) if estimate._contrast is None else "",
+        _missing_drop=not _policy_input(estimate),
         _unspecified_contrast=estimate._unspecified_contrast and estimate.components is None,
         score_offset=slope * estimate.score_offset,
         # The slope is one constant, so the variance ratio is the source estimate's.
@@ -2235,6 +2254,7 @@ def median_derived(
     *,
     indexed: Callable[[int, Mapping[str, ParameterEstimate]], ParameterEstimate] | None = None,
     reported_inputs: Mapping[str, ParameterEstimate] | None = None,
+    counted: Mapping[str, ParameterEstimate] | None = None,
     transform: Transform | None = None,
     cluster: Any = None,
 ) -> ParameterEstimate:
@@ -2260,6 +2280,9 @@ def median_derived(
         returns an untransformed estimate when ``transform`` is given.
     reported_inputs : mapping of str to ParameterEstimate or None, default=None
         Input medians whose flags apply to the derived report.
+    counted : mapping of str to ParameterEstimate or None, default=None
+        Input medians whose findings read after pooling, such as the count of followers over
+        all splits, apply to the derived report. No split holds such a finding.
     indexed : callable or None, default=None
         ``function`` for a caller that also reads the draw's own record: it takes the draw's
         index, counted from 0, and then the draw's estimates.  Pass one of the two.
@@ -2329,6 +2352,14 @@ def median_derived(
     results = _with_fewest_rows_support(results)
     stamped = with_precedent_status([{name: result} for result in results])
     median = median_estimates(stamped)[name]
+    pooled = [
+        item
+        for key, estimate in (counted or {}).items()
+        for item in estimate.cautions
+        if not any(item in draw[key].cautions for draw in per_draw if key in draw)
+    ]
+    if pooled:
+        median = replace(median, cautions=annotations_for.merge((*median.cautions, *pooled)))
     if any(part._inherited_flag == _UNCHECKED for part in results):
         return replace(median, _inherited_flag=_UNCHECKED)
     inputs = reported_inputs or {}
@@ -2347,7 +2378,12 @@ def median_derived(
             and not any(e._contrast for e in unmapped)
         )
     ):
-        return replace(median, _inherited_flag=_DROPPED_REASON)
+        # Preserve the support record, but only warn for a dropped policy addition.
+        policy = any(
+            2 * sum(_policy_input(draw[key]) and not draw[key]._flag for draw in per_draw) >= total
+            for key in inputs
+        ) or (transform is not None and 2 * sum(map(_policy_input, unmapped)) >= total)
+        return replace(median, _inherited_flag=_DROPPED_REASON, _missing_drop=not policy)
     return median
 
 
@@ -2823,6 +2859,7 @@ def ratio_contrast(
         covariance rules or statuses, when required cluster codes are missing, or when
         a level is outside the domain of the log.
     """
+    reported = estimates
     estimates = {k: v._as_input() for k, v in estimates.items()}
     chosen = select_estimates(estimates, (numerator, denominator))
     for key in chosen:
@@ -3016,8 +3053,12 @@ def ratio_contrast(
                 arm_ratio=arm_ratio,
             )
             if candidate.supplies_inference and candidate._contrast is not None:
+                # The private means predate the findings on the reported arms.
+                sources = [reported[numerator], reported[denominator], candidate]
                 paid = replace(
                     candidate,
+                    cautions=annotations_for.findings(sources),
+                    assumptions=annotations_for.notes(sources),
                     _ratio_pair=(top, bottom, kind),
                     _level_loss=result.inference,
                     _level_records=(top._record, bottom._record),
