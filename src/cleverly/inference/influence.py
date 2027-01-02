@@ -3424,6 +3424,15 @@ class ParameterEstimate:
             return None
         curve = np.asarray(self.influence_curve, dtype=float).reshape(-1)
         rows = carrying_rows(curve)
+        if (
+            self._level_loss is not None
+            and self.components is not None
+            and 0 < self._unit < 1
+            and self.variance >= np.finfo(float).tiny
+        ):
+            # Both moment ratios cancel the scale. An exact binary shift keeps the
+            # third and fourth powers from underflowing at small time spacings.
+            curve = np.ldexp(curve, -math.frexp(self._unit)[1])
         if self.covariance_rule == "second_moment":
             return curve, rows, False
         if self.covariance_rule == "fold_evaluated":
