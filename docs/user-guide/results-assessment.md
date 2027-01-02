@@ -46,7 +46,10 @@ can lose its interval even if each risk has one. Saving and loading the result
 preserves the information needed to check a new sum. A [hazard risk](inference.md#when-one-treatment-group-has-just-one-outcome-value) can also keep its interval when a treatment group has zero events. Check each comparison separately.
 
 A saved fit can check a direct difference or ratio even when a mean has
-no interval. If the comparison has an interval only because it accounts
+no interval. When a comparison of time lost uses one risk per plan, the same
+comparison of survival time reverses the sign. For example, an interval of
+2 to 5 days lost becomes −5 to −2 days of survival. Ask for the difference
+directly from the saved risks. If the comparison has an interval only because it accounts
 for a constant level, transforming it later loses that interval. Check the transformed
 result's `supplies_inference` before reading limits.
 
