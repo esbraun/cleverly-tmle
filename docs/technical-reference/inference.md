@@ -408,6 +408,13 @@ people in all. With no events in that one follower, the 95% calculation
 allows a common risk of 0.975. On the scale of eight times the risk
 difference, the larger allowance reaches only 2.925 of the possible 4.875.
 
+The allowance for a level uses the weights of its observed followers. If by chance
+few people follow a plan that applies to many, those weights add up to less than the
+people they stand for. The allowance can then be smaller than an error that the sample
+does not rule out. This is a statement about one assignment of treatment. In 10,800
+simulated samples with groups of equal and very unequal size, the pairs that regained
+an interval covered in 4,169 of 4,201 samples, and in more than 96.6% in every setting.
+
 Add the entire excess over the node variance already included, even below
 the 1.3 cutoff. With several decisions a positive addition gives an
 `experimental` interval. A sparse level can still make it
