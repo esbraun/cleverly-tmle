@@ -1349,24 +1349,23 @@ def smooth_contrast(
         curve = _pair_weight * (curves[0] - curves[1])
     inputs = [estimates[key] for key in chosen]
     slopes = _delta_gradient(function, [item.psi for item in inputs], gradient=gradient)
-    # Only declared slopes establish a non-unit scale. Finite differences
-    # can approximate opposite weights even for a different estimand.
-    if (
-        _pair_weight is None
-        and gradient is not None
-        and scale == "difference"
-        and transform is None
+    # Decide the difference before changing its inference scale.
+    w = float(slopes[0])
+    level_pair = (
+        scale == "difference"
         and cluster is None
         and len(inputs) == 2
         and any(p._before_level for p in inputs)
         and all(p.scale == "level" and p.bounds == (0.0, 1.0) for p in inputs)
-    ):
-        w = float(slopes[0])
-        if (
-            w == -slopes[1] != 0
-            and abs(w) != 1
-            and abs(value / w - (inputs[0].psi - inputs[1].psi)) <= 1e-9
-        ):
+        and w != 0
+        and abs(slopes[1] / w + 1) <= 1e-9
+        and abs(value / w - (inputs[0].psi - inputs[1].psi)) <= 1e-9
+    )
+    pair_transform = transform if level_pair else None
+    if level_pair:
+        transform = None
+        # Numerical slopes can veto a pair but cannot certify a new spacing.
+        if _pair_weight is None and gradient is not None and w == -slopes[1] and abs(w) != 1:
             _pair_weight = w
             curve = w * (curves[0] - curves[1])
     if reference_of is not None and not stacked:
@@ -1558,26 +1557,16 @@ def smooth_contrast(
                     _level_hits=tuple(h for p in inputs for h in p._level_hits),
                 )
             return result
-        if (
-            cluster is None
-            and result.components
-            and any(p._before_level for p in inputs)
-            and np.allclose(
-                np.asarray(slopes) / result._unit,
-                [1.0, -1.0] if result.components[0] is inputs[0] else [-1.0, 1.0],
-                atol=1e-9,
-                rtol=0,
-            )
-        ):
+        if level_pair:
             from .influence import _level_difference, _matches_difference
 
-            a, b = result.components
-            # Hazard means can now both supply inference. The direct difference
-            # still needs its own decision, including when the stored pair failed.
             if result.supplies_inference:
                 result = replace(
                     result, inference=CONSTANT_NODE_STATUS, support=support_at(CONSTANT_NODE_STATUS)
                 )
+            if not result.components or abs(abs(w) / result._unit - 1) > 1e-9:
+                return result
+            a, b = result.components
             constant = (CONSTANT_NODE_STATUS, CONSTANT_ARM_CELL_STATUS)
             if result.inference not in constant or a._record is None or b._record is None:
                 return result
@@ -1678,6 +1667,8 @@ def smooth_contrast(
             return replace(
                 estimate, inference=CONSTANT_NODE_STATUS, support=support_at(CONSTANT_NODE_STATUS)
             )
+    if pair_transform is not None:
+        return transform_estimate(estimate, pair_transform, cluster=cluster)
     return estimate
 
 
