@@ -128,18 +128,13 @@ Adjusted for:  discharge_risk,
 Method:        targeted maximum
                likelihood (TMLE)
 ==============================================================================
-      estimate   std. error           95% CI    p-value   support
+      estimate   std. error           95% CI    p-value
 ------------------------------------------------------------------------------
-ate      1.513        0.046   [1.422, 1.604]    <0.0001   experimental
+ate      1.513        0.046   [1.422, 1.604]    <0.0001
 ==============================================================================
 Notes:
-[1] This fit has a feature the validation study of its kind does not cover, so
-    cleverly marks ate experimental. ate: No outcome bounds were declared.
-    Rare costs or other extreme outcomes may be absent from this sample. The
-    interval can miss the target even when observed skew is small. Check the
-    outcome tails against independent evidence before relying on this
-    interval. The numbers are computed as for a validated fit; read the
-    interval with more caution. The full summary gives the reason.
+[1] Assumptions: No outcome bounds were declared. Unseen extreme values can
+    make the interval miss.
 [2] The interval of ate is widened on the side where a skewed outcome makes
     misses more likely, so it need not be centred on the estimate. Its t
     distribution has 250 or more degrees of freedom, so it is close to the

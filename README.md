@@ -113,9 +113,9 @@ Adjusted for:  W1, W2, W3, W4           Outcome model:       linear regression
 Method:        targeted maximum         Treatment model:   logistic regression
                likelihood (TMLE)        Probability limits:  [0.01471, 0.9853]
 ==============================================================================
-      estimate   std. error           95% CI    p-value   support
+      estimate   std. error           95% CI    p-value
 ------------------------------------------------------------------------------
-ate      1.513        0.046   [1.422, 1.604]    <0.0001   experimental
+ate      1.513        0.046   [1.422, 1.604]    <0.0001
 ==============================================================================
 ```
 

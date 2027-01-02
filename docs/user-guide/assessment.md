@@ -374,7 +374,7 @@ quickstart fit it prints:
 ```text
 estimate   effective rows   skewness   SE uncertainty   coverage loss   flag
 ------------------------------------------------------------------------------
-ate                 612.8       0.02            0.034            .000      -
+ate                 596.8       0.02            0.034            .000      -
 ```
 
 The estimate is an average of one contribution per row. `effective rows` is how many equal

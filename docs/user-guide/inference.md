@@ -147,9 +147,9 @@ print(bootstrapped.summary())
 you name. On the quickstart fit the summary then adds:
 
 ```text
-      estimate   std. error           90% CI    p-value   support
+      estimate   std. error           90% CI    p-value
 ------------------------------------------------------------------------------
-ate      1.513        0.046   [1.437, 1.589]    <0.0001   experimental
+ate      1.513        0.046   [1.437, 1.589]    <0.0001
 ==============================================================================
 Bootstrap (iid resampling, 20 usable replicates)
       bootstrap SE   percentile 90% CI
