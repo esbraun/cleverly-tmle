@@ -1126,8 +1126,8 @@ class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         cluster-level covariance.
 
         Each estimate declares its ``covariance_rule``, and every selection size applies
-        that one rule, whose diagonal is each estimate's stored variance. The ordinary rule
-        is the sample covariance of the curves. A fold-evaluated CV-TMLE fit declares
+        that rule before corrections. The ordinary rule is the sample covariance of
+        the curves. A fold-evaluated CV-TMLE fit declares
         ``"fold_evaluated"``: the matrix its cross-validated variance is the diagonal of,
         which sums each validation fold's cluster-robust covariance on a clustered fit
         (:func:`~cleverly.inference.cluster.fold_evaluated_covariance`). The stacked
@@ -1135,9 +1135,12 @@ class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         mixes rules, or a raw second-moment selection on a clustered result, raises
         ``ValueError``.
 
-        The diagonal also holds any allowance for hidden outcomes, and the off-diagonal
-        entries do not. Use :meth:`contrast` for a difference: its allowance is its own, so
-        a variance rebuilt from this matrix can differ from the reported one.
+        Within a draw, any extra variance for hidden outcomes is added only to the
+        diagonal after leverage scaling. For ordinary fixed targets with inference
+        this gives ``std_error**2``, which can exceed ``variance``. The addition can
+        affect which draw is selected below.
+        For a fitted difference read its own standard error. A custom :meth:`contrast`
+        checks for hidden outcomes only where supported.
 
         On a fit whose :attr:`inference_status` supplies no inference, the matrix is the
         plug-in covariance of the reported curves. It is a diagnostic and it licenses no

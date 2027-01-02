@@ -1710,7 +1710,14 @@ def smooth_contrast(
         estimate = replace(estimate, transform=transform)
     else:
         estimate = level_difference(
-            _difference_of_means(estimate, inputs, slopes, _pair_weight, _unit_variance)
+            _difference_of_means(
+                estimate,
+                inputs,
+                slopes,
+                _pair_weight,
+                _unit_variance,
+                slope_atol=1e-9 if gradient is None else 0.0,
+            )
         )
     if any(item._incidence for item in inputs):
         leaves = _incidence.combine(inputs, slopes)
@@ -1844,12 +1851,52 @@ def _input_records(supports: Iterable[Support], own_target: bool) -> list[Suppor
     return [before_target_check(item) if own_target else item for item in supports]
 
 
+def _clustered_attributable_difference(
+    estimate: ParameterEstimate, left: ParameterEstimate, right: ParameterEstimate
+) -> ParameterEstimate:
+    """Recover the joint residual credit for a natural mean and a static arm."""
+    arm, natural = left._record, right._record
+    if arm is None or natural is None:
+        return estimate
+    if arm.response is not None:
+        arm, natural = natural, arm
+    if (
+        arm.response is not None
+        or natural.response is None
+        or natural.tilt is not None
+        or arm.tilt is not None
+        or arm.splits
+        or natural.splits
+        or not arm.compatible(natural)
+    ):
+        return estimate
+    a, b = arm.surface, natural.surface
+    if a is None or b is None or len(a.sizes) != 1 or a.sizes != b.sizes:
+        return estimate
+    if b.fitted.shape[1] != 1 or not np.array_equal(a.units, b.units):
+        return estimate
+    # Match the fitted PAR's two solves and per-row contributions in _with_arm_components.
+    n = a.sizes[0]
+    reference = np.einsum("ij,ij->i", arm.chances[0], a.fitted)
+    return attributable(
+        estimate,
+        arm,
+        natural,
+        a.means[0],
+        b.means[0],
+        surfaces=(reference, b.fitted[:, 0]),
+        grouped=(a.units, (a.curve / n, b.curve / n)),
+    )
+
+
 def _difference_of_means(
     estimate: ParameterEstimate,
     inputs: Sequence[ParameterEstimate],
     slopes: Sequence[float] | FloatArray,
     pair_weight: float | None,
     unit_variance: float | None,
+    *,
+    slope_atol: float,
 ) -> ParameterEstimate:
     """A contrast that is the difference of two bounded means of one fit, with its components.
 
@@ -1857,7 +1904,8 @@ def _difference_of_means(
     :attr:`~cleverly.inference.ParameterEstimate.components`, so the interval can use MOVER or the
     skew-widened t of the difference. :func:`~cleverly.inference.with_components` checks
     that the point and curve divided by ``d`` are the corresponding differences. Any other
-    contrast, and every clustered one, is returned unchanged.
+    contrast is returned unchanged. Clustered differences can carry an allowance without
+    recording components.
     """
     from ._hidden import _Mar
 
@@ -1869,8 +1917,8 @@ def _difference_of_means(
         for i in (0, 1):
             left, right = inputs[i], inputs[1 - i]
             if (
-                slopes[i] == 1
-                and slopes[1 - i] == -1
+                abs(slopes[i] - 1) <= slope_atol
+                and abs(slopes[1 - i] + 1) <= slope_atol
                 and abs(estimate.psi - (left.psi - right.psi)) <= 1e-9
             ):
                 mar = _Mar.make(
@@ -1878,6 +1926,8 @@ def _difference_of_means(
                 )
                 if mar is not None:
                     estimate = replace(estimate, _mar=mar)
+                elif estimate.n_clusters < estimate.n:
+                    return _clustered_attributable_difference(estimate, left, right)
                 break
     if (
         estimate.scale != "difference"

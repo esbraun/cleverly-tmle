@@ -752,7 +752,10 @@ def _curve_covariance(result, names) -> np.ndarray:
     """
     estimates = [result.estimates[name] for name in names]
     covariance = result.covariance(names).copy()
-    assert (np.diag(covariance) >= [e.variance * (1 - 1e-12) for e in estimates]).all()
+    np.testing.assert_allclose(
+        np.diag(covariance), [e.std_error**2 for e in estimates], rtol=1e-12, atol=0
+    )
+    assert any(e.std_error**2 > e.variance * (1 + 1e-10) for e in estimates)
     np.fill_diagonal(covariance, [e.variance for e in estimates])
     root = np.sqrt([_multiplier(e) for e in estimates])
     return covariance / np.outer(root, root)

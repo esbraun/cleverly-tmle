@@ -19,6 +19,7 @@ from cleverly.inference.results import (
     smooth_contrast,
     transform_estimate,
 )
+from cleverly.learners.library import logistic_regression
 from tests.unit.test_correlated_contrast_interval import _pair, _record
 from tests.unit.test_hidden_flag import _two
 
@@ -68,7 +69,7 @@ def test_disjoint():
 
 
 def _lr():
-    return LogisticRegression(C=1e6, max_iter=500)
+    return logistic_regression(C=1e6, max_iter=500)
 
 
 def _ix():
@@ -2167,6 +2168,23 @@ def test_mar_direct(kind, grouped):
             f.ratio("ey0", "ey1", kind=kind),
         ):
             assert other._added == pytest.approx(e._added, abs=1e-11, rel=1e-11)
+
+
+@pytest.mark.parametrize("repeats", [1, 3])
+@pytest.mark.parametrize("grouped", [False, True])
+def test_missing_differences_keep_their_own_allowance(repeats, grouped):
+    d = _mar_data()
+    f = _mar_fit(
+        d.assign(Z=np.arange(len(d)) // 4),
+        ("ey0", "ey1", "ey_obs", "ate", "par", "rr"),
+        repeats=repeats,
+        id="Z" if grouped else None,
+    )
+    for name, top in (("ate", "ey1"), ("par", "ey_obs")):
+        fitted = f[name]
+        derived = f.contrast(lambda p: p[0] - p[1], [top, "ey0"])
+        assert fitted.std_error > 0.1
+        assert derived.std_error == pytest.approx(fitted.std_error, rel=1e-9)
 
 
 def test_mar_arithmetic():

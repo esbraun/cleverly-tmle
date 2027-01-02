@@ -1319,14 +1319,15 @@ concentrated arm, read the draw with the largest factor. The other estimates of 
   curves before leverage correction, including the sample size divisor in the
   [covariance rule](#covariance-rules). For corrections that scale variance, let $m_i$
   be the marginal variance factors. Use $m_i=1$ for an uncorrected input.
-  `result.covariance()` reports
-  $C_{ij}=V_{ij}\sqrt{m_i m_j}$. To recover a smooth contrast's variance, divide each entry
-  by $\sqrt{m_i m_j}$, then compute $m\,\gamma^\top V\gamma$ with the contrast's own
-  factor $m$. Differentiate the contrast on its inference scale with respect to each
-  input on the scale of its stored curve to obtain $\gamma$. Projecting $C$ directly
-  generally gives a different answer.
-  The diagonal of $C$ also holds any allowance for hidden outcomes, and the other entries do
-  not. Use `result.contrast()`, which computes the contrast's own allowance.
+  Let $h_i$ be the variance added for hidden outcomes, zero where none applies.
+  Then `result.covariance()` reports $C_{ij}=V_{ij}\sqrt{m_i m_j}+\mathbf{1}_{i=j}h_i$.
+  Subtract $h_i$ from each diagonal before undoing the leverage scaling. A smooth
+  contrast has variance $m\,\gamma^\top V\gamma+h$ with its own factor $m$ and
+  addition $h$. Differentiate the contrast on its inference scale with respect to each
+  input on the scale of its stored curve to obtain $\gamma$.
+  Read a fitted difference's own standard error. A custom `result.contrast()` checks
+  for hidden outcomes only where supported, for example when subtracting two eligible
+  arm means. A difference of derived estimates gets no such check.
 - The [cluster jackknife](#cluster-jackknife) and [refitted replicate weights](#replicate-weights)
   use the covariance of the refits projected through the estimates' gradients. A leverage
   record with `scales_variance=False` leaves that covariance unchanged.
