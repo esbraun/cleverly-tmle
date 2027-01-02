@@ -1099,7 +1099,7 @@ def test_multi_decision_median():
         assert m.reads_skew_t
 
 
-def test_attributable_scale_and_direction():
+def test_attributable_scale_and_direction(independent_noise):
     from unittest.mock import patch
 
     from cleverly.inference import results
@@ -1110,9 +1110,13 @@ def test_attributable_scale_and_direction():
     ratio = fit.ratio("ey0", "ey_obs")
     fraction = fit["paf"]
     assert ratio.acceleration == pytest.approx(-fraction.acceleration)
-    _check_fraction(calls, fraction)
+    _check_fraction(calls, fraction, independent_noise)
     assert ratio.ci == pytest.approx((0.725323592892592, 1.003614095599405))
-    assert fraction.ci == pytest.approx((0.00816993861030546, 0.2854366482555612))
+    assert fraction.ci == pytest.approx(
+        (0.006581237561576497, 0.2870391981002469)
+        if independent_noise
+        else (0.00816993861030546, 0.2854366482555612)
+    )
     for e in (fraction, fit["par"]):
         assert e.ci == pytest.approx(
             skew_widened_ci(
@@ -1319,14 +1323,18 @@ def _sparse_fraction(law, **options):
         ("reference", 1 - 0.0925 / 0.0955),
     ],
 )
-def test_sparse_fraction(law, truth):
+def test_sparse_fraction(law, truth, independent_noise):
     e = _sparse_fraction(law)["paf"]
     assert e.ci[0] <= truth <= e.ci[1]
     if law == "extrap5":
-        assert e.ci[1] - e.ci[0] == pytest.approx(2.229943, abs=5e-7)
+        assert e.ci[1] - e.ci[0] == pytest.approx(
+            2.607433 if independent_noise else 2.229943, abs=5e-7
+        )
     if law == "empty":
         assert e.psi == pytest.approx(0.271734, abs=5e-7)
-        assert e.ci == pytest.approx((-0.797267, 1.303413), abs=5e-7)
+        assert e.ci == pytest.approx(
+            (-0.947274, 1.448183) if independent_noise else (-0.797267, 1.303413), abs=5e-7
+        )
 
 
 def test_fraction_opposing_folds():
@@ -1356,7 +1364,7 @@ def test_fraction_opposing_folds():
     ) == pytest.approx(abs(d.mean()), abs=1e-10, rel=1e-9)
 
 
-def _enumerated_fraction(arm, natural, B, O, alpha, F, D):
+def _enumerated_fraction(arm, natural, B, O, alpha, F, D, iid=None):
     """Enumerate whole prefixes from scratch. No production cut or movement code."""
     from math import fsum, ulp
 
@@ -1399,19 +1407,36 @@ def _enumerated_fraction(arm, natural, B, O, alpha, F, D):
                     den = fsum([O, *(-v * K[cut] * D[cut]), *(v * K[cut] * target)])
                     if den > 8 * ulp(max(O, v @ (K[cut] * D[cut]), v @ K[cut] * target)):
                         num = np.clip(B + v @ (H[cut] * (target - F[cut])), 0, 1)
-                        reach = max(reach, abs(B / O - num / den))
+                        delta = abs(B / O - num / den)
+                        reach = max(reach, delta)
+                        if not len(y) and iid is not None:
+                            i0, n0 = iid
+
+                            def radius(x, v, i0=i0, n0=n0):
+                                return norm.isf(alpha / 2) * np.sqrt(
+                                    np.sum((-i0 / v + x * n0 / v**2) ** 2)
+                                )
+
+                            reach = max(
+                                reach,
+                                np.sqrt(
+                                    max(0, (delta + radius(num, den)) ** 2 - radius(B, O) ** 2)
+                                ),
+                            )
         variance += max(0, (reach / norm.isf(alpha / 2)) ** 2 - credit)
     return variance
 
 
-def _check_fraction(calls, e):
+def _check_fraction(calls, e, noise=True):
     call = next(c for c in reversed(calls.call_args_list) if c.args[0].scale == "fraction")
     _, arm, natural, B, O = call.args
     F, D = call.kwargs["surfaces"]
     np.testing.assert_allclose(
         np.average([F, D], axis=1, weights=arm.population.weights), [B, O], atol=1e-10, rtol=1e-9
     )
-    bound = _enumerated_fraction(arm, natural, B, O, e.alpha, F, D)
+    bound = _enumerated_fraction(
+        arm, natural, B, O, e.alpha, F, D, call.kwargs["iid"] if noise else None
+    )
     assert e._contrast.bound == pytest.approx(bound, abs=1e-10, rel=1e-9)
 
 
@@ -2352,3 +2377,19 @@ def test_empty_interior_logit_reach():
     assert h._mar_bound(arm, arm, "level", 0.05, False, True) == pytest.approx(
         expected / z**2, abs=1e-11, rel=1e-11
     )
+
+
+@pytest.fixture(params=[False, True])
+def independent_noise(request, monkeypatch):
+    """Retain the original numerical witnesses with row noise omitted."""
+    from cleverly.inference import results
+
+    original = results.attributable
+
+    def omit(*args, **kw):
+        kw["iid"] = None
+        return original(*args, **kw)
+
+    if not request.param:
+        monkeypatch.setattr(results, "attributable", omit)
+    return request.param

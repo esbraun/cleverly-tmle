@@ -91,8 +91,8 @@ include a response model that hides a thin group.
 
 The [policy ratio study](policy-ratio-interval.md) predates the change to binary PAF
 intervals. A [second study](policy-ratio-interval.md#what-changed-for-the-population-attributable-fraction)
-covers the revised interval: coverage of 95.2% to 99.7% in five laws, and three controls
-that fail as they should. These are averages. Among samples without any outcome in the
+measured 95.2% to 99.7% coverage in five laws before X433. Its three
+controls failed the coverage condition on that version. These are averages. Among samples without any outcome in the
 small group coverage was 90.1% with five folds, and with exactly one success and one
 failure there nearly every interval missed. Direct enumeration in `tests/unit/test_policy_ratio_interval.py`
 checks both fitted risks.
@@ -107,6 +107,15 @@ the PAR covers 91.9% with logistic regression and 89.8% with an outcome tree, wh
 the study reports without a requirement. Coverage is lower when the few responders
 show both outcomes, and an interval that is shown again can miss every time when the
 only responder had the outcome.
+
+For independent rows, the [additional allowance](inference.md#independent-attributable-intervals)
+can widen binary PAR and PAF limits with no change in the fitted risks.
+`tests/unit/test_independent_attributable.py` checks the weighted derivatives,
+signed fold changes and paired sampling error. The proposed X433 study
+in `tests/studies/x433.md` separates coverage and widths with no focal
+response from those with observed or mixed outcomes. Results are pending.
+Averages can hide poor coverage among mixed responses. Validate both
+tails and subgroup widths for the learners and sample size you use.
 
 ### Clustered attributable effects
 

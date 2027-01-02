@@ -1147,6 +1147,7 @@ def attributable(
     fold: bool = False,
     surfaces: tuple[FloatArray, FloatArray] | None = None,
     grouped: tuple[IntArray, tuple[FloatArray, FloatArray] | None] | None = None,
+    iid: tuple[FloatArray, FloatArray] | None = None,
     delayed: bool = False,
     response_pair: tuple[FloatArray, FloatArray] | None = None,
 ) -> ParameterEstimate:
@@ -1169,7 +1170,7 @@ def attributable(
         if surfaces is None or response_pair is None:
             raise RuntimeError("A tilted comparison needs both fitted risks and response chances")
         component = (len(surfaces[0]), reference, observed, *surfaces)
-    elif fraction or grouped is not None:
+    elif fraction or grouped is not None or iid is not None:
         if surfaces is None:
             raise RuntimeError("An attributable movement needs both fitted surfaces")
         component = (len(surfaces[0]), reference, observed, *surfaces)
@@ -1181,7 +1182,7 @@ def attributable(
                 0.0,
                 1,
                 estimate.variance,
-                fold=(arm, natural, slopes, component, grouped),
+                fold=(arm, natural, slopes, component, grouped, iid),
                 grouped=grouped is not None,
             ),
         )
@@ -1192,6 +1193,7 @@ def attributable(
         slopes,
         ratio=(component,) if component else None,
         grouped=grouped,
+        iid=iid if grouped is None else None,
         response_pair=response_pair,
         fraction=fraction,
     )
@@ -1206,7 +1208,9 @@ def attributable(
             natural,
             estimate.alpha,
             slopes,
-            ratio=(component,) if fraction and component else None,
+            ratio=(component,) if (fraction or iid is not None) and component else None,
+            iid=iid,
+            fraction=fraction,
         )
     return replace(
         estimate,

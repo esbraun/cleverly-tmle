@@ -13757,39 +13757,40 @@ def _with_arm_components(
         if natural is not None and parameter_stem(name) in ("par", "paf"):
             from ..inference.results import attributable
 
-            surfaces = None
-            if estimate.scale == "fraction":
-                own = context.scaled if np.all(context.observed) else context.observed_mean.surface
-                assert own is not None
-                surfaces = (context.targeted.arms[context.reference], own)
-            payload = None
-            if (
+            design = (
                 grouped
                 or units is not None
                 or estimate.stamped_df is not None
                 or estimate.curve_t_reference
                 or estimate.replicate is not None
+            )
+            delayed = units is not None and not grouped and not fold
+            rows = natural.population.rows
+            ref = context.means[context.reference]
+            obs = context.observed_mean
+            reference_surface = context.targeted.arms[context.reference]
+            own = context.scaled if np.all(context.observed) else obs.surface
+            surfaces = payload = iid = None
+            if own is not None and np.allclose(
+                np.average(
+                    np.stack((reference_surface, own)), axis=1, weights=natural.population.weights
+                ),
+                [ref.psi, obs.psi],
+                atol=1e-12,
+                rtol=0,
             ):
-                rows = natural.population.rows
-                ids = rows if units is None else units[rows]
-                ref = context.means[context.reference]
-                obs = context.observed_mean
-                pair = (
-                    context.targeted.arms[context.reference],
-                    context.scaled if np.all(context.observed) else obs.surface,
-                )
-                if pair[1] is None or not np.allclose(
-                    np.average(
-                        np.stack((pair[0], pair[1])), axis=1, weights=natural.population.weights
-                    ),
-                    [ref.psi, obs.psi],
-                    atol=1e-12,
-                    rtol=0,
-                ):
-                    continue
-                surfaces = (pair[0], pair[1])
+                surfaces = (reference_surface, own)
                 curves = (ref.influence_curve / len(rows), obs.influence_curve / len(rows))
-                payload = (ids, curves)
+                if design:
+                    ids = rows if units is None else units[rows]
+                    payload = (ids, curves)
+                if not design or delayed:
+                    iid = curves
+            elif design:
+                continue
+            elif estimate.scale == "fraction":
+                assert own is not None
+                surfaces = (reference_surface, own)
             out[name] = attributable(
                 estimate,
                 records[context.reference],
@@ -13799,7 +13800,8 @@ def _with_arm_components(
                 fold=fold,
                 surfaces=surfaces,
                 grouped=payload,
-                delayed=units is not None and not grouped and not fold,
+                delayed=delayed,
+                iid=iid,
             )
         if estimate.bounds == (0.0, 1.0) and read and len(read) == 1:
             code = next(iter(read))

@@ -61,3 +61,17 @@ def test_committed_results(tmp_path, monkeypatch):
         pd.testing.assert_frame_equal(
             pd.read_csv(tmp_path / name), pd.read_csv(folder / name), rtol=1e-9
         )
+
+
+def test_recorded_manifest():
+    from tests.documents import pipe_table
+
+    root = Path(__file__).resolve().parents[1] / "canonical"
+    rows = pipe_table(
+        root / "recorded-before.md", ("study", "manifest SHA256", "change", "judgement")
+    )
+    (entry,) = [row for row in rows if row["study"] == "x424"]
+    assert (
+        entry["manifest SHA256"]
+        == hashlib.sha256((root / "x424" / "manifest.json").read_bytes()).hexdigest()
+    )

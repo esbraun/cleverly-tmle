@@ -54,7 +54,14 @@ and 1.14 times on `small8` (300 fits). With 200 clusters of ten and 5%
 reference risk, the median ratio was 1.00 under good overlap and 1.30
 under poor overlap (100 fits each).
 
-A second study measures the revised interval. Its
+A second study measured the interval before the
+[independent empty-group allowance](inference.md#independent-attributable-intervals).
+The wider limits preserve its five production coverage floors. With this
+extra width the `initial` control no longer reliably separates the wrong
+calculation. Its historical result applies to the earlier implementation.
+Direct enumeration now checks each of the four inputs separately.
+
+The study's
 [declaration](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/x424.md)
 fixes the laws and checks before any draw. Each cell has 4,000 samples of 2,000 rows
 with missing outcomes. In one group 0.2% to 1% of the outcomes are seen, except in

@@ -1082,6 +1082,7 @@ def observed_variance(
     *,
     ratio: tuple[_RatioComponent, ...] | None = None,
     grouped: _Grouped | None = None,
+    iid: tuple[FloatArray, FloatArray] | None = None,
     response_pair: tuple[FloatArray, FloatArray] | None = None,
     fraction: bool | None = None,
 ) -> float:
@@ -1109,17 +1110,21 @@ def observed_variance(
     units = None
     noise: _Noise | None = None
     par_noise = None
-    if grouped is not None:
-        ids, curves = grouped
-        units = np.unique(ids, return_inverse=True)[1]
+    if grouped is not None or (iid is not None and ratio):
+        if grouped is not None:
+            ids, curves = grouped
+            units = noise_ids = np.unique(ids, return_inverse=True)[1]
+        else:
+            # Singleton noise IDs leave the row counts and signed credit unchanged.
+            noise_ids, curves = np.arange(len(group)), iid
         if ratio and fraction:
             assert curves is not None
-            noise = _cluster_noise(group, units, *curves, len(B), z)
+            noise = _cluster_noise(group, noise_ids, *curves, len(B), z)
         elif ratio and curves is not None:
             # The difference has constant slopes. Combine all folds of each unit
             # before squaring, including rows outside the candidate cut.
             i, n = curves
-            par_noise = z * np.sqrt(_cluster_credit((n - i) / len(B), units))
+            par_noise = z * np.sqrt(_cluster_credit((n - i) / len(B), noise_ids))
     bound = 0.0
     for a in range(g.shape[1]):
         on = slopes[0] * arm.chances[0][:, a]
@@ -1197,7 +1202,7 @@ def observed_variance(
                     cuts = _qualifying_cuts(order[rows], y[perm], alpha, value)
                 idx, ends, v, q = cuts
                 binary = np.isnan(v) | (v == 0) | (v == 1)
-                if par_noise is not None:
+                if par_noise is not None and natural.tilt is None:
                     # Agreement with any responders retains only the slope floor.
                     binary = np.isnan(v)
                     if not binary.any():
@@ -1217,7 +1222,7 @@ def observed_variance(
                 if fraction:
                     candidate = (
                         _ratio_reach(*args, B, O, alpha)
-                        if noise is None
+                        if noise is None or (grouped is None and not np.isnan(v).any())
                         else _ratio_reach(*args, B, O, alpha, noise=noise)
                     )
                     reach = max(reach, candidate)
@@ -1231,10 +1236,17 @@ def observed_variance(
                         change = (moved_o - moved_b) - (O - B)
                         distance = abs(_mar_average(change))
                         if par_noise is not None:
-                            squared = _empty_squared(
-                                distance, par_noise, np.full_like(distance, par_noise)
-                            )
-                            distance = np.sqrt(np.maximum(0.0, squared))
+                            # Empty cuts generate two endpoints, agreement only one.
+                            empty = np.isnan(args[0][2][block])
+                            take = np.repeat(empty, 1 + empty.astype(int))
+                            if take.any():
+                                d = distance[take]
+                                squared = _empty_squared(d, par_noise, np.full_like(d, par_noise))
+                                if grouped is not None:
+                                    distance = np.sqrt(np.maximum(0.0, squared))
+                                else:
+                                    extra = np.where(np.isfinite(squared), squared, 0.0)
+                                    distance[take] = np.maximum(d, np.sqrt(np.maximum(0.0, extra)))
                         finite = distance[np.isfinite(distance)]
                         reach = max(reach, float(finite.max(initial=0.0)))
             if natural.tilt is not None:

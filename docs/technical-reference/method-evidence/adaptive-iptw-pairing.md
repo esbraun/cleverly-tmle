@@ -8,6 +8,10 @@ coverage hit. The recorded verdict stands.
 This run also predates the [binary PAF correction](../policy-ratio-interval.md) in X424.
 The change leaves bias fixed. No evidence suggests a shift as large as the acceptance margin.
 
+This run predates X433. The [independent interval](../inference.md#independent-attributable-intervals)
+can widen for binary attributable effects when a group has no observed
+followers. Points and curves stay fixed, with no evidence of a change in verdict. The change concerns the paired TMLE fits only.
+
 This study pairs `AdaptiveIPTW` with R [`drtmle`](https://github.com/benkeser/drtmle) 1.1.2 at
 commit `538a3a2`, function `adaptive_iptw`, replicate by replicate. Both sides see the same rows,
 the same folds and the same initial mechanism at each key. Both fit the reduced regression $Q_r$
