@@ -2587,6 +2587,15 @@ can take `constant_node_plugin` even if every cause supplies inference. The poin
 and diagnostic spread remain available. The decision uses the reported function's slopes
 before any change of inference scale.
 
+For an SDR or IPSI [survival projection](longitudinal-tmle.md#a-node-with-no-event),
+a coefficient that uses a regression fixed at either endpoint takes `constant_node_plugin`
+unless another withholding reason takes precedence. The optional `event_free_visits`
+column records both endpoints. A target of one before the horizon can come from a later
+visit at which everyone still following the plan had the event.
+The estimate keeps its variance and diagnostic reference. Read `plugin_std_err`,
+`plugin_interval_lower` and `plugin_interval_upper` as diagnostics only. The exception
+for an adjusted pair of means cannot restore a coefficient interval.
+
 A parameter status can sit beside the fit status on some estimates.
 `cleverly._inference_status.PARAMETER_STATUSES` lists them. A longitudinal fit outside the reach of the boundary-node supplement stamps
 `"constant_node_plugin"` on a parameter whose recursion read a constant node regression, which is

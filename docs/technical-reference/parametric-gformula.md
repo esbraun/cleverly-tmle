@@ -94,12 +94,20 @@ forward in the declared order within a node. The regimen then sets the treatment
 | a known rule at a continuous node | the dose that the rule sets on the simulated history. The rule draws nothing |
 
 A binary odds tilt can precede or follow a stochastic or modified treatment policy in the
-same regimen. The simulation evaluates each draw on its simulated history. For overlap
-diagnostics, the fit evaluates the tilted probability of the observed arm on the observed
+same regimen. The simulation evaluates each draw on its simulated history.
+
+At every tilted visit, even in a regimen made up entirely of odds tilts,
+`result.diagnostics.support()` reports the mean tilted probability of treatment among
+those at risk. For the weights, the fit evaluates the tilted probability of the observed arm on the observed
 history, using that node's treatment mechanism. The cumulative numerator includes that
 probability and the denominator includes the natural probability of the arm. A continuous
 modified policy contributes its density ratio to the numerator. These diagnostic products
 do not weight the simulated outcomes.
+
+For a contrast of bounded means, the variance calculation compares the tilted
+probabilities at each observed history. Treating the observed arm as the assigned arm
+can inflate the variance bound or make different tilts appear identical. When the only
+random draws in the regimen are tilts, fixed visits still restrict the cluster count.
 
 Robins (1986), equation (4.7) in Section 4E, p. 1423 (Corollary 4.1), gives the formula that this
 simulation evaluates. Section 4I, pp. 1426 to 1427, gives the Monte Carlo evaluation. That

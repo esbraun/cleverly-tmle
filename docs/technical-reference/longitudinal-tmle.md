@@ -1843,9 +1843,30 @@ factor and accounting for censoring. A computed ratio close to one can still be 
 The pooled working-model refusal keeps all fitted rows because refusing an entire fit can
 discard an estimable reference coefficient. When only the positive-weight followers agree,
 the pooled update can move the endpoint into the interior. A difference that reads that
-cell can lack a variance contribution. The SDR projection does not read per-regimen
-constant-node statuses and can report such a difference with an interval even after the
-zero-weight rows are deleted.
+cell can lack a variance contribution. Dropping a cell can change the common bound,
+the pooled score and the earlier regressions.
+
+**Survival projections with SDR or IPSI.** The project withholds the interval of each
+coefficient that reads a regression target fixed at zero or one. Check each plan, cause
+and horizon separately, pooling the positive-weight training rows across folds. An empty
+selection gives no hit. An early visit without events can have a varying target because
+the regression carries later risks back. A constant strictly between zero and one also
+leaves this check clear.
+
+For each term, the inverse derivative of the projection score maps the design rows to
+coefficient loadings. A single nonzero loading on a live row of the cell suffices, even
+if the observed treatment of that person differed from the plan. The numerical check
+scales columns and compares loadings relative to the largest magnitude for that term
+within the block. Its tolerance is the larger of a fixed minimum and a multiple of
+machine precision times the scaled design's condition number. A tiny positive loading
+can disappear. If the calculation fails for a term, it counts as reading the cell.
+
+In a check with two plans requiring the same uncommon second treatment, both plans had people under observation
+and no second event in 105 of 3,000 panels. Of the 105 previously shown intervals for
+the difference, 29 covered the true difference of 0.0432. This measures coverage
+conditional on that selection only. A proposed exception based on fitted treatment
+probabilities showed 40 intervals without a caution when the treatment model was wrong.
+Only 31 covered. The project uses no such exception.
 
 A node's term of the influence curve, $C_{t,i}(Z_{t,i} - \bar Q^*_{t,i})$, is identically zero
 when the node reads a constant. The true residual variance there can still be positive, so the

@@ -78,6 +78,15 @@ records or dose support counts. Weighted estimates, intervals and warnings can c
 A [dose-response curve](../technical-reference/dose-response.md#the-estimator) now requires
 at least 20 distinct doses and an interval inside the range among rows with positive weight.
 
+`SDR` and `IPSI` survival working models now withhold a coefficient's interval when the
+coefficient uses a visit where the regression saw only zeros or only ones. The estimate
+stays the same. The `event_free_visits` column
+[names the plan and visit](../user-guide/inference.md#when-a-working-model-uses-a-visit-with-only-one-outcome).
+
+`ParametricGFormula` now fits a plan that changes the odds of treatment at one visit and
+follows a stochastic or modified treatment policy at another. Previously such a
+[plan](../technical-reference/parametric-gformula.md) stopped with an error.
+
 Changing a time grid from weeks to days now scales both limits of a
 [restricted mean difference](../technical-reference/longitudinal-tmle.md#restricted-means-declared-on-the-estimand)
 by seven even when only one risk per plan enters the difference. Previously the change
