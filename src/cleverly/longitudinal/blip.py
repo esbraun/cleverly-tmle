@@ -2078,6 +2078,7 @@ class BlipProjection:
                         if record is None
                         else np.ascontiguousarray(record.curve[:, position]),
                         n=data.n,
+                        positive_count=int(np.count_nonzero(data.weights)),
                         cluster=data.cluster,
                         scale="difference",
                         alpha=self.alpha_sig,

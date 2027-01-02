@@ -6,6 +6,23 @@ standards behind this process.
 
 ## Next release
 
+A joint policy at a point treatment or a longitudinal visit can no longer assign
+a combination of categories that no eligible row with positive weight holds.
+Previously a fit could report a narrow interval based entirely on extrapolation.
+This check covers only the categorical part and says nothing about the dose within
+a combination. See [vector treatments](../technical-reference/point-treatment-tmle.md#vector-treatments).
+
+A withheld longitudinal estimate now uses the cluster weights to centre its
+influence curve even when all weights are positive. This corrects the diagnostic
+standard error for unequal cluster weights. Shown intervals and the quantities
+used by shown contrasts are unchanged.
+
+Weighted fits now count positive weights for the finite-sample correction to standard
+errors. Longitudinal fits also exclude zero weights from follower and overlap summaries
+and checks on declared probabilities. A mixed policy that leaves treatment unchanged
+by declaration avoids spurious ratio trimming. [Sampled refutation](../user-guide/refutation.md#refute-a-sample-of-a-large-fit)
+checks the combinations of categories a policy needs on the sample.
+
 A weighted point-treatment fit now stops before training if a requested treatment group
 has only rows of weight zero. Previously it could report a mean and interval based on
 extrapolation alone. The error names the group and, where relevant, its stratum or training

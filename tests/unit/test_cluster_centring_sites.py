@@ -79,11 +79,6 @@ LISTED: dict[tuple[str, str, str, int], tuple[str, str]] = {
         STAMPED,
         "the same function calls restamp_cluster_reference with the weights",
     ),
-    ("longitudinal/estimator.py", "_estimates", "make_estimate", 2): (
-        STAMPED,
-        "the same function calls restamp_cluster_reference; a node record keeps one per row, "
-        "the convention inference.md states",
-    ),
     ("longitudinal/estimator.py", "_policy_estimates", "make_estimate", 2): (
         STAMPED,
         "the same function calls restamp_cluster_reference, and the policy rule refuses clusters",

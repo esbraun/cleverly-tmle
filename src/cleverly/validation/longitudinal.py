@@ -1006,8 +1006,11 @@ def _longitudinal_stagewise(result: Any) -> LongitudinalDiagnostics:
             share = max(record.treatment, record.censoring)
             positivity[record.time] = max(positivity.get(record.time, share), share)
         for step, node in zip(fit.steps or (None,) * fit.horizon, fit.scored_nodes, strict=True):
-            weights = (fit.obs_weights * node.clever)[node.trained_on]
-            assigned = fit.assignment[node.at_risk, node.time - 1]
+            positive = fit.obs_weights > 0
+            followers = node.trained_on & positive
+            eligible = node.at_risk & positive
+            weights = (fit.obs_weights * node.clever)[followers]
+            assigned = fit.assignment[eligible, node.time - 1]
             kind = _node_kind(fit, node.time)
             levels = (
                 () if data.node_kind(node.time) == "mixed" else data.treatment_levels[node.time - 1]
@@ -1018,20 +1021,20 @@ def _longitudinal_stagewise(result: Any) -> LongitudinalDiagnostics:
                 # raw ratio of the node over the at-risk rows, whose expectation is one when
                 # the policy preserves the support.
                 ratio = (
-                    float(np.mean(fit.node_ratio[node.at_risk, node.time - 1]))
-                    if fit.node_ratio is not None and node.at_risk.any()
+                    float(np.mean(fit.node_ratio[eligible, node.time - 1]))
+                    if fit.node_ratio is not None and eligible.any()
                     else float("nan")
                 )
                 assignment = f"mean ratio={ratio:.3g}" if categorical else ratio
             elif kind in ("policy", "tilt"):
-                density = fit.policy[node.time - 1][node.at_risk]
+                density = fit.policy[node.time - 1][eligible]
                 assignment = _policy_shares(density, levels, categorical)
             elif categorical:
                 assignment = _assigned_shares(assigned, levels)
             else:
                 assignment = float(np.mean(assigned == 1.0)) if assigned.size else float("nan")
-            raw = fit.cumulative_unbounded[:, node.time - 1][node.trained_on]
-            bounded = fit.cumulative[:, node.time - 1][node.trained_on]
+            raw = fit.cumulative_unbounded[:, node.time - 1][followers]
+            bounded = fit.cumulative[:, node.time - 1][followers]
             rows.append(
                 LongitudinalStageRow(
                     regimen=fit.regimen.label,
@@ -1039,7 +1042,7 @@ def _longitudinal_stagewise(result: Any) -> LongitudinalDiagnostics:
                     horizon=fit.horizon if result.data.reports_curve else None,
                     time=node.time,
                     node_kind=kind,
-                    n_followed=int(node.trained_on.sum()),
+                    n_followed=int(followers.sum()),
                     assignment=assignment,
                     max_weight=float(np.max(weights)) if weights.size else float("nan"),
                     effective_n=effective_sample_size(weights, on_degenerate=0.0),
@@ -1058,7 +1061,7 @@ def _longitudinal_stagewise(result: Any) -> LongitudinalDiagnostics:
                         if step.fluctuation is None
                         else bool(step.fluctuation.converged)
                     ),
-                    sdr=None if step is None else _sdr_node_row(step),
+                    sdr=None if step is None else _sdr_node_row(step, positive),
                     ipsi=None if step is None else _ipsi_node_row(result, fit, step),
                     share_trimmed=_share_trimmed(fit, node),
                     share_at_risk_below_bound=positivity.get(node.time),
@@ -1120,8 +1123,8 @@ def _max_share_truncated(fits: Any) -> float:
         for step in fit.steps
         if not np.isnan(
             share := _share_truncated(
-                fit.cumulative_unbounded[:, step.time - 1][step.trained_on],
-                fit.cumulative[:, step.time - 1][step.trained_on],
+                fit.cumulative_unbounded[:, step.time - 1][step.trained_on & (fit.obs_weights > 0)],
+                fit.cumulative[:, step.time - 1][step.trained_on & (fit.obs_weights > 0)],
             )
         )
     ]
@@ -1151,12 +1154,12 @@ def _at_risk_mechanism(holder: Any) -> Any:
     return holder.mechanism if mechanism is None else mechanism
 
 
-def _sdr_node_row(step: Any) -> SDRNodeRow | None:
+def _sdr_node_row(step: Any, positive: np.ndarray) -> SDRNodeRow | None:
     """The transform diagnostics of one SDR node, or ``None`` on a targeted node."""
     if step.fluctuation is not None or step.regression_target is None:
         return None
-    target = step.regression_target[step.trained_on]
-    predicted = step.initial[step.at_risk]
+    target = step.regression_target[step.trained_on & positive]
+    predicted = step.initial[step.at_risk & positive]
     return SDRNodeRow(
         target_outside=_share_outside(target),
         target_min=float(np.min(target)) if target.size else float("nan"),

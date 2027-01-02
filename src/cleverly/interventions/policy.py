@@ -5355,7 +5355,7 @@ def preflight_vector_policies(
         check_component_atoms(
             natural, components, everyone, data.component_atoms, None, ratio=ratio
         )
-    if data.component_supports or data.component_atoms:
+    if data.component_supports or data.component_atoms or any(data.component_levels):
         _vector_setup(tuple(policies), data)
 
 
@@ -5652,6 +5652,48 @@ def plan_vector_density(
     )
 
 
+def cell_codes(values: FloatArray, columns: Sequence[int], sizes: Sequence[int]) -> IntArray:
+    """Encode dense category codes in declaration order, preserving lexicographic order."""
+    # A very wide product can exceed int64 even when only a few cells occur.
+    import math
+
+    dtype = object if math.prod(sizes) > np.iinfo(np.int64).max else np.int64
+    codes = np.zeros(len(values), dtype=dtype)
+    for column, size in zip(columns, sizes, strict=True):
+        codes *= size
+        codes += values[:, column].astype(np.int64)
+    return codes
+
+
+def check_required_cells(
+    components: Sequence[JointComponent],
+    natural: FloatArray,
+    assigned: Sequence[tuple[float, FloatArray]],
+    rows: BoolArray,
+    weights: FloatArray,
+    where: str,
+    *,
+    requests: BoolArray | None = None,
+) -> None:
+    """Check policy demand against the node's entire eligible positive-weight sample."""
+    columns = [j for j, item in enumerate(components) if not item.continuous]
+    if not columns:
+        return
+    sizes = [len(components[j].levels) for j in columns]
+    keep = rows & (weights > 0)
+    ask = keep if requests is None else keep & requests
+    held = np.unique(cell_codes(natural[keep], columns, sizes))
+    for probability, values in assigned:
+        if probability <= 0:
+            continue
+        required = np.unique(cell_codes(values[ask], columns, sizes))
+        if np.setdiff1d(required, held, assume_unique=True).size:
+            raise DataError(
+                f"{where} requires a treatment combination that no eligible row "
+                "of positive weight holds"
+            )
+
+
 def _vector_setup(declared: tuple[object, ...], data: CausalData) -> _VectorSetup:
     """Apply each joint policy to a point vector treatment, with the observed-frame checks."""
     assert data.treatment_components is not None
@@ -5692,6 +5734,14 @@ def _vector_setup(declared: tuple[object, ...], data: CausalData) -> _VectorSetu
             owners.append((index, policy, mapping))
             probabilities.append(probability)
             assigned.append(np.asarray(values, dtype=float))
+    check_required_cells(
+        components,
+        natural,
+        list(zip(probabilities, assigned, strict=True)),
+        everyone,
+        data.weights,
+        where,
+    )
     return _VectorSetup(
         components, natural, frame_with, where, tuple(owners), tuple(probabilities), tuple(assigned)
     )

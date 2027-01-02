@@ -12976,6 +12976,7 @@ class TMLE:
                     estimate.psi,
                     curve,
                     n=data.n,
+                    positive_count=int(np.count_nonzero(data.weights)),
                     cluster=data.cluster,
                     scale=estimate.scale,
                     alpha=estimate.alpha,
@@ -13209,6 +13210,8 @@ class TMLE:
             # counted as every failed replicate is (``inference.bootstrap``), before any learner.
             self._refuse_absent_cells(data, (float(intermediate_value),), estimands)
         self._check_arm_weights(data, estimands)
+        if data.treatment_kind == "vector" and any(data.component_levels):
+            self._check_policies(data)
         _check_point_names(self, data, estimands, self._reference_arm(data))
         scaler = self._scaler(data)
         draws = self._repeat_draws(
@@ -13730,6 +13733,7 @@ def _with_arm_components(
                 psi,
                 curve,
                 n=context.n,
+                positive_count=int(np.count_nonzero(context.weights)),
                 cluster=context.cluster,
                 scale="level",
                 alpha=context.alpha_sig,
@@ -14220,6 +14224,7 @@ def _average_over_folds(
             folds=record,
             n=n,
             n_clusters=n_clusters,
+            positive_count=sum(part.positive_count or part.n for part in parts),
             scale=scale,
             alpha=alpha,
             log_psi=log_psi,

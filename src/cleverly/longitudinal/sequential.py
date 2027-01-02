@@ -1178,7 +1178,7 @@ def _node_records(
         treatment = mechanism.treatment[time - 1].get(label) if mechanism.treatment else None
         if treatment is None:
             continue
-        rows = rows_at(time)
+        rows = positive_rows(data.weights, rows_at(time))
         n_at_risk = int(rows.sum())
         if not n_at_risk:
             continue
@@ -2971,7 +2971,7 @@ def known_product_refusal(
             retention = divided_censoring_at(data, time) if data.censoring_names else None
             if retention is not None:
                 running = running * np.nan_to_num(np.asarray(retention, dtype=float), nan=1.0)
-            rows = masks.following(time)
+            rows = positive_rows(data.weights, masks.following(time))
             moved = rows & ((running < lower) | (running > upper))
             if np.any(moved):
                 values = running[rows]
@@ -3675,6 +3675,10 @@ def _mixed_node_density(
         n_jobs=n_jobs,
         fit_rows=fit_at,
     )
+    from ..interventions.policy import Scale, Shift, _is_identity_map
+
+    cell = parts.targets[:, 0]
+    observed = parts.cell_probabilities[np.arange(data.n), np.maximum(cell, 0)]
     g_cell = parts.cell_probabilities
     induced = np.einsum("ibk,ik->ib", parts.induced[:, 0], g_cell)
     doses = parts.observed[:, 0]
@@ -3691,6 +3695,24 @@ def _mixed_node_density(
                 term = np.where(owner == fold, term, 0.0)
             numerator = numerator + term
         ratio = np.where(doses > 0.0, numerator / safe, 0.0)
+        # The joint density cancels only for a declared identity of the whole
+        # vector. Keep the cell factor for the ordinary categorical bound.
+        valid = (
+            (cell >= 0) & (doses > 0) & np.isfinite(doses) & (observed > 0) & np.isfinite(observed)
+        )
+        for fold in {k for label, _, _, k in owners if label == plan.label}:
+            active = [
+                branches[j]
+                for label, p, j, k in owners
+                if label == plan.label and k == fold and p > 0
+            ]
+            if active and all(
+                isinstance(move, (Shift, Scale)) and _is_identity_map(move)
+                for item in active
+                for move in item.declared.values()
+            ):
+                use = valid if fold is None else valid & (owner == fold)
+                ratio[use] = observed[use]
         numerators[plan.label][time] = np.where(at_risk, ratio, 0.0)
     for (_, _, branch, _), target, index in zip(
         owners, targets, range(1, len(targets) + 1), strict=True

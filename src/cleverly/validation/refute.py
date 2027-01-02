@@ -7027,7 +7027,7 @@ def _sampled_refute(
         )
     sample_seed = _generated_child_seeds(seed, "sample", 1)[0]
     rows = draw_rows(data, sample_seed, limit)
-    departures = check_sample(data, rows)
+    departures = check_sample(result, rows)
     session = checkpoint_session(
         result,
         estimand=request.estimand,

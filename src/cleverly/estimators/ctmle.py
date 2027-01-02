@@ -6551,7 +6551,10 @@ def logistic_plugin(result: TMLEResult) -> dict[str, LogisticPlugin]:
             term1 = (design * pieces[name][:, None]).mean(axis=0)
             curve = curve + projection @ term1
         variance = influence_variance(
-            curve, data.cluster, centring=data.weights if data.is_weighted else None
+            curve,
+            data.cluster,
+            centring=data.weights if data.is_weighted else None,
+            positive_count=estimate.positive_count,
         )
         std_error = float(np.sqrt(variance)) if np.isfinite(variance) else float("nan")
         out[name] = LogisticPlugin(

@@ -165,18 +165,7 @@ class TestConventions:
             )
 
     def test_zero_weights_cost_nothing(self) -> None:
-        """A zero-weight row leaves the estimate alone and still counts towards ``n``.
-
-        Both halves of that are the documented convention, and the second one looks
-        alarming until the arithmetic is done: the variance divides by the larger ``n``,
-        but the normalisation has already scaled the surviving influence-curve values up
-        by the same factor, and the two cancel.  So zero-weighting rows and deleting them
-        give the same estimate *and* the same standard error, up to the degrees-of-freedom
-        correction.  That is the right answer -- a zero weight excludes a row from the
-        target population, it does not pretend the row was never sampled -- and it is
-        worth pinning down, because an implementation that dropped the rows before
-        counting ``n`` would agree here and disagree wherever the weights are not 0/1.
-        """
+        """Keep the stored length and use positive rows for the variance correction."""
         frame = law.frame()
         keep = np.asarray(frame["W"] != 2)
         # Oracle nuisances, so the comparison is between the two *estimators* rather than
@@ -211,7 +200,7 @@ class TestConventions:
         assert weighted.psi("ate") == pytest.approx(dropped.psi("ate"), rel=1e-9)
         assert weighted.n == law.N
         assert dropped.n == int(keep.sum())
-        assert weighted["ate"].std_error == pytest.approx(dropped["ate"].std_error, rel=1e-3)
+        assert weighted["ate"].std_error == pytest.approx(dropped["ate"].std_error, rel=1e-9)
 
 
 class TestFrequencyWeightsAreRefused:

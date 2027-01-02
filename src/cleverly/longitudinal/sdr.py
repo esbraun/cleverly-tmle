@@ -848,8 +848,8 @@ def _merge(
             if node.constant:
                 constant_folds.append(fold + 1)
             # The held-out rows only: those are the paths the estimate reads.
-            paths += int(node.binding[0].sum())
-            binding += int(node.binding[1].sum())
+            paths += int(node.binding[0][data.weights[rows] > 0].sum())
+            binding += int(node.binding[1][data.weights[rows] > 0].sum())
         stitched.append(
             _Stitched(
                 node=_Node(

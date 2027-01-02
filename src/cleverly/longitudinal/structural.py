@@ -1831,12 +1831,21 @@ def _split_covariance(
     own curve.  ``centring`` is the centring mass a clustered covariance reads: the weights of
     a weighted fit, ``None`` for one per row.
     """
+    positive_count = None if centring is None else int(np.count_nonzero(centring))
     count = len(curves)
     if count == 1:
-        return influence_covariance(curves[0], cluster, centring=centring)
-    total = influence_covariance(np.sum(curves, axis=0), cluster, centring=centring)
+        return influence_covariance(
+            curves[0], cluster, centring=centring, positive_count=positive_count
+        )
+    total = influence_covariance(
+        np.sum(curves, axis=0), cluster, centring=centring, positive_count=positive_count
+    )
     own = np.sum(
-        [influence_covariance(curve, cluster, centring=centring) for curve in curves], axis=0
+        [
+            influence_covariance(curve, cluster, centring=centring, positive_count=positive_count)
+            for curve in curves
+        ],
+        axis=0,
     )
     first_order = (total - own) / (count * (count - 1))
     k = differences.shape[1]
@@ -3359,6 +3368,7 @@ class StructuralNestedMean:
                 value,
                 curve,
                 n=data.n,
+                positive_count=int(np.count_nonzero(data.weights)),
                 cluster=data.cluster,
                 scale=scale,
                 alpha=self.alpha_sig,
@@ -5360,6 +5370,7 @@ class StructuralNestedMeanResult(IntervalCheckMixin):
                         np.column_stack([self.repeats[0].pure_curves[n] for n in names]),
                         cluster,
                         centring=centring,
+                        positive_count=int(np.count_nonzero(data.weights)),
                     )
                 )[-1]
             ),
@@ -5369,6 +5380,7 @@ class StructuralNestedMeanResult(IntervalCheckMixin):
                         np.column_stack([first[n].influence_curve for n in names]),
                         cluster,
                         centring=centring,
+                        positive_count=int(np.count_nonzero(data.weights)),
                     )
                 )[-1]
             ),
