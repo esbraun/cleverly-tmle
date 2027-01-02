@@ -2348,6 +2348,7 @@ class DoseResponseTMLE:
                     scaler.unscale_level(psi),
                     influence * scaler.range,
                     n=data.n,
+                    positive_count=int(np.count_nonzero(data.weights)),
                     cluster=data.cluster,
                     scale="level",
                     alpha=self.alpha,

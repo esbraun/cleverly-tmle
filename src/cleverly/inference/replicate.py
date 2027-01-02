@@ -1330,7 +1330,16 @@ class VarianceOperator:
         from .cluster import influence_variance
 
         mass = self.weights if centring is None else centring
-        return float(influence_variance(curve, self.cluster, centring=mass))
+        return float(
+            influence_variance(
+                curve,
+                self.cluster,
+                centring=mass,
+                positive_count=None
+                if self.weights is None
+                else int(np.count_nonzero(self.weights)),
+            )
+        )
 
     def covariance(self, curves: FloatArray, centring: FloatArray | None = None) -> FloatArray:
         """The covariance of several curves.
@@ -1356,6 +1365,9 @@ class VarianceOperator:
                 curves,
                 cluster=self.cluster,
                 centring=self.weights if centring is None else centring,
+                positive_count=None
+                if self.weights is None
+                else int(np.count_nonzero(self.weights)),
             ),
             dtype=float,
         )

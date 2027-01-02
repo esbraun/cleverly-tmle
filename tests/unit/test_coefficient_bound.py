@@ -899,11 +899,10 @@ def test_unknown_and_overflow():
     )
     omitted = omitted_curve([step], np.zeros((3, 1)), np.ones((3, 1)), np.array([1.0, 0.0, -0.0]))
     np.testing.assert_array_equal(omitted, [np.inf, 0, 0])
-    data = SimpleNamespace(n=3, cluster=None, is_weighted=False)
+    data = SimpleNamespace(n=3, cluster=None, is_weighted=False, weights=np.ones(3))
     reading = _coefficient_reading(data, np.arange(3.0), (np.full(3, 1e300), 0.0))
     assert reading.bound_ratio == 0 and reading.omission_reach == np.inf
     data.cluster = np.zeros(3, int)
-    data.weights = np.ones(3)
     assert _coefficient_reading(data, np.arange(3.0), (omitted, 1.0)) == (None,) * 4
 
 

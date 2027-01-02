@@ -147,17 +147,16 @@ is a convention with two deliberate effects.
   total instead of by :math:`\sum_i w_i`) is a different estimator with a different, and
   usually larger, variance; it is not what this library computes.
 
-Rows with :math:`w_i = 0` are kept, contribute nothing to the estimate, and still count
-towards :math:`n`.  Under the i.i.d.-weights model that is correct: drawing a zero weight
-is an outcome of the experiment, and it is informative about the tilt.
+Rows with zero weight remain in the data and have zero influence.
 
 Which sample size
 -----------------
 
-The *variance* needs no help from the effective sample size: normalisation scales the
-surviving influence-curve values up by exactly the factor the larger :math:`n` divides
-out, so zero-weighting a stratum and deleting it give the same standard error, and the
-reported variance is right whatever the design effect.
+The stored length sets the scale of the normalized weights and influence curve.
+The centered variance uses the number of positive weights for its mean and
+finite-sample correction. With splits and predictions fixed, this gives the
+variance on deleting zero-weight rows. A survey domain can instead require
+the full design, as described in the technical reference on inference.
 
 Everything the estimator *tunes* from the sample size is a different matter, and
 ``g_bounds="auto"`` is the one that bites.  The rule

@@ -1732,6 +1732,7 @@ class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
                 float(np.exp(value)),
                 curve,
                 n=self.n,
+                positive_count=int(np.count_nonzero(data.weights)),
                 cluster=data.cluster,
                 scale="ratio",
                 alpha=config.alpha_sig,
