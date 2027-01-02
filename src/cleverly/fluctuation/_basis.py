@@ -219,9 +219,14 @@ class FreeBasis:
             self.leverage * float(np.linalg.norm(gram_score)),
         )
 
-    def direction(self, state: WalkState) -> FloatArray:
-        """The unit step along the submodel, as a coefficient of the user's columns."""
-        return np.asarray(self.metric.transform @ (state.score / state.norm), dtype=float)
+    def direction(self, state: WalkState, score_factor: float = 1.0) -> FloatArray:
+        """The unit step in the information metric of the rows the rule counts.
+
+        A fold's information scales like its score. Whitening therefore divides
+        a direction by the square root of the same conversion factor.
+        """
+        step = np.asarray(self.metric.transform @ (state.score / state.norm), dtype=float)
+        return step if score_factor == 1.0 else step / np.sqrt(score_factor)
 
     def rule(
         self, fit: InitialFit, state: WalkState, stop: StopContext, stopping: str, tol: float
@@ -244,7 +249,8 @@ class FreeBasis:
             stop.span,
         )
         if stopping == "sample_size":
-            thresholds = np.sqrt(self._gram_diagonal) * rule_thresholds(
+            # The Gram matrix carries the factor of the score it is compared with.
+            thresholds = np.sqrt(self._gram_diagonal * stop.score_factor) * rule_thresholds(
                 contributions, stop, stopping
             )
             summand = self._gram_rows

@@ -43,6 +43,7 @@ import numpy as np
 
 from .._typing import FloatArray, IntArray, Learner
 from ..data.validate import atom_block
+from ..data.weighting import positive_rows
 from ..exceptions import DataError
 from ..utils.parallel import map_parallel
 from ._fitting import fit_learner, predict_mean
@@ -142,12 +143,11 @@ def classifier_ratio(
         The policy's step columns, ``steps(dose, rows, fold, train)``: the indicators at
         which the true ratio can jump in the dose, as ``(rows.size, S)`` columns at the
         doses ``dose`` of the rows ``rows``, for outer fold ``fold`` (0 for a single fold),
-        whose fitted training rows are ``train``; without a declared support, a side of their
+        whose positive-weight training rows are ``train``. Without declared bounds, a side of their
         observed range stands in for the support where some training row's image passes it.
-        Every
-        block of the stack is then ``[a, atom indicators, steps, H]``: the dose, one
+        Each block of the stack is then ``[a, atom indicators, steps, H]``: the dose, one
         indicator per declared atom in ``atoms`` order, the step columns, and the history.
-        A step column that is constant on a fold's stacked training rows, or equal there to
+        A step column that is constant on these stacked rows, or equal there to
         an atom indicator, is dropped from that fold's design and its predictions.  A
         learner with ``policy_steps = "omit"`` receives ``[a, atom indicators, H]`` as with
         ``steps=None``.  A vector design takes no ``steps``.
@@ -214,15 +214,28 @@ def classifier_ratio(
         for dose in evaluate_at
     ]
 
+    eligible = positive_rows(w) if steps is not None else None
+
     def fit_on(
         rows: IntArray, fold: int, stacked: list[tuple[float, float, FloatArray]] = blocks
     ) -> _Fitted:
         keep = rows[mask[rows]]
         parts = [dose[keep] for _, _, dose in stacked]
         retained = None
+        train = keep
         if steps is not None:
-            columns = [_steps_at(steps, dose[keep, 0], keep, fold, keep) for _, _, dose in stacked]
-            retained = _retained_steps(np.vstack(columns), np.vstack(parts)[:, width:])
+            # Only positive training rows set the range and decide which steps vary.
+            # Evaluate the resulting columns on the entire design, including predictions.
+            if eligible is not None:
+                train = keep[eligible[keep]]
+            columns = [_steps_at(steps, dose[keep, 0], keep, fold, train) for _, _, dose in stacked]
+            indicators = np.vstack(columns)
+            atom_flags = np.vstack(parts)[:, width:]
+            if eligible is not None:
+                active = np.tile(eligible[keep], len(stacked))
+                indicators, atom_flags = indicators[active], atom_flags[active]
+            retained = _retained_steps(indicators, atom_flags)
+            del indicators, atom_flags
             parts = [
                 np.column_stack([part, column[:, retained]])
                 for part, column in zip(parts, columns, strict=True)
@@ -237,7 +250,7 @@ def classifier_ratio(
         model = fit_learner(
             screened, design, target, weight, groups=unit, units=unit, warn_unweighted=False
         )
-        return _Fitted(model, fold, keep, retained)
+        return _Fitted(model, fold, train, retained)
 
     def ratio_at(fitted: _Fitted, rows: IntArray) -> list[FloatArray]:
         out = []

@@ -1,5 +1,9 @@
 # Adaptive-propensity IPTW over repeated cross-fitting splits
 
+X429 rescales each tilt column before fitting. This preserves the score roots
+but can change the stopping round and targeted estimates. The recorded result stands
+because the roots and clipping stay the same and no evidence points to a failed verdict.
+
 **Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
 calibrated variance propensity. A paired probe of one draw of both versions moves the standard
 errors by less than 0.05 percent, and no passing verdict turns red when the committed rows are

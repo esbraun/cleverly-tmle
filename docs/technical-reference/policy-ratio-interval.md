@@ -38,7 +38,7 @@ with the earlier interval in brackets.
 | `extrap`: about one responder | 99.4 (62.2) | 99.5 (62.3) | 99.2 (62.0) |
 | `extrap` in clusters of four | 100.0 (62.8) | 100.0 (62.8) | 100.0 (62.8) |
 | `extrap` with five stacked folds | 99.8 (63.1) | 99.9 (63.2) | 99.7 (63.0) |
-| `small12`: 1.2% of people, 2% of them respond | 94.4 (87.4) | **89.6** (80.6) | 95.9 (86.2) |
+| `small12`: 0.6% of people, 2% of them respond | 94.4 (87.4) | **89.6** (80.6) | 95.9 (86.2) |
 | smooth covariates, moderate overlap | 95.9 (95.5) | 95.5 (95.2) | 96.1 (95.4) |
 | smooth covariates, poor overlap | 98.8 (95.5) | 99.3 (95.6) | 99.5 (95.6) |
 | `few`, response model without the interaction | 81.7 (20.2) | 76.6 (6.4) | 78.6 (9.9) |

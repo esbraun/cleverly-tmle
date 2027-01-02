@@ -40,6 +40,7 @@ from .._typing import (
 )
 from .._warnings import warn as _warn
 from ..data.causal_data import CausalData
+from ..data.weighting import positive_rows
 from ..exceptions import CapabilityError, ConvergenceWarning, DataError, Refusal, RefusalReason
 from ..fluctuation._basis import RULE_TOL, Whitening
 from ..fluctuation._score import (
@@ -205,7 +206,7 @@ DEFAULT_MAX_OUTER = 50
 
 
 def _negligible_bar(n: int) -> float:
-    r"""The loop's absolute bar at ``n``: :math:`c_n/\sqrt n` with :math:`c_n \to 0` slowly.
+    r"""Absolute bar for ``n`` positive rows: :math:`c_n/\sqrt n` with :math:`c_n \to 0`.
 
     **This is a numerical criterion in its own right and not a proxy for the reported one.**
     Asymptotic
@@ -234,6 +235,16 @@ def _negligible_bar(n: int) -> float:
     why a fit whose solver had done its job was read as one that needed more rounds.
     """
     return _NEGLIGIBLE / float(n)
+
+
+def _climbing(joint: float, previous: float | None, tol: float, k: int, n: int) -> bool:
+    """Compare raw likelihoods on the positive sample scale, leaving the trace raw."""
+    if previous is None:
+        return True
+    if k != n:
+        joint *= k / n
+        previous *= k / n
+    return joint > previous + tol * (1.0 + abs(joint))
 
 
 def _solved(relative: float, absolute: float, tol: float, negligible: float) -> bool:
@@ -494,8 +505,10 @@ def build_submodel(
         density = nuisance.density
         observed_numerator = msm.observed_clever_design()
         observed_density = density.density_at(data.treatment)
+        weights = getattr(data, "weights", None)
+        positive = np.ones(data.n, dtype=bool) if weights is None else weights > 0
         doses = np.asarray(msm.dose_values, dtype=float)
-        if np.any((observed_density <= 0.0) & np.any(observed_numerator != 0.0, axis=1)):
+        if np.any(positive & (observed_density <= 0.0) & np.any(observed_numerator != 0.0, axis=1)):
             raise DataError(
                 "the continuous-MSM outcome score has positive target weight where the "
                 "estimated observed-dose density is zero"
@@ -508,7 +521,10 @@ def build_submodel(
             rows = np.arange(start, min(start + step, data.n), dtype=np.int64)
             grid_density = _node_density(density, rows, doses)
             numerator = msm.grid_clever_design(rows)
-            unsupported |= np.any((grid_density <= 0.0) & np.any(numerator != 0.0, axis=2), axis=0)
+            unsupported |= np.any(
+                positive[rows, None] & (grid_density <= 0.0) & np.any(numerator != 0.0, axis=2),
+                axis=0,
+            )
         if np.any(unsupported):
             failed = doses[unsupported]
             raise DataError(
@@ -524,7 +540,7 @@ def build_submodel(
         # rather than one that grows without bound where g(a_k | W) is small.
         names = tuple(f"h_msm{j}" for j in range(msm.n_terms))
         codes = tuple(float(code) for code in msm.arms)
-        loaded = np.any(observed_numerator != 0.0, axis=1) & (observed_density > 0.0)
+        loaded = positive & np.any(observed_numerator != 0.0, axis=1) & (observed_density > 0.0)
         inverse_density = np.divide(1.0, observed_density, out=np.zeros(data.n), where=loaded)
         fitting = FittingForm(
             Submodel(
@@ -1955,7 +1971,14 @@ def _solve_reduced_mechanism(
     )
     if np.asarray(propensity).ndim == 1:
         return solve_bounded_mechanism(
-            response, propensity, covariate, weights, bounds=bounds, tol=tol, carry=carry
+            response,
+            propensity,
+            covariate,
+            weights,
+            positive=positive_rows(weights),
+            bounds=bounds,
+            tol=tol,
+            carry=carry,
         )
     return solve_armwise_bounded_mechanism(
         response,
@@ -1963,6 +1986,7 @@ def _solve_reduced_mechanism(
         covariate,
         weights,
         arms,
+        positive=positive_rows(weights),
         bounds=bounds,
         tol=tol,
         carry=carry,
@@ -2042,6 +2066,7 @@ def _projection_tilt(
             raw,
             basis,
             weights,
+            positive=positive_rows(weights),
             bounds=bounds,
             carry=tuple((g if binary else g[:, j], x[:, block] @ back) for g, x in carry),
         )
@@ -2215,7 +2240,7 @@ def solve_projection_once(
     other = None if extra is None else equation(extra, slice(submodel.dim, None))
     g_score = 0.0 if mechanism is None else relative_score(mechanism.score, mechanism.score_scale)
     q_score = 0.0 if other is None else other.relative_score_norm
-    negligible = _negligible_bar(data.n)
+    negligible = _negligible_bar(int(np.count_nonzero(weights)))
     solved = all(
         _extra_met(f.rule_ratio, (f.relative_score_norm, f.score_norm), spec.tol, negligible)
         for f in (outcome, other)
@@ -2568,6 +2593,8 @@ def solve_with_reduction(
     rule_rows: list[tuple[float, float]] = []
     previous: float | None = None
     previous_joint: float | None = None
+    positive = positive_rows(weights)
+    k = data.n if positive is None else int(positive.sum())
     # The cap is what happens when neither break below fires, so it is the starting value
     # rather than a fourth case to detect after the loop.
     exit_reason: ReductionExit = "cap"
@@ -2812,7 +2839,7 @@ def solve_with_reduction(
         # nothing. `worst` stays the *relative* max above, because it is what the stall
         # rule measures progress with and a mixed quantity would make "improving" mean two
         # things on alternate rounds.
-        negligible = _negligible_bar(data.n)
+        negligible = _negligible_bar(k)
         if spec.stopping == "relative":
             outcome_solved = _solved(
                 fluctuation.relative_score_norm, fluctuation.score_norm, spec.tol, negligible
@@ -2836,7 +2863,7 @@ def solve_with_reduction(
         # that fit at round 2 with two equations open and reported the interval anyway. So
         # stall only when *neither* has moved: the objective is what the coordinate ascent
         # is climbing, and the score is what the exit is about.
-        climbing = previous_joint is None or joint > previous_joint + spec.tol * (1.0 + abs(joint))
+        climbing = _climbing(joint, previous_joint, spec.tol, k, data.n)
         improving = previous is None or worst <= _STALL_FACTOR * previous
         if not climbing and not improving:
             exit_reason = "stall"
@@ -2904,7 +2931,7 @@ def solve_with_reduction(
     # score below both this bar and the one
     # :func:`~cleverly.validation.score_check` applies to the reported fit.  The loop stopped
     # correctly and the record then called it a failure.
-    negligible = _negligible_bar(data.n)
+    negligible = _negligible_bar(int(np.count_nonzero(weights)))
     equations = (
         (fluctuation.relative_score_norm, fluctuation.score_norm),
         (closing.reduced_score, closing.reduced_absolute),
@@ -3222,7 +3249,7 @@ def _solve_missing_outcome_reduction(
     # Both rulers here too, and for the same reason as the complete-data branch: the three
     # drift blocks carry covariates that vanish where their own nuisance is right, so a
     # relative-only verdict reports an absolutely negligible score as an unsolved equation.
-    negligible = _negligible_bar(data.n)
+    negligible = _negligible_bar(int(np.count_nonzero(weights)))
     equations = (
         (relative_score(standard_score, standard_scale), _largest(standard_score)),
         (relative_score(extra_score, extra_scale), _largest(extra_score)),
@@ -3391,10 +3418,23 @@ def _solve_missing_treatment_mechanism(
     """
     if len(arms) == 2:
         return solve_bounded_mechanism(
-            treatment, propensity, covariate, weights, bounds=bounds, tol=tol
+            treatment,
+            propensity,
+            covariate,
+            weights,
+            positive=positive_rows(weights),
+            bounds=bounds,
+            tol=tol,
         )
     return solve_armwise_bounded_mechanism(
-        treatment, propensity, covariate, weights, arms, bounds=bounds, tol=tol
+        treatment,
+        propensity,
+        covariate,
+        weights,
+        arms,
+        positive=positive_rows(weights),
+        bounds=bounds,
+        tol=tol,
     )
 
 
@@ -3471,6 +3511,7 @@ def _solve_missing_observation_mechanism(
                 g_m[:, j],
                 _blocked_columns(blocks, z[:, [j]]),
                 weights * (a == arm),
+                positive=positive_rows(weights),
                 bounds=(float(missingness_bound), upper),
                 tol=tol,
             )

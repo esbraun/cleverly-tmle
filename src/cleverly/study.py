@@ -8153,6 +8153,15 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             contrast = _unwrapped_contrast(self.estimand)
             assert isinstance(contrast, ConditionalContrast)
             support = _log_ratio_support_refusal(data, contrast.scale)
+        if isinstance(data, CausalData) and data.has_arms and np.any(data.weights == 0):
+            try:
+                engine = self._point_engine(TMLEMethod())
+                engine._check_arm_weights(data, (self.functional.target,))
+            except DataError as error:
+                support = Refusal(RefusalReason.INVALID_DECLARATION, str(error))
+            except CapabilityError:
+                # An unavailable default configuration does not rule out other methods.
+                pass
         fixed = gformula_refusal = None
         if isinstance(data, LongitudinalData) and not declares_separable(
             self.functional.interventions

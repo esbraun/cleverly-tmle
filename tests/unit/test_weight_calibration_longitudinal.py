@@ -936,7 +936,7 @@ def test_the_first_missing_factor_gives_the_reason() -> None:
 
 @pytest.mark.parametrize("engine", ["LTMLE", "SDR"])
 @pytest.mark.parametrize("cells", [2, 3])
-def test_calibration_keeps_fitted_columns_but_only_positive_rows(
+def test_calibration_reads_the_cells_that_rows_with_weight_hold(
     monkeypatch: pytest.MonkeyPatch, engine: str, cells: int
 ) -> None:
     from tests.unit.test_learner_assessment_longitudinal import weightless_cell
@@ -944,6 +944,8 @@ def test_calibration_keeps_fitted_columns_but_only_positive_rows(
     result = weightless_cell(engine, cells)
     rows = result.data.weights > 0
     flag = result.data.node_values(2)[rows, 0]
+    # Cell 1 has no row with weight, so the fit gives it no column.
+    held = [cell for cell in range(cells) if cell != 1]
     scores = result.mechanism.treatment_observed[1][rows]
     seen = []
     original = wl.member
@@ -962,23 +964,23 @@ def test_calibration_keeps_fitted_columns_but_only_positive_rows(
         if "treatment[2] cell" in name:
             column = int(level.split()[-1])
             seen.append(column)
-            np.testing.assert_array_equal(d, flag == column)
+            np.testing.assert_array_equal(d, flag == held[column])
             np.testing.assert_array_equal(s, scores[:, column])
             np.testing.assert_array_equal(w, result.data.weights[rows])
         return original(name, mechanism, level, role, d, s, w, *args, **kw)
 
     monkeypatch.setattr(wl, "member", capture)
     reading = wl.longitudinal_members(result, slopes=2, statistics=False)
-    assert seen == list(range(cells))
     members = [item for item in reading.tests if item.name.startswith("treatment[2] cell")]
-    assert [item.name for item in members] == [f"treatment[2] cell {i}" for i in range(cells)]
+    if cells == 2:
+        # One cell is left: its probability is 1, and there is no factor to check.
+        assert scores.shape[1] == 1
+        assert seen == []
+        assert members == []
+        return
+    assert seen == [0, 1]
+    assert [item.name for item in members] == ["treatment[2] cell 0", "treatment[2] cell 1"]
     for column, item in enumerate(members):
         expected = np.sum(result.data.weights[rows] * scores[:, column])
-        # Neither the weightless cell nor its sole complement can form a group.
-        if cells == 2 or column == 1:
-            assert item.groups == ()
-        else:
-            assert sum(group.n for group in item.groups) == rows.sum()
-            assert sum(group.expected for group in item.groups) == pytest.approx(
-                expected, rel=1e-12
-            )
+        assert sum(group.n for group in item.groups) == rows.sum()
+        assert sum(group.expected for group in item.groups) == pytest.approx(expected, rel=1e-12)

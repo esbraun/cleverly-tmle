@@ -534,3 +534,59 @@ def test_the_support_minimum_reads_each_stratums_rows(
             checked += node_min < float(g_obs[loaded].min()) if loaded.any() else 1
     # Nonzero witness: the node minimum decides the reported minimum somewhere.
     assert checked > 0
+
+
+@pytest.mark.parametrize("where", ["observed", "nodes"])
+def test_density_zero_only_on_excluded_row(where: str) -> None:
+    estimator, data, nuisance, rules = _nuisance(300)
+    rule = rules[0]
+    h, a0 = CURVE.pairs[0]
+    kernel = CURVE.weight(h, a0, data.treatment)
+    excluded, exposed = np.flatnonzero(kernel != 0)[:2]
+    weights = data.weights.copy()
+    weights[excluded] = -0.0
+    data = data.with_weights(weights, estimated=False)
+
+    class Density(_Density):
+        bad = excluded
+
+        def density_at(self, values):
+            g = np.ones(values.size)
+            if where == "observed":
+                g[self.bad] = 0
+            return g
+
+        def _density_on(self, rows, doses):
+            g = np.ones((rows.size, doses.size))
+            g[rows == excluded] = 0.25
+            if where == "nodes":
+                g[rows == self.bad] = 0
+            return g
+
+    density = Density(data.n)
+    fake = dataclasses.replace(nuisance, density=density)
+
+    def read():
+        return estimator._target(data, fake, [(rule, 0)], UNCLASSIFIED, _floor(data, fake))[0]
+
+    estimates, supports, _ = read()
+    for i, support in enumerate(supports):
+        code, pair = divmod(i, len(CURVE.pairs))
+        inside = (data.strata == code) & (weights > 0)
+        width, dose = CURVE.pairs[pair]
+        assert support.rows == np.count_nonzero(CURVE.weight(width, dose, data.treatment[inside]))
+        assert support.min_density == 1.0
+        mass = rule.weights[pair]
+        expected = (
+            inside.sum() * np.abs(mass).sum() ** 2 / (mass @ CURVE.weight(width, dose, rule.nodes))
+        )
+        assert support.kish == pytest.approx(expected, rel=1e-12)
+    assert all(e.influence_curve[excluded] == 0 for e in estimates.values())
+    density.bad = exposed
+    with pytest.raises(
+        DataError,
+        match="positive observation weight and nonzero kernel weight"
+        if where == "observed"
+        else "inside the kernel",
+    ):
+        read()

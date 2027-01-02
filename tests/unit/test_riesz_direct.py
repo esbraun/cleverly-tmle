@@ -2578,3 +2578,146 @@ def test_scheduled_tensor_still_reads_raw_values() -> None:
     np.testing.assert_array_equal(
         working.evaluate(h)[:, 1:], sieve.at(50).evaluate({"W1": h[:, 0], "W2": h[:, 1]})
     )
+
+
+def test_zero_mass_tail() -> None:
+    w = np.r_[np.ones(100), np.zeros(901)]
+    assert tails(np.ones_like(w), w >= 0, w) == tails(np.ones_like(w), w > 0, w)
+
+
+def test_zero_mass_direction() -> None:
+    from cleverly.riesz.targeting import StageName, check_direction
+    from cleverly.utils.bounds import OutcomeFloor
+
+    w = np.array([-0.0, np.nextafter(0.0, 1.0), 1.0])
+    with pytest.raises(CleverlyError, match="zero on every residual row"):
+        check_direction(
+            np.array([[1.0], [0.0], [0.0]]),
+            np.ones(3),
+            w,
+            w >= 0,
+            members=["a"],
+            stage=StageName(0, 1),
+            kind="linear",
+            floor=OutcomeFloor.fixed(0.99),
+        )
+
+
+@pytest.mark.parametrize(
+    "strategy", [DirectRiesz(), DirectRiesz(tuning="appendix"), DirectRiesz(penalty=0.75)]
+)
+def test_zero_mass_training(strategy: DirectRiesz) -> None:
+    data = _arm_law(400, 17)[0]
+    data["wt"] = (np.arange(len(data)) % 5 != 0).astype(float)
+    rep = _fit(data, design={"weights": "wt"}, representer=strategy, n_folds=2).stacks[0][0].direct
+    for i, train in enumerate(rep.train_rows):
+        np.testing.assert_array_equal(
+            train, np.flatnonzero((rep.folds != i) & (data.wt.to_numpy() > 0))
+        )
+        assert rep.dictionaries[i].n_train == len(train)
+        for member in rep.members:
+            fit = member.fits[i]
+            assert fit.n_train == len(train)
+            if fit.inner_folds is not None:
+                assert len(fit.inner_folds) == len(train)
+                assert fit.inner_sizes == tuple(
+                    int(np.sum(fit.inner_folds != j)) for j in range(strategy.inner_folds)
+                )
+
+
+def test_zero_mass_dictionary_support() -> None:
+    from cleverly.riesz.dictionary import _ecdf
+
+    folds = Folds(np.repeat([0, 1], 4), 2)
+    x = np.array([[1, 0], [2, 1], [3, 1], [4, 0], [1, 0], [1, 1], [3, 1], [0, 2]], dtype=float)
+    keep = np.arange(8) < 7
+    d, _ = direct_module.plan_dictionaries(
+        ("W1", "W2"), x, (False, False), folds, DirectRiesz(), positive=keep
+    )
+    assert d.continuous == (True, False)
+    np.testing.assert_array_equal(d.levels[:, 0], [0, 1])
+    np.testing.assert_array_equal(d.knots[0], [1, 1, 3])
+    assert _ecdf(d.knots[0], np.array([1.0]))[0] == 2 / 3
+    with pytest.raises(
+        DataError, match="No positive-weight moment rows in outer training fold 0 at stage 0"
+    ):
+        direct_module.plan_dictionaries(
+            ("W1", "W2"), x, (False, False), folds, DirectRiesz(), positive=folds.assignment == 0
+        )
+    with pytest.raises(CleverlyError, match="holds 4 units"):
+        min_distance.inner_assignment(np.arange(4), 5, np.random.default_rng(123))
+
+
+def test_zero_mass_capacity() -> None:
+    folds = Folds(np.repeat([0, 1], 3125), 2)
+    x = np.arange(12500, dtype=float).reshape(-1, 2)
+    keep = np.arange(6250) % 3125 != 0
+    args = (("W1", "W2"), x, (True, True), folds)
+    for mask, terms, width in [(keep, 4, 17), (None, 5, 26)]:
+        d, _ = direct_module.plan_dictionaries(*args, DirectRiesz(), positive=mask)
+        assert (d.terms, d.n_columns) == (terms, width)
+    seen = []
+
+    def size(n: int) -> int:
+        seen.append(n)
+        return 3
+
+    direct_module.plan_dictionaries(
+        *args, DirectRiesz(dictionary=Sieve(_tensor(4, 4), size)), positive=keep
+    )
+    assert seen and set(seen) == {3124}
+    assert inflation(1000) == 1 < inflation(1001)
+
+
+def test_zero_mass_clips() -> None:
+    from cleverly.riesz.diagnostics import clipping
+    from cleverly.utils.bounds import OutcomeFloor
+
+    x = np.array([0.0, 0.5, 1.0, 0.0])
+    positive = np.array([True, True, True, False])
+    shares = clipping(
+        x, x, x, np.array([True, True, False, True]), OutcomeFloor.fixed(0.99), positive=positive
+    )
+    assert shares.observed == shares.outcome == 0.5
+    assert shares.plugin == 2 / 3
+
+
+def test_zero_mass_validation_fold(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cleverly.riesz import diagnostics
+
+    rep = _ate().stacks[0][0].direct
+    w = (rep.folds != 0).astype(float)
+    seen = []
+
+    def balance(_rep: Any, fold: int, *args: Any) -> float:
+        seen.append(fold)
+        return 100.0 if fold == 0 else 0.5
+
+    monkeypatch.setattr(diagnostics, "_streamed_balance", balance)
+    assert diagnostics.direct_diagnostics(rep, rep.members[0].level, w).balance == 0.5
+    assert 0 not in seen and seen
+
+
+def test_zero_mass_mar_cell_moments() -> None:
+    history, mass, arm, _ = _population_arms()
+    x = np.repeat(history, 2, axis=0)
+    w = np.repeat(mass, 2) * np.tile([0.75, 0.25], len(mass))
+    observed = np.tile([True, False], len(mass))
+    follower = (np.repeat(arm, 2) == 1) & observed
+    x = np.vstack([x, [2.0, 2.0]])
+    w = np.r_[w, -0.0]
+    follower = np.r_[follower, True]
+    d, _ = direct_module.plan_dictionaries(
+        ("W1", "W2"),
+        np.tile(x, (2, 1)),
+        (False, False),
+        Folds(np.repeat([0, 1], len(x)), 2),
+        DirectRiesz(),
+        positive=np.tile(w > 0, 2),
+    )
+    rows = w > 0
+    star = d.evaluate(x[rows])
+    alpha, _ = _saturated_solve(star * follower[rows, None], star, w[rows])
+    for i in np.flatnonzero(rows & follower):
+        cell = (x == x[i]).all(axis=1)
+        assert alpha[i] == pytest.approx(w[cell].sum() / w[cell & follower].sum())
