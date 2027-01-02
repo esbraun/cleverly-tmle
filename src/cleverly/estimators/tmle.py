@@ -2142,8 +2142,9 @@ class TMLE:
         ``step_search=False`` takes the whole bound. See :class:`cleverly.Targeting`.
     iterate:
         ``"last"`` (default) reports the iterate at which the targeting walk stopped.
-        ``"best"`` reports the iterate of smallest raw score norm, as ``tmle3``'s
-        ``use_best`` does; see :class:`cleverly.Targeting`.
+        ``"best"`` reports the first minimum of the score norm on an iterative walk.
+        A bounded working model or conditional contrast keeps a passing step if one
+        exists and otherwise uses the minimum information norm. See :class:`cleverly.Targeting`.
     run_id:
         An identifier of your own -- an experiment id, a ticket number -- recorded on
         :attr:`TMLEResult.provenance`.  The library records no git commit of its own:
