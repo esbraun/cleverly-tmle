@@ -140,7 +140,7 @@ def logistic(d, keys):
 
 R, K = 4000, 3724
 laws = ["ordinary", "few", "ref_p2", "shared", "mixed", "jk", "extrap"]
-cells = laws + laws[1:] + ["extrap", "cost"]
+cells = laws + laws[1:] + ["extrap", "cost", "small12", "small12"]
 
 
 def interval(hits, n):
@@ -164,8 +164,8 @@ def design():
     assert interval(k, n)[0] >= 0.92 > interval(k - 1, n)[0]
     family = (
         1
-        - 12 * (1 - p)
-        - 10 * (1 - c)
+        - 14 * (1 - p)
+        - 11 * (1 - c)
         - (1 - m)
         - 2 * binom.cdf(k - 1, n, 0.95)
         - 2 * binom.sf(k - 1, n, 0.90)
@@ -185,6 +185,16 @@ def one(j, i, smoke):
     if name == "cost":
         d, b, o = ordinary("200_5_1", seed)
         t = {"par": o - b, "paf": 1 - b / o}
+    elif name == "small12":
+        rng = np.random.default_rng(seed)
+        w = rng.binomial(1, 0.012, 2000)
+        a = rng.binomial(1, 0.5, 2000)
+        r = rng.binomial(1, np.where(a * w, 0.02, 0.9))
+        y = rng.binomial(1, np.where(a * w, 0.9, 0.05))
+        d = pd.DataFrame(
+            {"A": a, "W": w, "R": r, "Y": np.where(r, y, np.nan), "Z": np.arange(2000) // 4}
+        )
+        t = {"par": 0.0051, "paf": 1 - 0.05 / 0.0551}
     elif name == "extrap":
         rng = np.random.default_rng(seed)
         w, a = rng.binomial(1, 0.5, (2, 2000))
@@ -201,7 +211,7 @@ def one(j, i, smoke):
     ctx = nullcontext()
     if off:
         ctx = patch.object(H, "_cluster_bound", return_value=0.0)
-    if j == 13:
+    if j in (13, 16):
         ctx = patch.object(H, "_empty_squared", return_value=0.0)
     with warnings.catch_warnings(record=True) as ws, ctx as mock:
         warnings.simplefilter("always")
@@ -235,7 +245,7 @@ def one(j, i, smoke):
                 reasons,
                 "|".join(sorted({w.category.__name__ for w in ws})),
                 cost,
-                int(j == 13 and mock is not None and mock.called),
+                int(j in (13, 16) and mock is not None and mock.called),
             ]
 
 
@@ -275,7 +285,7 @@ def verdict(j, key, group):
         assert len(gated) > 0
     hits = int(gated.hit.sum())
     lower, upper = interval(hits, len(gated))
-    reporting = j == 14 or (j == 13 and key == "par")
+    reporting = j == 14 or (j == 13 and key == "par") or (j == 16 and key == "paf")
     meets = lower >= 0.92 if j in (4, 10) else hits >= K
     return {
         "j": j,
@@ -285,7 +295,7 @@ def verdict(j, key, group):
         "lower": lower,
         "upper": upper,
         "reporting": reporting,
-        "clear": reporting or (meets == (j < 7)),
+        "clear": reporting or (meets == (j < 7 or j == 15)),
     }
 
 
@@ -293,7 +303,7 @@ def merge(o):
     o = declared(o)
     design()
     files = list(o.glob("*/*.csv"))
-    assert len(files) == 600
+    assert len(files) == len(cells) * (R // 100)
     d = pd.concat(
         [
             pd.read_csv(p, header=None, keep_default_na=False, float_precision="round_trip")
@@ -320,14 +330,15 @@ def merge(o):
         "hook",
     ]
     d = d.sort_values(["j", "i", "target"]).reset_index(drop=True)
-    assert len(d) == 30 * R
-    assert np.array_equal(d.j, np.repeat(np.arange(15), R * 2))
-    assert np.array_equal(d.i, np.tile(np.repeat(np.arange(R), 2), 15))
-    assert np.array_equal(d.target, np.tile(["paf", "par"], 15 * R))
+    assert len(d) == 2 * len(cells) * R
+    assert np.array_equal(d.j, np.repeat(np.arange(len(cells)), R * 2))
+    assert np.array_equal(d.i, np.tile(np.repeat(np.arange(R), 2), len(cells)))
+    assert np.array_equal(d.target, np.tile(["paf", "par"], len(cells) * R))
     assert np.isfinite(d.drop(columns=["target", "cautions", "warnings"])).all().all()
     assert (d.se > 0).all() and (d.lo <= d.hi).all()
     assert (d.loc[d.j.between(7, 12), "added"] == 0).all()
-    assert d.loc[d.j == 13, "hook"].sum() > 0
+    for j in (13, 16):
+        assert d.loc[d.j == j, "hook"].sum() > 0
     d["below"] = d.hi < d.truth
     d["above"] = d.lo > d.truth
     assert (d.hit == ~(d.below | d.above)).all()
@@ -405,7 +416,7 @@ if __name__ == "__main__":
     if mode == "smoke":
         design()
         start = time.process_time()
-        for j in range(15):
+        for j in range(len(cells)):
             for i in range(4):
                 assert len(list(one(j, i, True))) == 2
         print("CPU", time.process_time() - start)

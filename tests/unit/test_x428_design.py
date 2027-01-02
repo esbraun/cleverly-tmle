@@ -28,3 +28,10 @@ def test_mixed_subset(n, k, key):
             assert x428.verdict(j, key, frame)["clear"] == ((j < 7) == (frame.hit.sum() >= 3724))
         assert x428.verdict(13, key, frame)["clear"] == (key == "par" or frame.hit.sum() < 3724)
         assert x428.verdict(14, key, frame)["reporting"]
+        assert x428.verdict(13, key, frame)["reporting"] == (key == "par")
+        production = x428.verdict(15, key, frame)
+        control = x428.verdict(16, key, frame)
+        assert not production["reporting"]
+        assert production["clear"] == (frame.hit.sum() >= 3724)
+        assert control["reporting"] == (key == "paf")
+        assert control["clear"] == (key == "paf" or frame.hit.sum() < 3724)

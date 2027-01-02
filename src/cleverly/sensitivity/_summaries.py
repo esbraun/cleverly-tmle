@@ -1555,14 +1555,6 @@ def tilt_summary(tilt: MissingnessTilt, detail: Detail) -> Summary:
         (V.DIRECTION, direction),
     ]
     payload = dict(tilt.rows)
-    if "few_responders" in payload["interval_status"]:
-        header.append(
-            (
-                "Missing limits",
-                "Few responders showed only one outcome value. "
-                "The linear approximation can make the interval too short.",
-            )
-        )
     count = len(tilt)
     gammas = _tilt_gamma_texts(tilt)
     statuses = dict(tilt.statuses)

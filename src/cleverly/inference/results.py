@@ -1145,6 +1145,7 @@ def attributable(
     surfaces: tuple[FloatArray, FloatArray] | None = None,
     grouped: tuple[IntArray, tuple[FloatArray, FloatArray] | None] | None = None,
     delayed: bool = False,
+    response_pair: tuple[FloatArray, FloatArray] | None = None,
 ) -> ParameterEstimate:
     """Read both solves at the reported means, including a tilt when present."""
     from ._hidden import observed_variance
@@ -1160,9 +1161,14 @@ def attributable(
         (-1.0 / observed, reference / observed**2) if estimate.scale == "fraction" else (-1.0, 1.0)
     )
     component = None
-    if estimate.scale == "fraction" and natural.tilt is None:
+    fraction = estimate.scale == "fraction"
+    if natural.tilt is not None:
+        if surfaces is None or response_pair is None:
+            raise RuntimeError("A tilted comparison needs both fitted risks and response chances")
+        component = (len(surfaces[0]), reference, observed, *surfaces)
+    elif fraction or grouped is not None:
         if surfaces is None:
-            raise RuntimeError("An untilted fraction needs both fitted surfaces")
+            raise RuntimeError("An attributable movement needs both fitted surfaces")
         component = (len(surfaces[0]), reference, observed, *surfaces)
     if fold:
         return replace(
@@ -1176,13 +1182,15 @@ def attributable(
                 grouped=grouped is not None,
             ),
         )
-    bound, exact = observed_variance(
+    bound = observed_variance(
         arm,
         natural,
         estimate.alpha,
         slopes,
         ratio=(component,) if component else None,
         grouped=grouped,
+        response_pair=response_pair,
+        fraction=fraction,
     )
     # A design with singleton IDs can receive a t reference only after this
     # solve. Keep X424 until the design actually supplies that reference.
@@ -1190,8 +1198,12 @@ def attributable(
     if delayed:
         on_stamp = bound
         grouped = None
-        bound, exact = observed_variance(
-            arm, natural, estimate.alpha, slopes, ratio=(component,) if component else None
+        bound = observed_variance(
+            arm,
+            natural,
+            estimate.alpha,
+            slopes,
+            ratio=(component,) if fraction and component else None,
         )
     return replace(
         estimate,
@@ -1200,7 +1212,6 @@ def attributable(
             bound,
             1,
             estimate.variance,
-            exact=exact if natural.tilt is not None else 0.0,
             on_stamp=on_stamp,
             grouped=grouped is not None,
         ),

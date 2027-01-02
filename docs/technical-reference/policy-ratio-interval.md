@@ -8,14 +8,21 @@ least 93.9% in each gated reading, against a floor of 92%.
 ## Missing outcomes in point estimates
 
 The study on this page predates the [missing-outcome allowance](inference.md#binary-risks-with-missing-outcomes).
-In exploratory checks, median interval widths changed by the following
-factors relative to the earlier calculation.
+In the independent review, each setting used 150 fits. Each pair gives
+the median and 95th percentile of interval width divided by width before
+the allowance. The last column leaves out the extra sampling noise for
+differences on empty prefixes.
 
-| People, event rate, overlap | Treated risk | Risk difference | Risk ratio |
+| People, event rate, overlap | Treated risk | Risk difference | Difference without extra noise |
 | --- | ---: | ---: | ---: |
-| 2,000, 2%, good | 1.15 | 1.10 | 1.03 |
-| 500, 10%, good | 1.00 | 1.00 | 1.00 |
-| 1,000, 10%, poor | 1.26 | 1.21 | 1.14 |
+| 500, 10%, good | 1.00, 1.37 | 1.00, 1.34 | 1.00, 1.20 |
+| 2,000, 2%, good | 1.08, 1.64 | 1.08, 1.46 | 1.04, 1.31 |
+| 1,000, 10%, poor | 1.35, 2.26 | 1.30, 2.02 | 1.12, 1.75 |
+| 2,000, 2%, poor | 2.92, 6.41 | 2.14, 3.24 | 2.03, 3.14 |
+
+With rare events and poor overlap the median treated-risk interval
+was nearly three times as wide. These exploratory fits used the
+review trial, which omitted the repair for linear means.
 
 With a wrong response model, coverage can stay below 90% without a caution.
 The response model omitted the interaction between treatment and a binary covariate.
@@ -33,11 +40,19 @@ coverage and tail checks here, which impose no PAF width ceiling. The points
 stay fixed. No evidence indicates a change of verdict for the repeated fits.
 
 For clustered binary PAR and PAF, count responding clusters in each
-treatment and covariate group. A small group with no responses can widen
-PAF limits severalfold because moving the risks can also increase sampling
-error. The [cluster calculation](inference.md#clustered-attributable-intervals)
+treatment and covariate group. When nobody in a group responds,
+both intervals allow for sampling error beyond the change in fitted risk.
+PAF intervals can widen severalfold because moving the risks can also
+increase the sampling error. The [cluster calculation](inference.md#clustered-attributable-intervals)
 uses the same two fitted risks. The [evidence](evidence.md#clustered-attributable-effects)
 separates samples with both outcomes from those with missing or unanimous responses.
+
+In the independent review's exploratory fits with 500 clusters of four,
+the median PAR interval was 1.31 times as wide as before the clustered
+allowance on `small12` (300 fits), 1.70 times on `small20` (250 fits)
+and 1.14 times on `small8` (300 fits). With 200 clusters of ten and 5%
+reference risk, the median ratio was 1.00 under good overlap and 1.30
+under poor overlap (100 fits each).
 
 A second study measures the revised interval. Its
 [declaration](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/x424.md)
@@ -98,7 +113,12 @@ The laws vary the frequency of events and the chance of following a policy.
 They include an empty shared level, an event before policies diverge,
 stochastic interventions, a separable effect, mediation and attributable
 fractions with missing outcomes. Repeated splits use the same observations.
-A separate tilt case checks how often a limit must be withheld.
+
+The separate `tilt_few` case measured an earlier withholding rule. Its shown-only
+coverage and paired control are historical. Both now use the same set of fits.
+The [current tilt](validation-methods.md#targeted-missingness-tilt) can widen
+the other PAR limits, which favors their coverage and tail checks. Tilted PAF
+was descriptive. The new coverage study is pending.
 
 The four mediation laws use ten folds. Each pair measures the indirect
 ratio and difference under static treatment and the direct, indirect and
@@ -192,8 +212,8 @@ compare mean relative length. The hidden-side case checks the size of
 the increase in length. The module gives the paired comparisons and
 negative controls for each law.
 
-A lost fit counts as a miss. Only the few-responder tilt case assesses
-coverage among reported bounds and checks withholding separately. Coverage
+A lost fit counts as a miss. Only the historical few-responder case assessed
+coverage among reported bounds and checked withholding separately. Coverage
 in that case cannot establish coverage over all samples. The longitudinal
 results also separate fits by the variance flag. An earlier treatment level
 that both policies require and nobody took can still go unseen.

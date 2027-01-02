@@ -758,7 +758,7 @@ AREAS: tuple[Area, ...] = (
     ),
     _area(
         "sensitivity analyses",
-        (S + "sensitivity/*",),
+        (S + "sensitivity/*", "tests/studies/x399.*"),
         (UG + "sensitivity.md",),
         see=(TR + "validation-methods.md", API + "sensitivity-validation.md"),
     ),

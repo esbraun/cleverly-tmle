@@ -4267,10 +4267,43 @@ regression multiplies the mass and both loads. On the same cuts, compare its rea
 with the exact change in the tilted mean from 0 to $q$ or from 1 to $1-q$, with
 $q=1-(\alpha/2)^{1/m}$ for $m$ followers. An empty cut allows a change of one.
 
-Let $A$ use the slope and $B$ the larger reach at each level. With $V$ the variance
-before the addition, `interval_status` is `few_responders` when
-$\sqrt{(V+B)/(V+A)}>1.1$. The point remains visible. Equality keeps the limits.
-Each tilt is judged separately and the original fit stays unchanged.
+For a binary outcome also move both reported means. Write
+$M_t(x,p)=px+(1-p)\operatorname{expit}(\operatorname{logit}(x)+t)$,
+with endpoints fixed. Let $F$ be the tilted risk in the reference solve and
+$D$ the tilted risk at received treatment in the natural solve. Each uses
+its own updated response probability, $P_B$ or $P_O$, so $B=\sum u F$
+and $O=\sum u D$ for normalized weights $u$.
+
+Use the [same orders and whole ties](inference.md#small-sample-scale) as at zero.
+For arm $a$, use its shift $t$, reference indicator $J$ and received-arm
+indicator $K$. Try $T=q$ after zeros, $1-q$ after ones and both endpoints
+separately if empty. On each qualifying prefix compute
+
+$$
+B'=\operatorname{clip}_{[0,1]}\left(B+\sum uJ[M_t(T,P_B)-F]\right),\qquad
+O'=O+\sum uK[M_t(T,P_O)-D].
+$$
+
+For PAR use $|(O'-B')-(O-B)|$, even at $O'=0$. For PAF use
+$|B/O-B'/O'|$. Skip just the fraction candidate if its denominator is at most
+eight floating-point steps at the largest original, removed or inserted natural
+risk, or its change or variance overflows. A positive denominator near zero
+can still give a very wide interval.
+After a large tilt, if the few responders all agree, a very wide interval gives no useful
+information about the change (in our examples the median width reached about five times
+the largest possible change).
+
+Take the largest of the three reaches per arm, divide by the reference quantile,
+square and subtract the joint outcome variance credit once. Keep positive additions.
+Repeated fits combine the adjusted split variances before applying the fit's leverage
+correction.
+
+This sensitivity calculation gives no simultaneous guarantee over selected
+prefixes. It restores limits previously hidden for few responders. Mixed
+prefixes, even one success and one failure, get no replacement. With weak
+overlap (`poor_overlap`), intervals can still miss. Check response counts and
+validate the regressions for the data at hand. The [earlier study](policy-ratio-interval.md)
+cannot establish coverage of restored intervals.
 
 [`sensitivity/_tilt_targeting.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/sensitivity/_tilt_targeting.py)
 holds the estimator. For an arm mean

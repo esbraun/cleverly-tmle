@@ -820,6 +820,11 @@ def targeted_tilt_estimates(
                     second,
                     float(arm_means(target.group)[0][ref]),
                     natural_course()[0],
+                    surfaces=(
+                        tilted_regression(arm.outcome, pi, tilt[None, :])[:, ref],
+                        tilted_regression(natural.outcome, natural.mechanism, tilt[None, :])[ix],
+                    ),
+                    response_pair=(pi[:, ref], natural.mechanism[ix]),
                 )
             if arms is None or reported.bounds != (-1.0, 1.0):
                 return estimate

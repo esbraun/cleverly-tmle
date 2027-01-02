@@ -14,11 +14,13 @@ def test_mar_cutoffs():
     v.loc[0] = a
     v.loc[5, [0, 2, 4, 5]] = b - 1
     v.loc[[6, 7], 1] = b - 1
-    v.loc[9:] = 0
+    v.loc[9:13] = 0
+    v.loc[[14, 15], :4] = 0
+    v.loc[15, 5] = b - 1
     study.verdict(v)
-    for j, k in [(0, 1), (3, 0), (8, 3), (5, 2), (6, 1), (7, 1)]:
+    for j, k in [(0, 1), (3, 0), (8, 3), (5, 2), (6, 1), (7, 1), (14, 5), (15, 5)]:
         wrong = v.copy()
-        wrong.loc[j, k] += 1 if j in (5, 6, 7) else -1
+        wrong.loc[j, k] += 1 if j in (5, 6, 7, 15) else -1
         with pytest.raises(AssertionError):
             study.verdict(wrong)
 
@@ -36,7 +38,7 @@ def test_mar_synthetic_shards(monkeypatch, tmp_path):
             writer = csv.writer(stream)
             for i in range(100):
                 for k in range(6):
-                    lo = 1.1 if j in (5, 6, 7) else 0.75
+                    lo = 1.1 if j in (5, 6, 7, 15) else 0.75
                     writer.writerow(
                         [
                             j,
@@ -58,7 +60,7 @@ def test_mar_synthetic_shards(monkeypatch, tmp_path):
                         ]
                     )
     study.merge(tmp_path)
-    assert len(pd.read_parquet(tmp_path / "rows.parquet")) == 8400
+    assert len(pd.read_parquet(tmp_path / "rows.parquet")) == 9600
     table = pd.read_csv(tmp_path / "response.csv")
     assert set(table.loc[table.j == 13, "seen"]) == {"zeros", "ones", "mixed"}
     (folder / f"{j}-0.csv").unlink()

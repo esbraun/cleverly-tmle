@@ -13583,11 +13583,8 @@ def _with_arm_components(
                     rtol=0,
                 ):
                     continue
-                curves = (
-                    None
-                    if surfaces is None
-                    else (ref.influence_curve / len(rows), obs.influence_curve / len(rows))
-                )
+                surfaces = (pair[0], pair[1])
+                curves = (ref.influence_curve / len(rows), obs.influence_curve / len(rows))
                 payload = (ids, curves)
             out[name] = attributable(
                 estimate,

@@ -2409,7 +2409,6 @@ class _PolicyInterval:
     decisions: int
     largest: float
     reason: str = ""
-    exact: float = 0.0
     grouped: bool = False
     net: bool = False
     on_stamp: float | None = None
@@ -2449,13 +2448,14 @@ class _PolicyInterval:
                 if curves
                 else None,
             )
-        bound, _ = observed_variance(
+        bound = observed_variance(
             arm,
             natural,
             alpha,
             (gradients[:, 0], gradients[:, 1]),
             ratio=ratio or None,
             grouped=grouped,
+            fraction=parts[0].scale == "fraction",
         )
         return cls(bound, 1, variance, grouped=grouped is not None)
 
@@ -2467,20 +2467,14 @@ class _PolicyInterval:
         if not any(p._contrast for p in parts):
             return None
         bound = sum(w * w * p._hidden for w, p in zip(weights, parts, strict=True))
-        exact = sum(
-            w * w * p._contrast.exact for w, p in zip(weights, parts, strict=True) if p._contrast
-        )
         grouped = any(p._contrast and p._contrast.grouped for p in parts)
-        return cls(
-            bound, 1, max(p.variance for p in parts), exact=exact, grouped=grouped, net=grouped
-        )
+        return cls(bound, 1, max(p.variance for p in parts), grouped=grouped, net=grouped)
 
     def mapped(self, slope: float) -> _PolicyInterval:
         return replace(
             self,
             bound=self.bound * slope**2,
             largest=self.largest * slope**2,
-            exact=self.exact * slope**2,
             on_stamp=None if self.on_stamp is None else self.on_stamp * slope**2,
         )
 
@@ -2907,7 +2901,6 @@ class ParameterEstimate:
     _mar: _Mar | None = field(default=None, compare=False, repr=False, kw_only=True)
     _before_mar: float = field(init=False, default=0.0, repr=False)
     _record: PolicyRecord | None = field(default=None, compare=False, repr=False, kw_only=True)
-    _split_withheld: bool = field(default=False, repr=False, kw_only=True)
     _split_added: bool | None = field(default=None, repr=False, kw_only=True)
     _contrast: _PolicyInterval | None = field(default=None, repr=False, kw_only=True)
     _added: float = field(init=False, default=0.0, repr=False)
@@ -3016,26 +3009,6 @@ class ParameterEstimate:
             return False
         record = self.components[0]._record
         return record is not None and record.decisions > 1
-
-    @property
-    def _tilt_factor(self) -> float:
-        if self._contrast is None:
-            return 1.0
-        denominator = self.variance + self._added
-        numerator = self.variance + self._contrast.exact
-        if denominator == 0:
-            return np.inf if numerator else 1.0
-        return float(np.sqrt(numerator / denominator))
-
-    @property
-    def _withheld_tilt(self) -> bool:
-        from ._hidden import withhold_tilt
-
-        if self._split_withheld:
-            return True
-        return self._contrast is not None and withhold_tilt(
-            self.variance, self._added, self._contrast.exact
-        )
 
     @property
     def _split_variance(self) -> float:
@@ -4531,7 +4504,6 @@ cast(Any, ParameterEstimate).__signature__ = _estimate_signature.replace(
             "_inherited_flag",
             "_contrast",
             "_split_added",
-            "_split_withheld",
         }
     ]
 )
@@ -6603,8 +6575,6 @@ def median_estimates(
             _split_base=base,
             _split_implicit=checked and not any(p._contrast for p in parts),
             _split_adaptive=all(p._adaptive_checked for p in parts),
-            _split_withheld=any(p._contrast and p._contrast.exact for p in parts)
-            and bool(np.median([p._tilt_factor for p in parts]) > 1.1),
             _inherited_flag=_MEDIAN_REASON
             if parts[0].supplies_inference
             and any(part._hidden for part in parts)
