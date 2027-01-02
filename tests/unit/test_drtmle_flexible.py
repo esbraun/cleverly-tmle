@@ -551,9 +551,8 @@ def test_weights(strata):
         lambda: cached.estimator.retarget(lost, cached.nuisance, estimands=("ate",)),
         lambda: cached.estimator.refit(lost),
     ):
-        with pytest.raises(
-            DataError, match="No positive-weight row in arm .*" + ("in stratum" if strata else "")
-        ):
+        where = "baseline stratum" if strata else "the sample"
+        with pytest.raises(DataError, match=f"treatment arm 1 in {where}"):
             run()
 
 

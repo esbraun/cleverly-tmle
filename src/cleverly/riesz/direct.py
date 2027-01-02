@@ -24,10 +24,11 @@ from typing import Literal
 import numpy as np
 
 from .._planned_fits import Count, PlanItem
-from .._typing import FloatArray, IntArray
+from .._typing import BoolArray, FloatArray, IntArray
 from .._warnings import warn as _warn
 from ..data.causal_data import CausalData
-from ..exceptions import CapabilityError, ConvergenceWarning
+from ..data.weighting import positive_rows
+from ..exceptions import CapabilityError, ConvergenceWarning, DataError
 from ..learners.crossfit import Folds
 from . import dictionary as support
 from ._moments import block_rows, row_blocks
@@ -223,6 +224,19 @@ def point_history(
     )
 
 
+def _moment_trains(folds: Folds, eligible: BoolArray | None, stage: int) -> list[IntArray]:
+    """Use the same ordered moment rows for planning, lazy support and fitting."""
+    trains = []
+    for fold, (train, _) in enumerate(folds):
+        rows = train if eligible is None else train[eligible[train]]
+        if not rows.size:
+            raise DataError(
+                f"No positive-weight moment rows in outer training fold {fold} at stage {stage}."
+            )
+        trains.append(np.asarray(rows, dtype=np.int64))
+    return trains
+
+
 def plan_dictionaries(
     names: tuple[str, ...],
     observed: FloatArray,
@@ -230,11 +244,12 @@ def plan_dictionaries(
     folds: Folds,
     strategy: DirectRiesz,
     *,
+    positive: BoolArray | None = None,
     metadata_only: bool = False,
 ) -> tuple[StageDictionary, ...]:
     """Each outer fold's stage dictionary, refusing an oversized one (R-D4).
 
-    Runs before any learner: it reads the history and the fold plan only.
+    Before fitting, intersect each training split with the positive moment rows.
 
     Parameters
     ----------
@@ -248,6 +263,8 @@ def plan_dictionaries(
         The outer folds.
     strategy : DirectRiesz
         The declared direct representer.
+    positive : ndarray of bool or None
+        Positive moment rows, or None for all rows.
     metadata_only : bool
         Skip continuous support until binding to the fitted history.
 
@@ -258,17 +275,21 @@ def plan_dictionaries(
 
     Raises
     ------
+    DataError
+        An outer training fold has no positive moment row.
     CapabilityError
         R-D4, when the dictionary of a fold, default or declared, exceeds the solver's
         column limit.
     """
-    trains = [train for train, _ in folds]
+    trains = _moment_trains(folds, positive, 0)
     n_max = max(int(train.size) for train in trains)
     # Which columns are continuous, and so the dictionary's kind, is read once on the whole
     # sample, as the support key reads it: a column with three values overall and two in a
     # fold stays continuous in every fold, so every fold, the key and the status agree.
     continuous = history_kinds(
-        observed, np.ones(observed.shape[0], dtype=bool), continuous=declared
+        observed,
+        np.ones(observed.shape[0], dtype=bool) if positive is None else positive,
+        continuous=declared,
     )
     dictionaries = []
     for train in trains:
@@ -660,7 +681,7 @@ def fit_point(
     units = np.arange(data.n) if data.cluster is None else np.asarray(data.cluster, dtype=np.int64)
     assignment = np.asarray(folds.assignment, dtype=int)
     fits: dict[float, list[DirectFit]] = {level: [] for level in history.levels}
-    trains = [np.asarray(train, dtype=np.int64) for train, _ in folds]
+    trains = _moment_trains(folds, positive_rows(weights), 0)
     dictionaries = _bind_dictionaries(dictionaries, history, trains)
     stage = StageName(0, 1)
     c3 = 0.1 if strategy.c3 is None else float(strategy.c3)

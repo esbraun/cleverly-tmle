@@ -367,6 +367,10 @@ stop context and the $W_g$ design.
 
 ## Candidate sequences
 
+For a weighted point treatment, the selection split and each inner split must retain
+[positive weight on the required arms](point-treatment-tmle.md#weights-strata-and-clusters)
+in training. The fit checks all repeats before fitting the first candidate.
+
 The `lasso` and `learners` strategies index a declared sequence of treatment mechanisms. They do
 not search over covariate sets. The table gives the base result and the locator of each part.
 
