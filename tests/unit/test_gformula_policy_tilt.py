@@ -114,3 +114,64 @@ def test_shift_ratio_beside_tilt(first):
     p = result.mechanism.treatment_observed[j][:, 1]
     q = 2 * p / (1 + p)
     np.testing.assert_allclose(fit.cumulative_numerator[:, 1], np.where(arm, q, 1 - q) * ratio)
+
+
+def test_tilt_only_overlap():
+    """Both visits draw from tilted odds, with no separate policy in the plan."""
+    frame = panel()
+    plans = {"q": DynamicRegimen("q", (Incremental(2.0), Incremental(0.5)))}
+    roles = {
+        "outcome": "Y",
+        "treatment": ["A", "B"],
+        "baseline": ["W"],
+        "time_varying": [[], ["L"]],
+    }
+    learner = GLM(interactions=8, tol=1e-13)
+    options = {
+        "random_state": 173,
+        "simultaneous": False,
+        "outcome_learner": learner,
+        "treatment_learner": learner,
+    }
+    result = ParametricGFormula(plans, n_draws=12, covariate_learner=learner, **options).fit(
+        frame, **roles
+    )
+    report = result.diagnostics.support().to_frame()
+    # The counts give odds 1:2 at A and 1:2 or 2:1 at B. Double the first
+    # odds and halve the second, giving 1:1 at A and 1:4 or 1:1 at B.
+    g = np.column_stack([np.full(len(frame), 1 / 3), (1 + frame.L) / 3])
+    q = np.column_stack([np.full(len(frame), 0.5), np.where(frame.L, 0.5, 0.2)])
+    observed = frame[["A", "B"]].to_numpy()
+    numerator = np.cumprod(np.where(observed, q, 1 - q), axis=1)
+    denominator = np.cumprod(np.where(observed, g, 1 - g), axis=1)
+    weights = numerator / denominator
+    fit = result.fits["q"]
+    np.testing.assert_allclose(fit.cumulative_numerator, numerator, atol=1e-8)
+    np.testing.assert_allclose(fit.cumulative_unbounded, denominator, atol=1e-8)
+    known = LTMLE(plans, n_folds=1, pseudo_learner=learner, **options).fit(
+        frame, treatment_probabilities=g, **roles
+    )
+    reference = known.diagnostics.support().to_frame()
+    for column, expected in (
+        ("share_assigned_1", q.mean(axis=0)),
+        ("max_weight", weights.max(axis=0)),
+        ("effective_n", weights.sum(axis=0) ** 2 / (weights**2).sum(axis=0)),
+    ):
+        np.testing.assert_allclose(report[column], expected, atol=1e-8)
+        np.testing.assert_allclose(report[column], reference[column], atol=1e-8)
+    result.diagnostics.run_all()
+    result.assess()
+
+
+def test_overlap_preserves_contrast_bound():
+    """Adding observed densities to the report must leave the variance bound in force."""
+    plans = {
+        "q": DynamicRegimen("q", (Incremental(2.0), Incremental(0.5))),
+        "other": DynamicRegimen("other", (drawn(lambda h: share_of(0.25, h), "quarter"),) * 2),
+    }
+    result = ParametricGFormula(
+        plans, n_draws=12, random_state=173, simultaneous=False, treatment_learner=GLM()
+    ).fit(panel(), outcome="Y", treatment=["A", "B"], baseline=["W"], time_varying=[[], ["L"]])
+    result.diagnostics.support()
+    contrast = result["ate_regimen[other vs q]"]
+    assert contrast.variance_source == "hidden_variance"

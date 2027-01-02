@@ -5323,13 +5323,9 @@ def _run_gformula(
     The models are fitted once and every plan reads the same uniforms, so a contrast is the
     difference of two cells that share their simulation error.
     """
-    # A policy makes the diagnostics read every node's observed density, including
-    # any tilt. Keep its factors for draws on simulated histories. Tilt-only plans
-    # have no policy numerator and need no attachment.
-    plans = tuple(
-        tilted_plans(data, (plan,), mechanism)[0] if plan.has_policy and plan.has_tilt else plan
-        for plan in plans
-    )
+    # Diagnostics need the tilted laws on observed histories. Keep the tilt
+    # factors for draws on simulated histories.
+    plans = tilted_plans(data, plans, mechanism)
     fits, _ = run_gformula(
         data,
         plans,
@@ -12690,6 +12686,15 @@ class _SequentialEstimator:
         with phase("influence_curve"):
 
             def report(columns: Mapping[str, RegimenFit], levels: bool) -> _Reported:
+                if self._estimator == "parametric_gformula":
+                    # The resolved plan determines which regimens use policy inference.
+                    # Densities added for overlap must not change the cluster counts
+                    # or the contrast's variance bound.
+                    policies = {plan.label for plan in plans if plan.has_policy}
+                    columns = {
+                        key: fit if fit.regimen.label in policies else replace(fit, policy=())
+                        for key, fit in columns.items()
+                    }
                 return (
                     _estimates(
                         prepared,

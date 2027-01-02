@@ -622,6 +622,11 @@ second with `Incremental(2.0)`. You can also reverse the order. At the visit whe
 the odds, the treatment must have two levels. The fit uses the treatment probabilities you
 supply or estimates them from the history up to that visit.
 
+If you change the odds at every visit, call `result.diagnostics.support().to_frame()`
+to check overlap. At each visit, `share_assigned_1` averages the treatment probabilities
+under your plan over the people still at risk. It uses their observed histories.
+The estimate uses simulated histories.
+
 The interval includes the simulation error. `result.simulation.summary()` lists the models the
 simulation draws from and the share of each variance that the simulation contributes, and the fit
 warns above 10%. Raise `n_draws=` to lower it. `result.simulation.monte_carlo_share` holds the same
