@@ -545,9 +545,9 @@ def replicate_centring_warning(result: Any) -> str | None:
     """
     from ..validation.score import _column_weights
 
-    if result.data.replicates is None or len(result.repeats) != 1:
+    if result.data.replicates is None or len(result._repeats) != 1:
         return None
-    repeat = result.repeats[0]
+    repeat = result._repeats[0]
     if not hasattr(repeat, "nuisance"):
         # A longitudinal fit's curves are sums of node scores, checked on their own terms.
         from ..longitudinal.estimator import _longitudinal_centring_warning

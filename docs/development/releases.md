@@ -6,6 +6,11 @@ standards behind this process.
 
 ## Next release
 
+On a repeated fit, `result.repeats[r].estimates[name]` now gives a point and a descriptive
+spread. Read the interval, test and evidence label from `result[name]`. A blip node with
+two to four realized folds also gives points only. The four node plots still work.
+See [repeated splits](../user-guide/longitudinal-estimators.md#repeat-the-fold-draws).
+
 `TMLE.retarget` now applies the [arm leverage correction](../technical-reference/inference.md#arm-leverage-correction)
 to one split. Its interval and support label can change. The point estimate stays the same.
 If you applied the correction yourself, remove that step.

@@ -88,7 +88,8 @@ and a p-value alone otherwise
 
 A blip projection (`BlipProjection`) fits one model at each treatment time, so the overlap,
 weight, learner and calibration plots refuse its result and name the call to make instead:
-pass `result.node_fit(t)`, the fit at time `t`.
+pass `result.node_fit(t)`. At two to four folds this gives points for inspection and still
+works with all four plots.
 [Blip projections](../technical-reference/blip-projections.md#assessment) lists what each
 assessment reads.
 

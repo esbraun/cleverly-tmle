@@ -211,9 +211,9 @@ class RieszResult(TMLEResult):
     ----------
     estimates : dict of str to ParameterEstimate
         Estimates keyed by stable parameter alias.
-    repeats : tuple of RepeatFit
+    _repeats : tuple of RepeatFit
         One record per draw of the cross-fitting split, with the nuisances and the
-        fluctuations.
+        fluctuations. With several draws, use ``repeats`` for points and diagnostics.
     data : CausalData
         Validated study data.
     config : TMLEConfig

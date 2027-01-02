@@ -291,12 +291,12 @@ class TestWhatItReports:
     def test_validation_warns_when_solved_equation_ten_was_ill_conditioned(
         self, fit, tmp_path
     ) -> None:
-        draw = fit.repeats[0]
+        draw = fit._repeats[0]
         fluctuation = draw.fluctuations["mean"]
         reduction = replace(fluctuation.reduction, ill_conditioned=3, rounds=5)
         warned = replace(
             fit,
-            repeats=(
+            _repeats=(
                 replace(
                     draw,
                     fluctuations={

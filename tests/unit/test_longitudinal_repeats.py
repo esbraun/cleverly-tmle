@@ -174,7 +174,7 @@ def test_each_draw_reproduces_a_single_draw_fit(design: str) -> None:
     """
     result = _fit(design, repeats=3)
     assert result.n_repeats == 3
-    for draw in result.repeats:
+    for draw in result._repeats:
         single = _fit(design, random_state=draw.seed)
         _assert_draw_equals_fit(draw, single)
         assert single.scaler == result.scaler
@@ -189,7 +189,7 @@ def test_every_draw_gets_its_own_split_and_seed() -> None:
     assert len(set(seeds)) == 3
     assignments = [tuple(draw.folds.assignment) for draw in result.repeats]
     assert len(set(assignments)) == 3
-    for draw in result.repeats:
+    for draw in result._repeats:
         expected = random_partition(result.n, 5, cluster=None, seed=draw.seed)
         np.testing.assert_array_equal(draw.folds.assignment, expected.assignment)
 
@@ -245,7 +245,7 @@ def _assert_multiplier_replay(result: Any) -> None:
 
     def replay(multiplier_seed: int) -> Any:
         return median_bands(
-            [draw.estimates for draw in result.repeats],
+            [draw.estimates for draw in result._repeats],
             family,
             alpha=result.simultaneous.alpha,
             n_replicates=result.simultaneous.n_replicates,
@@ -271,7 +271,7 @@ def test_none_seed_draws_fresh_concrete_seeds(monkeypatch: pytest.MonkeyPatch) -
     seeds = [draw.seed for draw in result.repeats]
     assert all(isinstance(seed, int) for seed in seeds)
     assert len(set(seeds)) == 3
-    for draw in result.repeats:
+    for draw in result._repeats:
         expected = random_partition(result.n, settings["n_folds"], cluster=None, seed=draw.seed)
         np.testing.assert_array_equal(draw.folds.assignment, expected.assignment)
     # Four resolved slots per draw: outcome, pseudo, treatment, censoring.
@@ -381,7 +381,7 @@ def test_config_records_repeats_and_the_multiplier_seed() -> None:
 
 def test_read_through_fields_are_draw_zero() -> None:
     result = _fit("sdr", repeats=3)
-    first = result.repeats[0]
+    first = result._repeats[0]
     for field in (
         "fits",
         "mechanism",
@@ -418,12 +418,12 @@ def test_converged_reads_every_draw() -> None:
 def test_point_is_the_median_of_draws(design: str) -> None:
     result = _fit(design, repeats=3)
     for name, estimate in result.estimates.items():
-        values = np.array([draw.estimates[name].inference_value for draw in result.repeats])
+        values = np.array([draw.estimates[name].inference_value for draw in result._repeats])
         _close(estimate.inference_value, _central(values))
 
 
 def _hand_variance(result: Any, name: str) -> float:
-    parts = [draw.estimates[name] for draw in result.repeats]
+    parts = [draw.estimates[name] for draw in result._repeats]
     values = np.array([part.inference_value for part in parts])
     centre = np.median(values)
     return float(
@@ -437,11 +437,11 @@ def test_variance_is_median_within_plus_displacement() -> None:
     result = _quiet(support.ltmle, support.frame(n=500), repeats=3, n_folds=2)
     for name, estimate in result.estimates.items():
         _close(estimate.variance, _hand_variance(result, name))
-        within = np.median([draw.estimates[name].variance for draw in result.repeats])
+        within = np.median([draw.estimates[name].variance for draw in result._repeats])
         assert estimate.variance >= within
     # The strict witness, on a declared name, after its preconditions.
     psi = _draw_psi(result, LEVEL_A)
-    variances = np.array([draw.estimates[LEVEL_A].variance for draw in result.repeats])
+    variances = np.array([draw.estimates[LEVEL_A].variance for draw in result._repeats])
     assert np.ptp(psi) >= 1e-4
     assert int(np.argsort(psi)[1]) != int(np.argsort(variances)[1])
     assert result[LEVEL_A].variance > np.median(variances) * (1 + 1e-9)
@@ -457,7 +457,7 @@ def test_contrast_is_median_of_paired_draw_contrasts() -> None:
 
 def test_contrast_variance_keeps_the_paired_covariance() -> None:
     result = _fit("ltmle", repeats=3)
-    for draw in result.repeats:
+    for draw in result._repeats:
         level, ref = draw.estimates[LEVEL_A], draw.estimates[REF]
         paired = influence_variance(level.influence_curve - ref.influence_curve)
         unpaired = influence_variance(level.influence_curve) + influence_variance(
@@ -489,7 +489,7 @@ def test_transformed_contrast_combines_on_the_transform_scale() -> None:
     combined = result.contrast(mean, names, transform=logit, scale="level")
     natural = [
         smooth_contrast(draw.estimates, mean, names, n=result.n, scale="level")
-        for draw in result.repeats
+        for draw in result._repeats
     ]
     values = np.array([part.psi for part in natural])
     scaled = np.log(values / (1 - values))
@@ -543,7 +543,7 @@ def test_transform_estimate_equals_the_transformed_contrast() -> None:
     result = _fit("ltmle", repeats=3)
     names = [LEVEL_B, REF]
     logit = Transform.logit()
-    for draw in result.repeats:
+    for draw in result._repeats:
         natural = smooth_contrast(draw.estimates, _mean_of_two, names, n=result.n, scale="level")
         direct = smooth_contrast(
             draw.estimates, _mean_of_two, names, n=result.n, scale="level", transform=logit
@@ -575,11 +575,11 @@ def test_transform_refusal_names_the_draw() -> None:
 
 
 def _with_draw_level(result: Any, draw: int, name: str, value: float) -> Any:
-    repeats = list(result.repeats)
+    repeats = list(result._repeats)
     estimates = dict(repeats[draw].estimates)
     estimates[name] = replace(estimates[name], psi=value)
     repeats[draw] = replace(repeats[draw], estimates=estimates)
-    return replace(result, repeats=tuple(repeats))
+    return replace(result, _repeats=tuple(repeats))
 
 
 def test_sdr_ratio_checks_every_draw() -> None:
@@ -654,7 +654,7 @@ def test_incidence_total_applies_per_draw() -> None:
                     cluster=result.data.cluster,
                 )
             )
-            for d in result.repeats
+            for d in result._repeats
         ]
         _close(row.std_err, np.sqrt(_median_adjusted_variance(totals, variances)))
         displaced += abs(row.std_err - np.sqrt(np.median(variances))) > 1e-9
@@ -744,11 +744,11 @@ def test_causal_study_band_under_repeats_uses_the_median_rule() -> None:
     result = _study_result(3)
     names = sorted(result.estimates)
     assert names and all(name.startswith("ate_") for name in names)
-    for draw in result.repeats:
+    for draw in result._repeats:
         assert sorted(draw.estimates) == names
     family = {name: result[name] for name in result.simultaneous.bands}
     expected = median_bands(
-        [draw.estimates for draw in result.repeats],
+        [draw.estimates for draw in result._repeats],
         family,
         alpha=result.simultaneous.alpha,
         n_replicates=result.simultaneous.n_replicates,
@@ -775,12 +775,12 @@ def test_causal_study_band_under_repeats_uses_the_median_rule() -> None:
 
 def _candidates(result: Any, names: list[str]) -> list[np.ndarray]:
     values = np.array(
-        [[draw.estimates[name].inference_value for name in names] for draw in result.repeats]
+        [[draw.estimates[name].inference_value for name in names] for draw in result._repeats]
     )
     offsets = values - np.median(values, axis=0, keepdims=True)
     return [
         estimate_covariance(draw.estimates, names) + np.outer(offset, offset)
-        for draw, offset in zip(result.repeats, offsets, strict=True)
+        for draw, offset in zip(result._repeats, offsets, strict=True)
     ]
 
 
@@ -815,7 +815,7 @@ def test_one_name_covariance_is_the_reported_variance(repeats: int) -> None:
         candidates = [float(c[0, 0]) for c in _candidates(result, [name])]
         gaps.append(_central(np.array(candidates)) != result[name].variance)
     # A ratio's one-name matrix is the variance on the log scale, by the same scalar rule.
-    draws = [draw.estimates for draw in result.repeats]
+    draws = [draw.estimates for draw in result._repeats]
     from cleverly.inference.results import ratio_contrast
 
     per_draw = [
@@ -897,7 +897,7 @@ def test_status_is_the_precedent_of_the_draws(monkeypatch: pytest.MonkeyPatch) -
     """One draw's ``constant_node_plugin`` withholds inference from every combination."""
     _stamp_second_draw(monkeypatch, LEVEL_B)
     result = _quiet(support.ltmle, _rows("ltmle"), repeats=3)
-    assert [draw.estimates[LEVEL_B].inference for draw in result.repeats] == [
+    assert [draw.estimates[LEVEL_B].inference for draw in result._repeats] == [
         "influence_curve",
         "constant_node_plugin",
         "influence_curve",
@@ -929,7 +929,7 @@ def test_a_repeated_fit_reads_no_estimand_floor() -> None:
     assert single.estimand_floors["ey_regimen[treat_if_l2]"] == LONGITUDINAL_ESTIMAND_FLOORS[entry]
     result = _quiet(support.ltmle_clustered, rows, repeats=3)
     assert result.estimand_floors == {} and result.estimand_floor_reasons == {}
-    for draw in result.repeats:
+    for draw in result._repeats:
         assert all(e.estimand_floor is None for e in draw.estimates.values())
 
 
@@ -975,8 +975,8 @@ def test_support_follows_the_precedent_status(monkeypatch: pytest.MonkeyPatch) -
 
     monkeypatch.setattr(estimator_module, "_estimates", stamped)
     result = _quiet(support.ltmle, _rows("ltmle"), repeats=3)
-    level = [draw.estimates[LEVEL_B].support for draw in result.repeats]
-    ref = [draw.estimates[REF].support for draw in result.repeats]
+    level = [draw.estimates[LEVEL_B].support for draw in result._repeats]
+    ref = [draw.estimates[REF].support for draw in result._repeats]
     assert level[0] == level[2] != level[1] and ref[0] == ref[1] != ref[2]
     assert level[0].label == "experimental" and level[1].label == "supported"
     for name, draws in ((LEVEL_B, level), (REF, ref)):
@@ -998,7 +998,7 @@ def test_median_of_monotone_curves_is_monotone() -> None:
     index = result.parameter_index
     for arm in ("never", "always"):
         names = [n for h in (1, 2, 3) for n, k in index.items() if k == (arm, None, h)]
-        for draw in result.repeats:
+        for draw in result._repeats:
             assert np.all(np.diff([draw.estimates[n].psi for n in names]) >= 0)
         assert np.all(np.diff([result[n].psi for n in names]) >= 0)
     curve = result.curve()
@@ -1012,7 +1012,7 @@ def test_truncation_curve_follows_every_draw() -> None:
     curve = result.diagnostics.truncation_curve(bounds=bounds)
     singles = [
         _fit("ltmle", random_state=draw.seed).diagnostics.truncation_curve(bounds=bounds)
-        for draw in result.repeats
+        for draw in result._repeats
     ]
     for column in ("psi", "truncated_score_cells", "evaluated_score_cells"):
         stacked = np.stack([single[column].to_numpy(dtype=float) for single in singles])
@@ -1040,7 +1040,7 @@ def test_repeat_spread_is_the_sd_of_draws() -> None:
     result = _fit("ltmle", repeats=3)
     spread = result.repeat_spread()
     for name in result.estimates:
-        values = [draw.estimates[name].inference_value for draw in result.repeats]
+        values = [draw.estimates[name].inference_value for draw in result._repeats]
         _close(spread[name], np.std(values, ddof=1))
     broken = _with_draw_level(result, 1, LEVEL_B, float("nan"))
     assert np.isnan(broken.repeat_spread()[LEVEL_B])
@@ -1141,7 +1141,7 @@ def test_repeats_on_a_hazard_or_projected_curve_are_computed_and_experimental(
     assert result.config.support_key.splitting == ("cross_fitted", "repeated")
     assert {estimate.support.label for estimate in result.estimates.values()} == {"experimental"}
     for name, estimate in result.estimates.items():
-        values = np.array([draw.estimates[name].inference_value for draw in result.repeats])
+        values = np.array([draw.estimates[name].inference_value for draw in result._repeats])
         _close(estimate.inference_value, _central(values))
     if setting.get("isotonic"):
         # The limits of a median band have no projection rule, so no band is built, and
@@ -1203,7 +1203,7 @@ def test_each_draw_carries_the_x33_option(option: str) -> None:
     plain = _option_fit(default)
     assert result.n_repeats == 3
     moved = 0.0
-    for draw, other in zip(result.repeats, plain.repeats, strict=True):
+    for draw, other in zip(result._repeats, plain._repeats, strict=True):
         assert draw.seed == other.seed
         single = _option_fit(setting, repeats=1, random_state=draw.seed)
         _assert_draw_equals_fit(draw, single)
@@ -1266,7 +1266,7 @@ def test_each_draw_carries_the_eliminated_cause(
     plain = _eliminated_fit(**resolved(default))
     assert result.n_repeats == 3
     moved = 0.0
-    for draw, other in zip(result.repeats, plain.repeats, strict=True):
+    for draw, other in zip(result._repeats, plain._repeats, strict=True):
         assert draw.seed == other.seed
         single = _eliminated_fit(**resolved(setting), repeats=1, random_state=draw.seed)
         _assert_draw_equals_fit(draw, single)
@@ -1318,7 +1318,7 @@ def test_a_direct_median_band_states_no_joint_support(reference: Any) -> None:
         ("G44.law_d.tmle", "supported")
     }
     rebuilt = median_bands(
-        [draw.estimates for draw in fit.repeats],
+        [draw.estimates for draw in fit._repeats],
         family,
         alpha=band.alpha,
         n_replicates=band.n_replicates,
@@ -1378,11 +1378,11 @@ def test_influence_curves_are_the_combined_curves() -> None:
         values = _draw_psi(result, LEVEL_A)
         order = np.argsort(values)
         if repeats == 3:
-            expected = result.repeats[int(order[1])].estimates[LEVEL_A].influence_curve
+            expected = result._repeats[int(order[1])].estimates[LEVEL_A].influence_curve
         else:
             expected = (
-                result.repeats[int(order[1])].estimates[LEVEL_A].influence_curve
-                + result.repeats[int(order[2])].estimates[LEVEL_A].influence_curve
+                result._repeats[int(order[1])].estimates[LEVEL_A].influence_curve
+                + result._repeats[int(order[2])].estimates[LEVEL_A].influence_curve
             ) / 2
         _close(curves[LEVEL_A], expected)
 
@@ -1514,7 +1514,7 @@ def test_long_panel_repeats_reproduce_the_wide_fit() -> None:
         LTMLE(regimens, reference="never", **settings).fit,
         LongitudinalData.from_frame(wide_frame(panel), **WIDE_ROLES),
     )
-    for left, right in zip(adapted.repeats, wide.repeats, strict=True):
+    for left, right in zip(adapted._repeats, wide._repeats, strict=True):
         assert left.seed == right.seed
         np.testing.assert_array_equal(left.folds.assignment, right.folds.assignment)
         for name, estimate in right.estimates.items():
@@ -1588,7 +1588,7 @@ def test_a_later_draw_truncation_reaches_the_warning_and_assess() -> None:
     assert shares[0] <= 0.05 and shares[1] <= 0.05 and shares[2] > 0.05
     # The rows are draw 1's, so a grade that read only the rows would see no breach.
     assert max(stagewise.to_frame()["share_truncated"]) <= 0.05
-    for draw, share in zip(result.repeats, shares, strict=True):
+    for draw, share in zip(result._repeats, shares, strict=True):
         single = _fit("ltmle", g_bounds=LATE_TRUNCATION["g_bounds"], random_state=draw.seed)
         assert share == max(single.diagnostics.support().to_frame()["share_truncated"])
     messages = [str(w.message) for w in caught]
@@ -1596,7 +1596,7 @@ def test_a_later_draw_truncation_reaches_the_warning_and_assess() -> None:
     assert truncation and all("in draw(s) 3 of 3" in text for text in truncation), truncation
     # The estimate reports that draw's ratio and reach, and the reach is too small to withhold it.
     # ``test_a_repeated_fit_reports_its_smallest_ratio`` has a draw that withholds.
-    late, always = result.repeats[2].estimates["ey_regimen[always]"], "ey_regimen[always]"
+    late, always = result._repeats[2].estimates["ey_regimen[always]"], "ey_regimen[always]"
     assert result[always].bound_ratio == late.bound_ratio < 0.95
     assert result[always].omission_reach == late.omission_reach < 0.65
     assert {value.inference for value in result.estimates.values()} == {"influence_curve"}
@@ -1639,7 +1639,7 @@ def test_repeated_outcome_curve_is_the_median_of_draws() -> None:
     paired = np.array(
         [
             d.estimates["ey_regimen[always @ t=2]"].psi - d.estimates["ey_regimen[never @ t=2]"].psi
-            for d in result.repeats
+            for d in result._repeats
         ]
     )
     _close(result[contrast].psi, np.median(paired))

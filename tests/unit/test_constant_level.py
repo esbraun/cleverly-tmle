@@ -527,7 +527,7 @@ def test_derived(tmp_path):
     other = next(n for n in result.estimates if "never" in n and " vs " not in n)
     assert not result.contrast(lambda x: 100 * x[0], [name]).supplies_inference
     assert not result.ratio(name, other).supplies_inference
-    for repeat in result.repeats:
+    for repeat in result._repeats:
         assert held(_refit_bound(result, repeat, (0.05, 1.0))) == held(result)
     path = tmp_path / "result.pkl"
     result.save(path)
@@ -1437,7 +1437,7 @@ def test_retarget(calibrated):
         .fit(d, outcome="Y", treatment="A", covariates=["W", "V"], weights="wt")
         .single()
     )
-    for draw in r.repeats:
+    for draw in r._repeats:
         retargeted, _ = r.estimator.retarget(r.data, draw.nuisance, estimands=["ey_regime"])
         for estimates in (draw.estimates, retargeted, r.estimates):
             assert estimates["ey_regime[r]"].inference == "constant_arm_cell_plugin"
@@ -2345,7 +2345,7 @@ def test_hazard_repeat_veto():
     r = _event_paths(repeats=3)
     key = "risk_regimen[one @ t=3]"
     assert _event_paths()[key].supplies_inference
-    assert all(not draw.estimates[key].supplies_inference for draw in r.repeats)
+    assert all(not draw.estimates[key].supplies_inference for draw in r._repeats)
     assert not r[key].supplies_inference
     assert not r.contrast(lambda p: p[0] * 2, [key]).supplies_inference
 
