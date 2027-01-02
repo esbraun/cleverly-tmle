@@ -47,6 +47,7 @@ from scipy.special import digamma
 from . import _cautions as ca
 from ._cautions import Caution
 from ._pooled_targeting import TARGETING_SPAN_RTOL, solve_pooled, span_basis
+from ._signature import hide_parameters
 from ._support import CLUSTER_POPULATION, Support
 from ._typing import FloatArray, IntArray
 from .data.known_mechanism import divides_by_declaration
@@ -1012,6 +1013,7 @@ COLUMNS: Final[tuple[str, ...]] = (
 )
 
 
+@hide_parameters("status", "status_reason")
 @dataclass(frozen=True)
 class TargetingCurve:
     """How much treating by a priority score first gains over treating at random.

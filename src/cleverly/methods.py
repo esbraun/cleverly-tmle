@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, runtime_chec
 import numpy as np
 
 from ._ratio_route import refuse_classifier_settings
+from ._signature import hide_parameters
 from ._typing import (
     ConditionalForm,
     FluctuationKind,
@@ -336,6 +337,7 @@ def sdr_no_fluctuation_refusal(name: str) -> Refusal:
     )
 
 
+@hide_parameters()
 @dataclass(frozen=True)
 class MethodAvailability:
     """Report whether a method can estimate an identified effect.

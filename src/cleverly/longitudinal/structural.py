@@ -60,6 +60,7 @@ from .._inference_status import (
     supplies_inference,
 )
 from .._interval import IntervalCheckMixin
+from .._signature import hide_parameters
 from .._summary import Detail, Summary, check_detail
 from .._support import (
     UNCLASSIFIED,
@@ -4650,6 +4651,7 @@ def _warn_statuses(estimates: Mapping[str, ParameterEstimate]) -> None:
 # ------------------------------------------------------------------------ the result
 
 
+@hide_parameters("support")
 @dataclass(frozen=True)
 class StructuralModelCheck:
     """The comparison of the structural contrasts with the nonparametric ones.

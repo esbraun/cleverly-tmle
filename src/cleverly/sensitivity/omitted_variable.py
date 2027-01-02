@@ -887,6 +887,10 @@ class SensitivityElements:
         Influence curve of ``max_bias``, as in Theorem 4 of the same paper, so the
         bias-adjusted bounds get confidence limits rather than being treated as known
         constants. ``None`` under the plug-in estimator or when ``max_bias`` is zero.
+    cautions : tuple of Caution
+        What may make the reported intervals misleading.
+    assumptions : tuple of str
+        What the reported intervals assume.
 
     riesz_representer : ndarray
         ``(n,)`` values of :math:`\\alpha(A, W)` for the targeted functional.
@@ -3252,6 +3256,10 @@ class SensitivityBounds:
     rule_conditions : tuple of str, default=()
         The conditions the estimate carries on a learned rule that gives nearly every row the
         same treatment. The bounds and limits read that estimate, so the summary prints them.
+    cautions : tuple of Caution
+        What may make the reported intervals misleading.
+    assumptions : tuple of str
+        What the reported intervals assume.
     """
 
     estimand: str

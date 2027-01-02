@@ -254,6 +254,10 @@ class MarginalSensitivityBounds:
         The largest :math:`\\Gamma` that a validation study measured on this kind of fit,
         whatever the level of these limits. Limits above it are descriptive. ``None`` when no
         study covers the fit, or when the covering study sets no largest value.
+    cautions : tuple of Caution
+        What may make the reported intervals misleading.
+    assumptions : tuple of str
+        What the reported intervals assume.
 
     Attributes
     ----------

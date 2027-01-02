@@ -592,6 +592,10 @@ class RefutationTest:
         each dose's position within a declared band that is a function. The added noise column
         records ``"baseline"``, or ``"baseline_and_visits"`` under ``noise_nodes=True``.
         ``None`` when the record does not say.
+    cautions : tuple of Caution
+        What may make the reported intervals misleading.
+    assumptions : tuple of str
+        What the reported intervals assume.
     """
 
     name: str

@@ -206,6 +206,7 @@ from .._inference_status import (
     OUT_OF_RANGE_STATUS,
     SEPARATED_SCORE_STATUS,
 )
+from .._signature import hide_parameters
 from .._support import UNCLASSIFIED, Support
 from .._typing import BoolArray, FloatArray, IntArray
 from ..exceptions import CapabilityError, Refusal, RefusalReason, refuse_inference
@@ -442,6 +443,7 @@ def _block_size(n_rows: int, n_replicates: int) -> int:
     return max(_MIN_BLOCK, min(block, max(1, n_replicates)))
 
 
+@hide_parameters("support")
 @dataclass(frozen=True)
 class SimultaneousBands:
     """Joint confidence bands across several estimands.

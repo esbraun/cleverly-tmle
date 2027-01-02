@@ -72,6 +72,7 @@ from .._cautions import Caution, findings, notes
 from .._continuous_longitudinal_family import refuse_continuous_longitudinal
 from .._inference_status import status_record
 from .._refusal import NO_ALTERNATIVE, Refusal, RefusalReason
+from .._signature import hide_parameters
 from .._support import (
     UNCLASSIFIED,
     Support,
@@ -267,6 +268,7 @@ def _evalue_for_limit(limit: float, *, above_null: bool) -> float:
     return 1.0 if limit >= 1.0 else _evalue_of_ratio(limit)
 
 
+@hide_parameters("support")
 @dataclass(frozen=True, repr=False)
 class EValue:
     """E-values for a point estimate and the confidence limit nearest the null.

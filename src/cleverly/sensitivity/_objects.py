@@ -456,6 +456,10 @@ class MissingnessTilt(_Rows):
         study measured, whether the estimate is supported, whether its outcome model is past the
         width limit and whether the fit has more covariates or columns than the study ran, as
         ``(estimand, StudiedTilts)`` pairs. An estimand outside every study has no entry.
+    cautions : tuple of Caution
+        What may make the reported intervals misleading.
+    assumptions : tuple of str
+        What the reported intervals assume.
 
     Attributes
     ----------
@@ -525,6 +529,10 @@ class MissingnessTilt(_Rows):
             What the study of each covered estimand measured.
         withheld : tuple of bool
             Whether too few responders show both outcome values, in row order.
+        cautions : tuple of Caution
+            What may make the reported intervals misleading.
+        assumptions : tuple of str
+            What the reported intervals assume.
 
         Returns
         -------

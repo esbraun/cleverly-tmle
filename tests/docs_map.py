@@ -347,6 +347,7 @@ AREAS: tuple[Area, ...] = (
         "inference statuses and intervals",
         (
             S + "_cautions.py",
+            S + "_signature.py",
             S + "inference/thin_data.py",
             S + "_inference_status.py",
             S + "_longitudinal_floors.py",

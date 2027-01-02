@@ -2773,14 +2773,6 @@ class ParameterEstimate:
         How far an error of the outcome model in treatment histories that no unit has can move the
         estimate (:mod:`cleverly.inference.unseen_history`). ``None`` when no policy of the fit
         uses such a history, and on the median of a repeated fit, whose draws carry it.
-    _static_rr : bool
-        Whether the estimate comes from two distinct static arms with a binary outcome
-        and no declared clusters. The final curve and variance determine any widening.
-    _incidence : tuple
-        Signed contributions to a derived incidence within one complete fold draw.
-    _unspecified_contrast : bool
-        A hint for forest labels when a custom function has no declared scale. A saved
-        estimate records it only when it is set. It has no effect on inference.
 
     Attributes
     ----------
@@ -2935,6 +2927,8 @@ class ParameterEstimate:
     sampled_clusters: SampledClusters | None = None
     curve_t_reference: bool = False
     skew_interval: bool = False
+    # Two distinct static arms, a binary outcome and no declared clusters. The final curve
+    # and variance determine any widening.
     _static_rr: bool = field(default=False, repr=False, kw_only=True)
     leverage: LeverageCorrection | None = None
     propensity_calibration: PropensityCalibration | None = None
@@ -2956,7 +2950,10 @@ class ParameterEstimate:
     unseen: UnseenShift | None = field(default=None, compare=False, repr=False)
     small_sample_df: float | None = field(init=False, compare=False, repr=False)
     acceleration: float | None = field(init=False, compare=False, repr=False)
+    # Signed contributions to a derived incidence within one complete fold draw.
     _incidence: tuple[Leaf, ...] = field(default=(), kw_only=True, compare=False, repr=False)
+    # A hint for forest labels when a custom function has no declared scale. A saved estimate
+    # records it only when it is set. It has no effect on inference.
     _unspecified_contrast: bool = field(default=False, kw_only=True, compare=False, repr=False)
 
     def __getstate__(self) -> dict[str, Any]:
@@ -4914,7 +4911,7 @@ cast(Any, ParameterEstimate).__signature__ = _estimate_signature.replace(
     parameters=[
         p
         for p in _estimate_signature.parameters.values()
-        if not p.name.startswith("_") and p.name not in {"cautions", "assumptions"}
+        if not p.name.startswith("_") and p.name not in {"cautions", "assumptions", "support"}
     ]
 )
 
