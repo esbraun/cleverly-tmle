@@ -57,7 +57,7 @@ from tests.studies import _learned_rule_learners_law as learners_law
 from tests.studies import _learned_rule_optimal_law as optimal_law
 from tests.studies import _learned_rule_split_mean_law as split_mean_law
 from tests.studies.evidence import property_failures as pf
-from tests.studies.evidence.inference import Interval, clopper_pearson
+from tests.studies.evidence.inference import Interval, binary_pairs, clopper_pearson
 from tests.studies.evidence.properties import spread_values
 from tests.studies.evidence.registry import StudyRecord
 from tests.studies.evidence.schema import reported_inference
@@ -735,9 +735,10 @@ def shown_statistics(group: pd.DataFrame, record: StudyRecord) -> dict[str, floa
     shown = group.loc[group["withheld"] == 0]
     n = len(shown)
     hits = int(shown["covered"].sum())
+    pair = binary_pairs(len(group), len(group) - n, hits, 0, 0, 0)["shown_upper"]
     ci = (
-        clopper_pearson(hits, n, confidence_level=record.margins.confidence_level)
-        if n
+        clopper_pearson(*pair, confidence_level=record.margins.confidence_level)
+        if pair is not None
         else Interval(np.nan, np.nan)
     )
     values = spread_values(shown, truth_varies=record.truth_varies_by_replicate)
@@ -796,8 +797,13 @@ def delivery_clause(
         for j in range(k + 1):
             result = empty
             if s:
-                low = clopper_pearson(hits + j, m + k, confidence_level=level).low
-                high = clopper_pearson(hits + j, s + k, confidence_level=level).high
+                # Every lost replicate is imputed as shown. An empty observed
+                # shown set stays a failure even if the completion adds intervals.
+                pairs = binary_pairs(m, int(row["withheld_count"]), hits, k, j, 0)
+                delivered, shown = pairs["delivered_floor"], pairs["shown_upper"]
+                assert delivered is not None and shown is not None
+                low = clopper_pearson(*delivered, confidence_level=level).low
+                high = clopper_pearson(*shown, confidence_level=level).high
                 result = judge(ctx, row, Interval(low, high))
             out.append((f"j={j} covered", result))
         return out
