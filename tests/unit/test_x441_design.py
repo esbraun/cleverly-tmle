@@ -1,7 +1,10 @@
-"""Test the confirmation design with artificial rows only."""
+"""Test the confirmation design with artificial rows, and score the committed results."""
 
+import hashlib
+import json
 from dataclasses import replace
 from functools import partial
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -11,6 +14,7 @@ from scipy.stats import binom
 
 from tests.studies import x441 as s
 from tests.studies.evidence import reading, shards
+from tests.studies.evidence.checkout import omitted
 
 
 def test_cutoff_and_losses():
@@ -136,3 +140,53 @@ def test_control_replays_the_same_solve(monkeypatch):
         ref.ci,
         ref.inference,
     )
+
+
+def test_committed_results():
+    """Score the committed rows again, against truths enumerated here."""
+    folder = Path(__file__).resolve().parents[1] / "canonical" / "x441"
+    if omitted(folder):
+        pytest.skip("this checkout leaves out the study's files")
+    record = json.loads((folder / "manifest.json").read_text())
+    tables = ("coverage.csv", "failures.csv", "reasons.csv", "rows.parquet", "widths.csv")
+    assert set(record["files"]) == set(tables)
+    for name, recorded in record["files"].items():
+        assert hashlib.sha256((folder / name).read_bytes()).hexdigest() == recorded
+    criteria = Path(s.__file__).with_suffix(".md").read_bytes()
+    assert hashlib.sha256(criteria).hexdigest() == record["sources"]["tests/studies/x441.md"]
+    assert record["mode"] == "declared" and record["red"] == []
+    assert (folder / "failures.csv").read_text().strip() == ""
+    assert pd.read_csv(folder / "reasons.csv").empty
+
+    rows = pd.read_parquet(folder / "rows.parquet")
+    keys = pd.MultiIndex.from_tuples(
+        [(str(j), i, arm) for j, n in enumerate(s.SIZES) for i in range(n) for arm in s.arms(j)]
+    )
+    found = pd.MultiIndex.from_frame(rows[["cell", "i", "arm"]])
+    assert found.is_unique and found.sort_values().equals(keys.sort_values())
+    for j in range(5):
+        b = 0.05
+        u = 0.05 + 0.85 * (0.012, 0.008, 0.012, 0.012, 0.008)[j]
+        o = (b + u) / 2
+        truth = {"ey0": b, "ey1": u, "old_ey1": u, "ate": u - b, "rr": u / b, "natural": b / o}
+        truth |= {"or": u * (1 - b) / (b * (1 - u)), "par": o - b, "paf": 1 - b / o}
+        part = rows[rows.cell == str(j)]
+        np.testing.assert_allclose(part.truth, part.arm.map(truth), rtol=1e-12)
+    assert np.array_equal(rows.covered, (rows.low <= rows.truth) & (rows.truth <= rows.high))
+    assert np.array_equal(rows.withheld, rows.low.isna() | rows.high.isna())
+
+    # Six decisions: the revised interval in five cells, and the earlier one, which must fail.
+    counts = rows.groupby(["cell", "arm"])[["covered", "withheld"]].sum()
+    for j in range(5):
+        hits, withheld = counts.loc[(str(j), "ey1")]
+        assert s.verdict("delivered_floor", reading.Counts(16000, withheld, hits, 0))
+    hits, withheld = counts.loc[("0", "old_ey1")]
+    assert s.verdict("worst_upper", reading.Counts(16000, withheld, hits, 0))
+    committed = pd.read_csv(folder / "coverage.csv", dtype={"cell": str})
+    committed = committed[committed.subset == "all"].set_index(["cell", "arm"])
+    assert committed.hits.sort_index().equals(counts.covered.sort_index().rename("hits"))
+    decided = committed.passes.dropna()
+    assert len(decided) == 6 and decided.astype(bool).all()
+    widths = pd.DataFrame(s.widths(rows)).assign(failed=0)
+    recorded = pd.read_csv(folder / "widths.csv", dtype={"cell": str})
+    pd.testing.assert_frame_equal(widths, recorded, check_dtype=False)
