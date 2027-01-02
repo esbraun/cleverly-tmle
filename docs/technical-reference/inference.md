@@ -1325,6 +1325,8 @@ concentrated arm, read the draw with the largest factor. The other estimates of 
   factor $m$. Differentiate the contrast on its inference scale with respect to each
   input on the scale of its stored curve to obtain $\gamma$. Projecting $C$ directly
   generally gives a different answer.
+  The diagonal of $C$ also holds any allowance for hidden outcomes, and the other entries do
+  not. Use `result.contrast()`, which computes the contrast's own allowance.
 - The [cluster jackknife](#cluster-jackknife) and [refitted replicate weights](#replicate-weights)
   use the covariance of the refits projected through the estimates' gradients. A leverage
   record with `scales_variance=False` leaves that covariance unchanged.

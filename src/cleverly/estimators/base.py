@@ -1135,6 +1135,10 @@ class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         mixes rules, or a raw second-moment selection on a clustered result, raises
         ``ValueError``.
 
+        The diagonal also holds any allowance for hidden outcomes, and the off-diagonal
+        entries do not. Use :meth:`contrast` for a difference: its allowance is its own, so
+        a variance rebuilt from this matrix can differ from the reported one.
+
         On a fit whose :attr:`inference_status` supplies no inference, the matrix is the
         plug-in covariance of the reported curves. It is a diagnostic and it licenses no
         interval, for the reason that status records.
