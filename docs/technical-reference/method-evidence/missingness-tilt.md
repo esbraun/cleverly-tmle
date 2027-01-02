@@ -11,7 +11,8 @@ The run also predates the interval for the tilted attributable risk that account
 The run also predates X399. The [tilted interval](../validation-methods.md#targeted-missingness-tilt)
 can widen or return for PAR without changing the point. This favors the coverage
 and tail checks. The property checks read ATE. Tilted PAF remains descriptive.
-Coverage of restored limits awaits a separate study.
+A [separate study](../validation-methods.md#targeted-missingness-tilt) measures coverage of
+the restored limits.
 
 The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
 that targeting resolves from the outcome (X337). 661 committed draws were fitted at both versions:

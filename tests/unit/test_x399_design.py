@@ -1,5 +1,10 @@
-"""Synthetic registration checks. No simulation keys."""
+"""The study's checks on synthetic rows, and its committed results. No draws."""
 
+import hashlib
+import json
+from pathlib import Path
+
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -55,3 +60,39 @@ def test_coverage_and_controls(tmp_path, monkeypatch):
         x399.score(data, tmp_path)
     table = pd.read_csv(tmp_path / "verdicts.csv")
     assert set(table[~table.clear].cell) == {"ordinary", "rev3", "multi_logit"}
+
+
+def test_committed_results(tmp_path):
+    """Score the committed rows again and compare every output."""
+    folder = Path(__file__).resolve().parents[1] / "canonical" / "x399"
+    record = json.loads((folder / "manifest.json").read_text())
+    for name, recorded in record["artifacts"].items():
+        assert hashlib.sha256((folder / name).read_bytes()).hexdigest() == recorded
+    criteria = Path(x399.__file__).with_suffix(".md").read_bytes()
+    assert hashlib.sha256(criteria).hexdigest() == record["criteria_sha256"]
+
+    rows = pd.read_parquet(folder / "rows.parquet")
+    # The truths by enumeration, written out apart from the study module.
+    few = ([0.75, 0.25], 0.4, [[0.05, 0.05], [0.05, 0.22]], [[0.9, 0.9], [0.9, 0.01]])
+    ref = ([0.75, 0.25], 0.4, [[0.05, 0.22], [0.10, 0.10]], [[0.9, 0.007], [0.9, 0.9]])
+    multi = ([0.5, 0.5], *few[1:])
+    extrap = ([0.5, 0.5], 0.5, [[0.01, 0.30], [0.05, 0.01]], [[0.9, 0.9], [0.9, 0.002]])
+    ordinary = (*few[:3], [[0.9, 0.9], [0.9, 0.65]])
+    laws = [ordinary, few, ref, few, ref, multi, multi, extrap, extrap]
+    for j, (share, treated, risk, seen) in enumerate(laws):
+        q, p = np.array(risk), np.array(seen)
+        odds = q / (1 - q) * np.exp(2)
+        reference, other = (p * q + (1 - p) * odds / (1 + odds)) @ share
+        natural = (1 - treated) * reference + treated * other
+        for target, truth in (("par", natural - reference), ("paf", 1 - reference / natural)):
+            found = rows.truth[(rows.j == j) & (rows.target == target)]
+            np.testing.assert_allclose(found, truth, rtol=1e-12)
+
+    derived = ["below", "above", "hit", "width", "seen"]
+    # Score refuses missing or extra keys, limits that are not finite or in order, and a red gate.
+    x399.score(rows.drop(columns=derived), tmp_path)
+    pd.testing.assert_frame_equal(pd.read_parquet(tmp_path / "rows.parquet"), rows, rtol=1e-12)
+    for name in ("agreement.csv", "states.csv", "verdicts.csv"):
+        pd.testing.assert_frame_equal(
+            pd.read_csv(tmp_path / name), pd.read_csv(folder / name), rtol=1e-9
+        )
