@@ -1296,6 +1296,13 @@ class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         Its name, value and local derivative cannot establish that a study measured
         the function and its interval. For a registered difference read the fitted ATE.
 
+        With missing outcomes, a multiple of one risk or of a risk difference keeps
+        its allowance for hidden outcomes. Adding a constant leaves the allowance
+        unchanged. The rule uses the local slopes, so for a nonlinear function it
+        applies only to the first-order approximation. If an input with nonzero
+        slope has extra variance and the contrast adds none, the support reason
+        warns that the interval can be too short.
+
         Pass ``gradient`` when the function's derivative is known in closed form.  The
         default is a central difference, which is accurate to about ``1e-10`` relative
         -- fine for reporting, but not for a test asserting agreement at ``1e-12``.

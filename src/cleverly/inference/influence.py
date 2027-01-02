@@ -550,8 +550,8 @@ _MEDIAN_REASON: Final = (
     "The median uses each split\u2019s own variance."
 )
 _DROPPED_REASON: Final = (
-    "An input difference has variance added for outcomes that few deciding rows show. "
-    "None was added here, so this interval can be too short."
+    "This interval can be too short because it omits the extra variance an input "
+    "includes for outcomes that few deciding rows show."
 )
 _DERIVED_REASON: Final = (
     "An input contrast was flagged because few deciding rows show both outcomes. "
@@ -2965,7 +2965,8 @@ class ParameterEstimate:
     # A hint for forest labels when a custom function has no declared scale. A saved estimate
     # records it only when it is set. It has no effect on inference.
     _unspecified_contrast: bool = field(default=False, kw_only=True, compare=False, repr=False)
-    #: Positive spacing: the difference is this many times ``components[0] - components[1]``.
+    # A translated difference is shift + unit times the difference of the two risks.
+    _shift: float = field(default=0.0, kw_only=True, repr=False)
     _unit: float = field(default=1.0, kw_only=True, repr=False)
     #: The default variance of the difference before the multiplication by ``_unit``, used while
     #: it agrees with the current variance in risk units.
@@ -3415,7 +3416,7 @@ class ParameterEstimate:
         if (
             self.components is None
             or self.scale != "difference"
-            or self.bounds != (-self._unit, self._unit)
+            or self.bounds != (self._shift - self._unit, self._shift + self._unit)
         ):
             return None
         if not self.supplies_inference:
@@ -3654,7 +3655,7 @@ class ParameterEstimate:
         """
         if (
             self.transform is not None
-            or self.scale != "level"
+            or (self.scale != "level" and not self.range_interval)
             or self.bounds is None
             or not (
                 self.bounds == (0.0, 1.0) or (self.range_interval and _finite_range(self.bounds))
@@ -3698,7 +3699,7 @@ class ParameterEstimate:
             parts is None
             or self.transform is not None
             or self.scale != "difference"
-            or self.bounds != (-self._unit, self._unit)
+            or self.bounds != (self._shift - self._unit, self._shift + self._unit)
             or self.n_clusters < self.n
             or self.reference_df is not None
             or self.curve_t_reference
@@ -3714,7 +3715,7 @@ class ParameterEstimate:
                 or not (np.isfinite(arm.variance) and arm.variance > 0.0)
             ):
                 return None
-        if not abs(self.psi / self._unit - (minuend.psi - subtrahend.psi)) <= 1e-9:
+        if not abs((self.psi - self._shift) / self._unit - (minuend.psi - subtrahend.psi)) <= 1e-9:
             return None
         return minuend, subtrahend
 
@@ -3821,7 +3822,7 @@ class ParameterEstimate:
         low, high = mover_ci(
             float(minuend.psi), limits[0], float(subtrahend.psi), limits[1], correlation=correlation
         )
-        low, high = self._unit * low, self._unit * high
+        low, high = self._shift + self._unit * low, self._shift + self._unit * high
         if self._added > self._before_mar:
             half = float(reference_quantiles(alpha)) * self._plugin_std_error()
             low, high = min(low, self.psi - half), max(high, self.psi + half)
@@ -5592,7 +5593,7 @@ def _matches_difference(
 ) -> bool:
     unit = difference._unit
     if (
-        difference.bounds != (-unit, unit)
+        difference.bounds != (difference._shift - unit, difference._shift + unit)
         or minuend.bounds != (0.0, 1.0)
         or subtrahend.bounds != (0.0, 1.0)
         or not (difference.n == minuend.n == subtrahend.n)
@@ -5607,7 +5608,8 @@ def _matches_difference(
         return False
     scale = max(1.0, float(np.max(np.abs(one))), float(np.max(np.abs(zero))))
     return bool(
-        abs(difference.psi / unit - (minuend.psi - subtrahend.psi)) <= tolerance
+        abs((difference.psi - difference._shift) / unit - (minuend.psi - subtrahend.psi))
+        <= tolerance
         and float(np.max(np.abs(curve - (one - zero)))) <= tolerance * scale
     )
 

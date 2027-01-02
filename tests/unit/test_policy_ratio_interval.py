@@ -2170,16 +2170,67 @@ def test_mar_direct(kind, grouped):
             assert other._added == pytest.approx(e._added, abs=1e-11, rel=1e-11)
 
 
-@pytest.mark.parametrize("repeats", [1, 3])
-@pytest.mark.parametrize("grouped", [False, True])
-def test_missing_differences_keep_their_own_allowance(repeats, grouped):
+@pytest.fixture(scope="module", params=[(1, False), (1, True), (3, False), (3, True)])
+def missing_fit(request):
+    repeats, grouped = request.param
     d = _mar_data()
-    f = _mar_fit(
+    return _mar_fit(
         d.assign(Z=np.arange(len(d)) // 4),
         ("ey0", "ey1", "ey_obs", "ate", "par", "rr"),
         repeats=repeats,
         id="Z" if grouped else None,
     )
+
+
+@pytest.mark.parametrize("c", [2, -1, -3, 0.01])
+@pytest.mark.parametrize("key,top", [("ate", "ey1"), ("par", "ey_obs")])
+def test_missing_scaled_difference(missing_fit, c, key, top):
+    shift = 0.25 if c == -1 else 0.0
+    e = missing_fit.contrast(lambda p: shift + c * (p[0] - p[1]), [top, "ey0"])
+    fitted = missing_fit[key]
+    assert e.std_error == pytest.approx(abs(c) * fitted.std_error, rel=1e-9)
+    assert e.ci == pytest.approx(sorted(shift + c * x for x in fitted.ci), rel=1e-9)
+    assert not e._inherited_flag
+
+
+@pytest.mark.parametrize("c,names", [(1, ["ey1"]), (-3, ["ey1", "ey0"])])
+def test_missing_scaled_level(missing_fit, c, names):
+    e = missing_fit.contrast(lambda p: c * p[0], names)
+    fitted = missing_fit["ey1"]
+    assert e.std_error == pytest.approx(abs(c) * fitted.std_error, rel=1e-9)
+    assert e.ci == pytest.approx(sorted(c * x for x in fitted.ci), rel=1e-9)
+    assert not e._inherited_flag
+
+
+@pytest.mark.parametrize("weights", [(1, -0.99), (1, -1, 0.01), (0.5, 0.5)])
+def test_missing_uncovered_contrast(missing_fit, weights):
+    names = ["ey1", "ey0", "ey_obs"][: len(weights)]
+    e = missing_fit.contrast(lambda p: p @ weights, names)
+    assert not e._added and not e._split_added
+    assert e._inherited_flag and e._inherited_flag in e.support.reason
+
+
+def test_missing_supplied_gradient_is_exact(missing_fit):
+    def doubled(gap):
+        return missing_fit.contrast(
+            lambda p: 2 * (p[0] - p[1]),
+            ["ey1", "ey0"],
+            gradient=lambda p: np.array([2.0, -2.0 * (1 - gap)]),
+        )
+
+    same, near = doubled(0.0), doubled(1e-10)
+    assert same.std_error == pytest.approx(2 * missing_fit["ate"].std_error, rel=1e-12)
+    assert not near._added and not near._split_added
+    assert near._inherited_flag
+
+
+def test_missing_unused_level(missing_fit):
+    e = missing_fit.contrast(lambda p: p[1], ["ey1", "ey0"])
+    assert not e._added and not e._split_added and not e._inherited_flag
+
+
+def test_missing_differences_keep_their_own_allowance(missing_fit):
+    f = missing_fit
     for name, top in (("ate", "ey1"), ("par", "ey_obs")):
         fitted = f[name]
         derived = f.contrast(lambda p: p[0] - p[1], [top, "ey0"])

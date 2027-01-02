@@ -3773,6 +3773,16 @@ $(a-\hat a)^2$ to $a-b$ leaves both unchanged at the observed risks $(\hat a,\ha
 Even matching the [MOVER construction](#small-sample-scale) cannot verify a callback.
 Use the fitted ATE for the measured difference.
 
+With missing outcomes, discard zero slopes in the gradient of the reported contrast.
+For one remaining slope $c$, multiply that risk's allowance by $c^2$. For two
+opposite slopes $(c,-c)$, multiply the difference's own allowance by $c^2$.
+A constant shift contributes no variance. This is a first-order rule even for a
+nonlinear function because its linear approximation has the same influence curve.
+
+For other gradients, such as the mean of two risks, there is no general rule.
+If an input with nonzero slope has extra variance and the contrast adds none,
+the support reason warns that the interval can be too short.
+
 Let $h$ be a smooth function of estimates $\hat\psi$ with joint influence curve $IC$, and
 $f$ a monotone transform with derivative $f'$. For ordinary Wald limits, $q$ is the
 two-sided normal or Student $t$ critical value at the applicable degrees of freedom, including
