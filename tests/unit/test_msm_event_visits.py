@@ -1,6 +1,7 @@
 """Regression endpoints in marginal structural survival models."""
 
 import warnings
+from dataclasses import replace
 
 import numpy as np
 import pandas as pd
@@ -8,6 +9,8 @@ import pytest
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly.estimators.serialize import dumps, loads
+from cleverly.inference.influence import _EventHit
+from cleverly.inference.results import smooth_contrast
 from cleverly.interventions import Incremental
 from cleverly.longitudinal import IPSI, SDR, DynamicRegimen
 from cleverly.msm import MSM
@@ -520,3 +523,23 @@ def test_ratio_and_transform():
     ):
         assert derived._event_hits == first._event_hits and not derived.supplies_inference
     assert not fit(sample(6), IPSI, delta=1.0).estimates[A].supplies_inference
+
+
+def test_hit_beside_stored_pair():
+    """A paid difference cannot give its interval to a contrast with an event hit."""
+    from .test_constant_level import _level_pair
+
+    fit, paid = _level_pair()
+    names = [part.name for part in paid.components]
+    hit = _EventHit("a", None, 1, 1, False, False)
+
+    def difference(estimates):
+        return smooth_contrast(
+            estimates, lambda p: p[0] - p[1], names, gradient=lambda p: [1.0, -1.0], n=fit.n
+        )
+
+    assert difference(fit.estimates).supplies_inference
+    marked = dict(fit.estimates)
+    marked[names[0]] = replace(marked[names[0]], _event_hits=(hit,))
+    held = difference(marked)
+    assert held._event_hits == (hit,) and not held.supplies_inference
