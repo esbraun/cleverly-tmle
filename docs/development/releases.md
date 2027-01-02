@@ -68,8 +68,8 @@ interval of a small panel.
 
 For clustered data, [intervals of binary attributable risks and
 fractions](../technical-reference/inference.md#clustered-attributable-intervals) now widen when few
-clusters in a treatment and covariate group have an observed outcome. Point estimates stay the
-same. With poor overlap a typical interval is about 1.3 times as wide, and with few responding
+clusters in a treatment and covariate group have an observed outcome. When no cluster does, they also
+allow for the sampling error of the other rows. Point estimates stay the same. With poor overlap a typical interval is about 1.3 times as wide, and with few responding
 clusters it can be several times as wide. Refit saved analyses for the new limits. A small group that
 shows both outcomes rarely gets extra width. In one setting the intervals of such samples covered only
 67.7% for the risk and 68.0% for the fraction. Check response counts by treatment and covariate

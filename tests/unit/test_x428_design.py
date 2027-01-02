@@ -7,6 +7,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.optimize import brentq
+from scipy.special import expit
 
 from tests.studies import x428
 from tests.studies.evidence.checkout import omitted
@@ -189,20 +191,28 @@ def test_committed_results():
     rows = pd.read_parquet(folder / "rows.parquet")
     assert np.array_equal(rows.j, np.repeat(np.arange(len(x428.SIZES)), 2 * np.array(x428.SIZES)))
     assert np.array_equal(rows.target, np.tile(["paf", "par"], sum(x428.SIZES)))
+    draws = [np.repeat(np.arange(n), 2) for n in x428.SIZES]
+    assert np.array_equal(rows.i, np.concatenate(draws))
     means = {  # the reference and natural risks of each law
         "ref_p2": (0.0925, 0.6 * 0.0925 + 0.4 * 0.1),
         "extrap": (0.155, 0.5 * 0.155 + 0.5 * 0.03),
         "small12": (0.05, 0.5 * 0.05 + 0.5 * (0.988 * 0.05 + 0.012 * 0.9)),
     }
+    # The smooth law on an even grid: the module integrates it by Gauss-Hermite nodes.
+    z = np.linspace(-8, 8, 161)
+    p = np.exp(-(z**2) / 2) / np.exp(-(z**2) / 2).sum()
+    x, u = z[:, None], np.sqrt(0.52) * z
+    treated = expit(-0.3 + 0.9 * x - 0.3 * z) @ p
+    k = brentq(lambda a: p @ expit(a + 0.6 * x + u) @ p - 0.05, -12, 5)
+    low, high = (expit(k + shift + 0.6 * x + u) @ p for shift in (0, 0.5))
+    means["cost"] = (0.05, p @ ((1 - treated) * low + treated * high))
     common = (0.05, 0.6 * 0.05 + 0.4 * 0.0925)
     for j, name in enumerate(x428.cells):
-        if name == "cost":  # a smooth law, which the module integrates
-            continue
         b, o = means.get(name, common)
         found = rows.truth.to_numpy()[rows.j == j].reshape(-1, 2)
         np.testing.assert_allclose(found, np.tile([1 - b / o, o - b], (len(found), 1)), rtol=1e-12)
 
-    rows["hit"] = (rows.lo <= rows.truth) & (rows.truth <= rows.hi)
+    assert np.array_equal(rows.hit, (rows.lo <= rows.truth) & (rows.truth <= rows.hi))
     found = []
     for (j, key), group in rows.groupby(["j", "target"]):
         found.append(x428.verdict(j, key, group))
