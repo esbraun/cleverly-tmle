@@ -361,7 +361,9 @@ def standardized_bias_verdict(
     )
 
 
-def binary_pairs(N, W, H, k, j, v):
+def binary_pairs(
+    N: int, W: int, H: int, k: int, j: int, v: int
+) -> dict[str, tuple[int, int] | None]:
     """Integer inputs to each marginal test for one feasible completion."""
     if any(type(x) is not int for x in (N, W, H, k, j, v)) or not (
         0 <= H <= N - W <= N and min(j, v) >= 0 and j + v <= k
