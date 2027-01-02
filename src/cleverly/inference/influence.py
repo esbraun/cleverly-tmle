@@ -114,6 +114,7 @@ from ._hidden import (
     AdaptiveRecord,
     PolicyRecord,
     _Grouped,
+    _LinearMar,
     _Mar,
     _RatioComponent,
     adaptive_variance,
@@ -2909,7 +2910,7 @@ class ParameterEstimate:
     _split_implicit: bool = field(default=False, compare=False, repr=False, kw_only=True)
     _split_adaptive: bool = field(default=False, compare=False, repr=False, kw_only=True)
     _split_base: float | None = field(default=None, compare=False, repr=False, kw_only=True)
-    _mar: _Mar | None = field(default=None, compare=False, repr=False, kw_only=True)
+    _mar: _Mar | _LinearMar | None = field(default=None, compare=False, repr=False, kw_only=True)
     _before_mar: float = field(init=False, default=0.0, repr=False)
     _record: PolicyRecord | None = field(default=None, compare=False, repr=False, kw_only=True)
     _before_level: ParameterEstimate | None = field(
@@ -2928,6 +2929,7 @@ class ParameterEstimate:
     _contrast: _PolicyInterval | None = field(default=None, repr=False, kw_only=True)
     _added: float = field(init=False, default=0.0, repr=False)
     _hidden: float = field(init=False, default=0.0, repr=False)
+    _nonlinear_mar: bool = field(default=False, kw_only=True, repr=False)
     _inherited_flag: str = field(default="", kw_only=True, repr=False)
     range_interval: bool = False
     switched: SwitchedVariance | None = None
@@ -3089,6 +3091,22 @@ class ParameterEstimate:
         if self._mar is not None and self.supplies_inference:
             existing = 0.0 if self.node is None else self.node.node_variance
             object.__setattr__(self, "_added", max(self._added, self._mar.gross - existing))
+
+        if self._nonlinear_mar and self.supplies_inference:
+            note = (
+                "A nonlinear contrast can miss the effect of hidden outcomes. "
+                "For risk or odds ratios use ratio() with kind='rr' or 'or'. "
+                "For attributable risk or fraction request par or paf at fit time."
+            )
+            object.__setattr__(
+                self,
+                "support",
+                replace(
+                    self.support,
+                    reason=f"{self.support.reason} {note}",
+                    _before_flag=self.support._ordinary,
+                ),
+            )
 
     def _pre_mar_std_error(self) -> float:
         """Standard error for overlap assessment before the missing-outcome supplement."""

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from math import fsum, ulp
 from typing import TYPE_CHECKING, overload
@@ -1437,8 +1437,10 @@ class _Mar:
         return cls(first, second, kind, pooled, gross)
 
     @classmethod
-    def folds(cls, parts: list[_Mar | None], alpha: float, range_logit: bool) -> _Mar | None:
-        items = [p for p in parts if p is not None]
+    def folds(
+        cls, parts: list[_Mar | _LinearMar | None], alpha: float, range_logit: bool
+    ) -> _Mar | None:
+        items = [p for p in parts if isinstance(p, _Mar)]
         if not items or len(items) != len(parts):
             return None
         return cls.make(
@@ -1589,5 +1591,181 @@ def _mar_bound(
                                 extra = (radius / z) ** 2 - np.square(baseline)
                             free = max(free, float(np.max(extra[np.isfinite(extra)], initial=0.0)))
                 best = max(best, float(np.max(reach, initial=0.0)))
+        total += max(free, best / z**2 - credit)
+    return total
+
+
+@dataclass(frozen=True)
+class _LinearMar:
+    """A completed check of a derived gradient, with no surfaces to pool."""
+
+    gross: float
+
+
+def _common_surfaces(records: Sequence[PolicyRecord]) -> list[_Surface]:
+    """Check alignment by value, including after independent serialization."""
+    first = records[0]
+    p = first.population
+    surfaces: list[_Surface] = []
+    for record in records:
+        x, other = record.surface, record.population
+        if (
+            x is None
+            or record.tilt is not None
+            or record.splits
+            or len(other.nodes) != 1
+            or other.nodes[0].continuous
+            or record.decisions != 1
+            or not first.compatible(record)
+        ):
+            return []
+        if surfaces:
+            a, b = p.nodes[0], other.nodes[0]
+            if x.sizes != surfaces[0].sizes or not all(
+                np.array_equal(u, v, equal_nan=True)
+                for u, v in (
+                    (x.units, surfaces[0].units),
+                    (p.weights, other.weights),
+                    (p.outcome, other.outcome),
+                    (a.taken, b.taken),
+                    (a.active, b.active),
+                    (a.raw, b.raw),
+                    (a.bounded, b.bounded),
+                    (first.predictions[0], record.predictions[0]),
+                )
+            ):
+                return []
+        surfaces.append(x)
+    if any(fsum(w) <= 0 for w in np.split(p.weights, np.cumsum(surfaces[0].sizes)[:-1])):
+        return []
+    return surfaces
+
+
+def _signed_total(terms: Iterable[FloatArray]) -> FloatArray:
+    """Accumulate signed rows before taking magnitudes or squaring."""
+    parts = iter(terms)
+    total = next(parts)
+    correction = np.zeros_like(total)
+    for term in parts:
+        total, error = _two_sum(total, term)
+        correction += error
+    return total + correction
+
+
+def _linear_bound(
+    records: list[PolicyRecord],
+    surfaces: list[_Surface],
+    slopes: list[float],
+    alpha: float,
+    *,
+    include_free: bool = True,
+) -> float:
+    """Replay one common hidden risk per prefix across all the fitted solves."""
+    p = records[0].population
+    node = p.nodes[0]
+    sizes = np.asarray(surfaces[0].sizes)
+    units = np.unique(surfaces[0].units, return_inverse=True)[1].reshape(-1)
+    k = len(sizes)
+    group = np.repeat(np.arange(k), sizes)
+    totals = np.array([fsum(w) for w in np.split(p.weights, np.cumsum(sizes)[:-1])])
+    u = p.weights / totals[group]
+    w = u / k
+    curve = _signed_total(g * x.curve for g, x in zip(slopes, surfaces, strict=True))
+    s = float(np.sqrt(_cluster_credit(curve / (sizes[group] * k), units)))
+    z = reference_quantile(alpha)
+    means = [np.asarray(x.means) for x in surfaces]
+    total = 0.0
+    for a, prediction in enumerate(records[0].predictions[0].T):
+        own = node.taken == a
+        h = [r.chances[0][:, a] for r in records]
+        mass = w * abs(_signed_total(g * v for g, v in zip(slopes, h, strict=True)))
+        use = (mass > 0) & node.active
+        if not use.any():
+            continue
+        seen = own & np.isfinite(p.outcome) & (w > 0) & node.active
+        observed = np.where(seen, p.outcome, np.nan)
+        exposure, fitted, coefficients = [], [], []
+        for r, x, g, v in zip(records, surfaces, slopes, h, strict=True):
+            fixed = r.response is None
+            exposure.append(v if fixed else own.astype(float))
+            fitted.append(x.fitted[:, a if fixed else 0])
+            coefficients.append(
+                w * g * (v / node.bounded[:, a] if r.response is None else 1 / r.response[:, a])
+            )
+        residual = _signed_total(
+            l * r.residuals[0] for l, r in zip(coefficients, records, strict=True)
+        )
+        credit = _cluster_credit(np.where(seen, residual, 0.0), units)
+        keys = (
+            group,
+            u,
+            *exposure,
+            *h,
+            node.bounded[:, a],
+            prediction,
+            node.taken,
+            *fitted,
+            *coefficients,
+            observed,
+        )
+        rows = np.flatnonzero(use)[np.lexsort(tuple(v[use] for v in reversed(keys)))]
+        raw = np.divide(
+            mass, node.raw[:, a], out=np.full_like(mass, np.inf), where=node.raw[:, a] > 0
+        )
+        best = free = 0.0
+        for order, value in (
+            (abs(_signed_total(coefficients)), None),
+            (raw, None),
+            (-prediction, 0),
+            (prediction, 1),
+        ):
+            idx, end, v0, q = _qualifying_cuts(
+                order[rows], observed[rows], alpha, value, units=units[rows]
+            )
+            ordered = rows[idx]
+            cuts = (ordered, end, v0, q)
+            carry = np.zeros(((len(records) + 1) // 2, k, 2, 6))
+            slope = np.zeros((2, 1))
+            ones = np.ones_like(u)
+            for lo in range(0, len(end), _CUT_BLOCK):
+                block = slice(lo, lo + _CUT_BLOCK)
+                if _mar_floor("difference"):
+                    start = end[lo - 1] + 1 if lo else 0
+                    ends = end[block]
+                    run = _running_totals(mass[ordered[start : ends[-1] + 1], None], slope)
+                    best = max(best, float(np.max((q[block] * run[ends - start + 1, 0]) ** 2)))
+                # Use the fitted two-column scan in pairs. Ignore the last duplicate
+                # column when there is an odd number of inputs.
+                shifts = []
+                for i in range(0, len(records), 2):
+                    j = min(i + 1, len(records) - 1)
+                    stop, _, cx, cy, ax, ay = _risk_moves(
+                        cuts,
+                        group,
+                        u,
+                        exposure[i],
+                        exposure[j],
+                        fitted[i],
+                        fitted[j],
+                        ones,
+                        ones,
+                        0.0,
+                        block,
+                        carry[i // 2],
+                    )
+                    x1, x2, _ = _moved_means(means[i], means[j], cx, cy, ax, ay)
+                    shifts.append(slopes[i] * _mar_average(x1 - means[i]))
+                    if j != i:
+                        shifts.append(slopes[j] * _mar_average(np.clip(x2, 0.0, 1.0) - means[j]))
+                d = abs(_signed_total(shifts))
+                empty = np.isnan(v0[np.searchsorted(end, stop)])
+                moved = np.full_like(d, s)
+                reach = _mar_nonratio_reach(d, empty, d, z, s, moved)
+                best = max(best, float(np.max(reach, initial=0.0)))
+                if include_free and empty.any():
+                    radius = _empty_radius(d[empty], moved[empty], z, alpha)
+                    with np.errstate(under="ignore"):
+                        extra = (radius / z) ** 2 - np.square(s)
+                    free = max(free, float(np.max(extra[np.isfinite(extra)], initial=0.0)))
         total += max(free, best / z**2 - credit)
     return total

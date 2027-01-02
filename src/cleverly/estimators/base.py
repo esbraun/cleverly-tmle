@@ -1296,13 +1296,17 @@ class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         Its name, value and local derivative cannot establish that a study measured
         the function and its interval. For a registered difference read the fitted ATE.
 
-        With missing outcomes, a multiple of one risk or of a risk difference keeps
-        its allowance for hidden outcomes. Adding a constant leaves the allowance
-        unchanged. The rule uses the local slopes, so for a nonlinear function it
-        applies only to the first-order approximation, and the interval is symmetric.
-        If an input with nonzero
-        slope has extra variance and the contrast adds none, the support reason
-        warns that the interval can be too short.
+        When some binary outcomes are missing, a contrast of risks fitted on
+        the same rows checks how much those outcomes could change the answer.
+        It combines the risks using the signed derivatives. Adding a constant
+        leaves this allowance unchanged. A multiple of a single risk or a risk
+        difference keeps the fitted rule, including its interval shape when
+        the function agrees with a line on the checked points.
+
+        For a nonlinear function this check covers only its local linear
+        approximation. The actual change can be larger. Use :meth:`ratio` for
+        risk or odds ratios. Request ``par`` or ``paf`` at fit time for
+        population attributable risk or fraction.
 
         Pass ``gradient`` when the function's derivative is known in closed form.  The
         default is a central difference, which is accurate to about ``1e-10`` relative

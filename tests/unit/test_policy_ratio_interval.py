@@ -2203,11 +2203,11 @@ def test_missing_scaled_level(missing_fit, c, names):
 
 
 @pytest.mark.parametrize("weights", [(1, -0.99), (1, -1, 0.01), (0.5, 0.5)])
-def test_missing_uncovered_contrast(missing_fit, weights):
+def test_missing_combined_contrast(missing_fit, weights):
     names = ["ey1", "ey0", "ey_obs"][: len(weights)]
     e = missing_fit.contrast(lambda p: p @ weights, names)
-    assert not e._added and not e._split_added
-    assert e._inherited_flag and e._inherited_flag in e.support.reason
+    assert e._added or e._split_added
+    assert not e._inherited_flag and e.bounds is None
 
 
 @pytest.mark.parametrize(
@@ -2332,8 +2332,8 @@ def test_missing_supplied_gradient_is_exact(missing_fit):
 
     same, near = doubled(0.0), doubled(1e-10)
     assert same.std_error == pytest.approx(2 * missing_fit["ate"].std_error, rel=1e-12)
-    assert not near._added and not near._split_added
-    assert near._inherited_flag
+    assert near._added or near._split_added
+    assert not near._inherited_flag and near.components is None and near.bounds is None
 
 
 def test_missing_unused_level(missing_fit):
@@ -2723,3 +2723,310 @@ def test_empty_risk_readers():
     repeated = _mar_fit(d, repeats=3)
     assert repeated["ey1"]._added == 0 and repeated["ey1"]._mar is None
     assert any(split.estimates["ey1"]._added > 0 for split in repeated._repeats)
+
+
+def _thin_frame():
+    rng = np.random.default_rng([1844529071, 4, 0, 19])
+    w = rng.choice(2, 2000, p=[0.988, 0.012])
+    a = rng.binomial(1, 0.5, len(w))
+    r = rng.binomial(1, np.where(a * w, 0.02, 0.9))
+    y = rng.binomial(1, np.where(a * w, 0.9, 0.05))
+    i = np.arange(len(w))
+    return pd.DataFrame(
+        {
+            "A": a,
+            "R": r,
+            "W": w,
+            "Y": np.where(r, y, np.nan),
+            "Z": i // 4,
+            "wt": (i % 13 != 0).astype(float),
+        }
+    )
+
+
+def _linear_risk(f, weights, names=("ey1", "ey0", "ey_obs"), **options):
+    return f.contrast(
+        lambda p: p @ weights,
+        list(names[: len(weights)]),
+        gradient=lambda p: np.array(weights, float),
+        **options,
+    )
+
+
+def test_missing_combined_failed_probe():
+    f = _mar_fit(_thin_frame())
+    point = np.array([f[k].psi for k in ("ey1", "ey0")])
+
+    def limited(p):
+        if max(abs(p - point)) > 1e-3:
+            raise ValueError
+        return 3 + p[0] + 0.1 * p[1]
+
+    line = _linear_risk(f, (1, 0.1))
+    assert line._added > 0
+    for fn in (limited, lambda p: p[0] + 0.1 * p[1] + np.prod(p - point)):
+        e = f.contrast(fn, ["ey1", "ey0"])
+        assert e.std_error == pytest.approx(line.std_error, rel=1e-8)
+        assert e._nonlinear_mar and not line._nonlinear_mar
+        assert sum(e.ci) == pytest.approx(2 * e.psi)
+        assert e.components is None and not e._inherited_flag
+    for options in (
+        {"scale": "ratio"},
+        {"transform": Transform("log", np.log, np.exp, lambda x: 1 / x)},
+    ):
+        mapped = _linear_risk(f, (1, 0.1), **options)
+        assert mapped._mar.gross == pytest.approx(line._mar.gross / line.psi**2)
+
+
+def test_missing_combined_cv():
+    frame = _mar_data()
+    f = (
+        TMLE(
+            outcome_learner=_ix(),
+            treatment_learner=_lr(),
+            missingness_learner=_ix(),
+            cross_fit=True,
+            cv_evaluation=True,
+            n_folds=5,
+            random_state=1,
+            simultaneous=False,
+            estimands=("ey1", "ey0", "ate"),
+        )
+        .fit(frame, delta="R", outcome="Y", treatment="A", covariates=["W"])
+        .single()
+    )
+    e = _linear_risk(f, (1, -1))
+    assert e.components is None and not e.skew_interval
+    assert e.ci == pytest.approx(f["ate"].ci, rel=1e-8)
+    assert _linear_risk(f, (0.5, 0.5))._added > 0
+
+
+def _direct_gradient(records, slopes):
+    """Enumerate whole prefixes and replace each fitted row directly."""
+    from cleverly.inference.node_variance import BOUNDARY_ALPHA_SPLIT
+
+    p = records[0].population
+    node = p.nodes[0]
+    x = records[0].surface
+    sizes = np.asarray(x.sizes)
+    k = len(sizes)
+    fold = np.repeat(np.arange(k), sizes)
+    w = p.weights / np.bincount(fold, p.weights)[fold] / k
+    z = norm.isf(0.025)
+
+    def squared(v):
+        return np.sum(np.bincount(x.units, v) ** 2)
+
+    pairs = list(zip(records, slopes, strict=True))
+    s = squared(sum(g * r.surface.curve for r, g in pairs) / (k * sizes[fold])) ** 0.5
+    total = 0.0
+    for a, pred in enumerate(records[0].predictions[0].T):
+        seen = (node.taken == a) & node.active & np.isfinite(p.outcome) & (w > 0)
+        mass = w * abs(sum(g * r.chances[0][:, a] for r, g in pairs))
+        use = np.flatnonzero(node.active & (mass > 0))
+        coeff = [
+            w
+            * g
+            * (
+                r.chances[0][:, a] / node.bounded[:, a]
+                if r.response is None
+                else 1 / r.response[:, a]
+            )
+            for r, g in pairs
+        ]
+        credit = squared(
+            np.where(
+                seen, sum(l * r.residuals[0] for l, r in zip(coeff, records, strict=True)), 0.0
+            )
+        )
+        best = free = 0.0
+        with np.errstate(divide="ignore", invalid="ignore"):
+            raw = mass / node.raw[:, a]
+        for order, required in [(abs(sum(coeff)), None), (raw, None), (-pred, 0), (pred, 1)]:
+            rows = sorted(use, key=lambda i: -order[i])
+            ties = np.isclose(order[rows[:-1]], order[rows[1:]], atol=0, rtol=1e-9)
+            for m in np.flatnonzero(np.r_[~ties, True]) + 1:
+                ix = np.array(rows[:m])
+                responders = ix[seen[ix]]
+                y = set(p.outcome[responders])
+                if len(y) > 1 or (y and required is not None and required not in y):
+                    break
+                count = len(set(x.units[responders]))
+                q = 1 - (0.05 * BOUNDARY_ALPHA_SPLIT) ** (1 / count) if count else 1.0
+                best = max(best, (q * mass[ix].sum() / z) ** 2)
+                for target in [q if 0 in y else 1 - q] if count else [0.0, 1.0]:
+                    shift = 0.0
+                    for r, g in pairs:
+                        h = r.chances[0][:, a] if r.response is None else node.taken == a
+                        fitted = r.surface.fitted[:, a if r.response is None else 0]
+                        change = np.bincount(
+                            fold[ix], k * w[ix] * h[ix] * (target - fitted[ix]), minlength=k
+                        )
+                        old = np.array(r.surface.means)
+                        shift += g * (np.clip(old + change, 0, 1) - old).mean()
+                    d = abs(shift)
+                    best = max(best, (d / z) ** 2 + (0 if count else 2 * d * s / z))
+                    if not count:
+                        free = max(free, (_chi_radius(d, s) / z) ** 2 - s * s)
+        total += max(free, best - credit)
+    return total
+
+
+def test_missing_gradient_prefixes(monkeypatch):
+    from cleverly.inference import _hidden as hidden
+
+    d = _thin_frame()
+    f = _mar_fit(d, weights="wt", id="Z")
+    names = ("ey1", "ey0", "ey_obs")
+    records = [f[n]._record for n in names]
+    monkeypatch.setattr(hidden, "_CUT_BLOCK", 1)
+    for g in [(1, -1, 0.4), (0.4, -1, 1), (-1, 1, -0.4), (1, 0.1), (1, -0.99), (0.5, 0.5)]:
+        expected = _direct_gradient(records[: len(g)], g)
+        e = _linear_risk(f, g)
+        assert e._mar.gross == pytest.approx(expected, abs=1e-11, rel=1e-8)
+        reverse = _linear_risk(f, g[::-1], names[: len(g)][::-1])
+        assert reverse._mar.gross == e._mar.gross
+    reverse = _mar_fit(
+        d.iloc[::-1].reset_index(drop=True).assign(wt=lambda x: 37 * x.wt), weights="wt", id="Z"
+    )
+    assert _linear_risk(reverse, (1, -1, 0.4)).std_error == pytest.approx(
+        _linear_risk(f, (1, -1, 0.4)).std_error, rel=1e-7
+    )
+    # Force several successive empty prefixes, raw zero, a tie, then one respondent.
+    pop = records[0].population
+    raw = pop.nodes[0].raw.copy()
+    missing = np.flatnonzero(~np.isfinite(pop.outcome) & (pop.weights > 0))
+    raw[missing[:4], 1] = [0, 1e-9, 1e-9, 2e-9]
+    raw[missing[4:], 1] = 2.5e-9
+    seen = np.flatnonzero((pop.nodes[0].taken == 1) & np.isfinite(pop.outcome) & (pop.weights > 0))
+    raw[seen[0], 1] = 3e-9
+    pop = replace(pop, nodes=(replace(pop.nodes[0], raw=raw),))
+    parts = [
+        replace(
+            r,
+            population=pop,
+            residuals=(0.2 * r.residuals[0],),
+            surface=replace(
+                r.surface, sizes=(993, 1007), means=r.surface.means * 2, curve=4 * r.surface.curve
+            ),
+        )
+        for r in records
+    ]
+    for g in [(1, -1, 0.4), (1, 0.1, -0.7)]:
+        gross = hidden._linear_bound(parts, [r.surface for r in parts], list(g), 0.05)
+        assert gross == pytest.approx(_direct_gradient(parts, g), abs=1e-11, rel=1e-8)
+
+
+@pytest.mark.parametrize("covariate", [True, False])
+def test_missing_gradient_three_arms(covariate):
+    d = _thin_frame()
+    idx = np.arange(len(d))
+    split = np.where(d.W, idx % 3 == 0, idx % 3 != 0) if covariate else idx % 2 == 0
+    d.loc[(d.A == 0) & split, "A"] = 2
+    f = _mar_fit(d, ("ey",))
+    names = ("ey[1.0]", "ey[0.0]", "ey[2.0]")
+    weights = (1, -0.5, -0.5)
+    e = _linear_risk(f, weights, names)
+    assert e._mar.gross == pytest.approx(
+        _direct_gradient([f[n]._record for n in names], weights), abs=1e-11, rel=1e-8
+    )
+
+
+def test_missing_gradient_readers():
+    from cleverly.inference.multiplier import simultaneous_bands
+    from cleverly.inference.results import estimate_covariance
+
+    f = _mar_fit(_thin_frame())
+    e = _linear_risk(f, (0.5, 0.5))
+    original = replace(e, _mar=None)
+    pair = {"a": e, "b": f["ey0"]}
+    before = dict(pair, a=original)
+    cov = estimate_covariance(pair, None)
+    old = estimate_covariance(before, None)
+    assert cov[0, 0] == pytest.approx(e.std_error**2)
+    assert cov[0, 1] == old[0, 1] and cov[0, 0] > old[0, 0]
+    a, b = [
+        simultaneous_bands(x, band_scale="identity", random_state=1844529071)
+        for x in (pair, before)
+    ]
+    assert a.critical_value == b.critical_value
+    assert a.bands["a"][0] < b.bands["a"][0]
+    assert e.ci[0] < original.ci[0]
+    assert e.wald_test(e.ci[0]).pvalue == pytest.approx(0.05, abs=1e-8)
+    assert _linear_risk(f, (0, 0))._mar is None
+
+
+def test_missing_gradient_exact_law():
+    from itertools import product
+
+    w, a, r, y = np.array(list(product(range(2), repeat=4))).T
+    pi = np.where(a * w, 0.65, 0.9)
+    q = np.where(a * w, 0.22, 0.05)
+    p = (
+        np.where(w, 0.25, 0.75)
+        * np.where(a, 0.4, 0.6)
+        * np.where(r, pi, 1 - pi)
+        * np.where(y, q, 1 - q)
+    )
+    weights = np.array([1.0, -1.0, 0.4])
+
+    def functional(law):
+        risks = np.zeros(3, dtype=law.dtype)
+        for value in range(2):
+            for arm in range(2):
+                cell = (w == value) & (a == arm)
+                seen = cell & (r == 1)
+                mean = (law[seen] @ y[seen]) / law[seen].sum()
+                risks[1 - arm] += mean * law[w == value].sum()
+                risks[2] += mean * law[cell].sum()
+        return risks @ weights
+
+    residual = r * (y - q) / pi
+    levels = np.array(
+        [
+            np.where(w, 0.22, 0.05) + a * residual / 0.4,
+            0.05 + (1 - a) * residual / 0.6,
+            q + residual,
+        ]
+    )
+    curve = weights @ (levels - (levels @ p)[:, None])
+    assert functional(p) == pytest.approx(weights @ (levels @ p))
+    for i in range(len(p)):
+        direction = np.eye(len(p))[i] - p
+        assert functional(p + 1e-20j * direction).imag / 1e-20 == pytest.approx(
+            curve[i], abs=1e-11, rel=1e-8
+        )
+
+
+def test_missing_gradient_split_note(missing_fit):
+    names = ["ey1", "ey0"]
+    e = missing_fit.contrast(lambda p: p[0] ** 2 + p[1], names)
+    assert e._nonlinear_mar
+    assert e._added or e._split_added
+    assert e.bounds is None and e.components is None
+    mapped = missing_fit.contrast(lambda p: p[0] ** 2 + p[1], names, transform=Transform.log())
+    assert mapped._nonlinear_mar and mapped._added + bool(mapped._split_added) > 0
+    assert replace(mapped).support == mapped.support
+    assert mapped.support.label == _linear_risk(missing_fit, (1, 1)).support.label
+
+
+def test_missing_gradient_saved_and_retargeted():
+    from cleverly.estimators.serialize import dumps, loads
+
+    f = _mar_fit(_thin_frame())
+    loaded = loads(dumps(f))
+    replay, _ = f.estimator.retarget(f.data, f.nuisance, estimands=f.config.estimands)
+    for weights in ((1, 0.1), (1, -1, 0.4)):
+        keys = ["ey1", "ey0", "ey_obs"][: len(weights)]
+        a = _linear_risk(f, weights)
+        b = _linear_risk(loaded, weights)
+        c = smooth_contrast(
+            replay,
+            lambda p, weights=weights: p @ weights,
+            keys,
+            n=f.n,
+            gradient=lambda p, weights=weights: np.array(weights),
+        )
+        assert a.ci == b.ci
+        assert a._mar.gross == pytest.approx(c._mar.gross, abs=1e-11, rel=1e-7)
+        assert a.inference == b.inference and a.support == b.support

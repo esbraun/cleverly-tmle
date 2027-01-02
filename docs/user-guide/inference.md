@@ -658,6 +658,13 @@ rate of change at the two fitted risks, yet differ on another sample. Naming the
 For example, the fraction of the treated risk above the untreated risk is a separate question,
 even though you can calculate it from the risk ratio.
 
+When some binary outcomes are missing, averaging two fitted risks can give
+a wider interval than you would get from their covariance alone. The fit
+checks how much the same missing outcomes could move both risks together.
+For a curved function, the check uses the slope at the estimates and can
+miss a larger change. Use `result.ratio()` for a risk or odds ratio.
+See [how missing outcomes affect the interval](../technical-reference/inference.md#binary-risks-with-missing-outcomes).
+
 For a smooth function, the interval uses how much each row moves both estimates together. A difference of two
 bounded means can use their component intervals. A transformed contrast builds the interval
 on the chosen scale and maps the limits back. With clusters, a contrast takes the smallest

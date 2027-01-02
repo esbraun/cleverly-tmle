@@ -78,6 +78,11 @@ the summary table. `result.covariance(names)` gives how the estimates vary toget
 the best possible treatment rule, `point.regret` holds what the interval adds for the
 [gap between the learned rules and the best rule](learned-rules.md).
 
+When binary outcomes are missing, read the standard error from the comparison
+returned by `result.contrast()`. The [check for missing outcomes](../technical-reference/inference.md#binary-risks-with-missing-outcomes)
+can select a different group of rows for each comparison. The covariance of the
+individual risks alone cannot tell you how much to widen the interval.
+
 A longitudinal coefficient with `truncated_cumulative_plugin` keeps its point. Leave the
 interval blank when you export it. The range in `plugin_interval` is a diagnostic. A
 difference that names that coefficient also loses its interval.

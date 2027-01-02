@@ -9,6 +9,9 @@ when a group has no observed outcome in an arm. The two
 [studies of this interval](../policy-ratio-interval.md#missing-outcomes-in-point-estimates) pass. Their results are on
 that page and not in this grid.
 
+A separate [coverage design for signed risk contrasts](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/mar_linear.md)
+has no results yet. The two completed studies measured fitted targets.
+
 The static arm risk ratio studies measured the base log interval. The
 [skew adjustment](../inference.md#risk-ratios-of-static-arms) has a study of its own,
 which passes. Its results are on that page and not in this grid.

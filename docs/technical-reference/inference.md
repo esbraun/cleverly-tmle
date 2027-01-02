@@ -161,7 +161,8 @@ For a ratio of two policies sharing rows, use the skew-widened $t$ on the log sc
 at every correlation. Exponentiate both limits. The two-sided test inverts that interval.
 For a smooth contrast of two means, work on the requested inference scale and sort the
 limits after applying the inverse transform. An untransformed contrast keeps its own
-interval.
+interval. With missing binary outcomes, [the signed gradient](#binary-risks-with-missing-outcomes)
+can increase the standard error even for a mean of several risks.
 
 A contrast of derived estimates, such as `paf` and `par`, has no further check
 for hidden outcomes. Neither does a ratio across times or populations, even when shared
@@ -517,7 +518,8 @@ squared reach by $z^2$, subtract the sum of squared unit totals of the
 combined signed residual contributions of all followers, and keep the
 positive part. Call this level's allowance $A$.
 
-For a fixed arm or regime mean, an empty prefix also gives a second candidate.
+For a fixed arm or regime mean and for the general signed contrasts below,
+an empty prefix also gives a second candidate.
 Its original noise $S$ already counts observed followers outside the prefix.
 Subtracting their residual variance again can leave the interval too narrow.
 At each empty endpoint solve for the radius $r$ of a symmetric normal interval
@@ -539,6 +541,34 @@ at this level. Sum the allowances over levels. If two levels both lack
 responders, their shifts can add in the same direction. Adding squared
 allowances can then fall short. There is no conditional coverage guarantee
 for the selected groups.
+
+For a smooth function of compatible risks on the same rows, let $g_j$ be
+its derivative in risk $j$ on the reported scale. Skip zero derivatives.
+For each treatment level, replace the two-term mass by
+$w|\sum_j g_j H_j|$. For a fixed intervention, the signed residual
+coefficient is $w g_j H_j$ divided by the bounded joint probability.
+For the natural course it is $w g_j$ divided by the bounded response
+probability.
+
+Sum these coefficients before taking the absolute value for
+ordering. For the credit, multiply each coefficient by its own residual,
+sum over inputs and responding followers within each unit, then square.
+
+Move every risk at the same prefix and endpoint. Within each fold, subtract
+the fitted contribution and add the replacement, clipping each resulting
+risk to $[0,1]$. Average the signed fold changes for each risk and take
+$D=|\sum_j g_j \Delta_j|$. Compute $S$ from the same signed combination
+of the original curves and set $S'=S$. For example, with slopes $(1,0.1)$,
+the second risk can change both the deciding prefix and the residual credit.
+The two individual allowances cannot determine the combined one.
+
+A single nonzero slope uses the fitted risk's rule, including its range-logit
+calculation where applicable. Opposite slopes use the fitted difference's
+rule without the second candidate. A comparison of the natural course with
+one static arm uses the fitted attributable risk calculation when both
+surfaces come from a single solve block. Multiply the resulting variance
+by the squared spacing for these scaled differences. For a change of
+inference scale, apply the outer derivative squared once.
 
 Deduct any variance already assigned to
 boundary nodes and keep the larger of this allowance and the existing one.
@@ -1325,9 +1355,9 @@ concentrated arm, read the draw with the largest factor. The other estimates of 
   contrast has variance $m\,\gamma^\top V\gamma+h$ with its own factor $m$ and
   addition $h$. Differentiate the contrast on its inference scale with respect to each
   input on the scale of its stored curve to obtain $\gamma$.
-  Read a fitted difference's own standard error. A custom `result.contrast()` checks
-  for hidden outcomes only where supported, for example when subtracting two eligible
-  arm means. A difference of derived estimates gets no such check.
+  A covariance matrix cannot encode every contrast's choice of hidden group.
+  Read the standard error from the fitted difference or from the contrast
+  itself. A difference of derived estimates gets no further check.
 - The [cluster jackknife](#cluster-jackknife) and [refitted replicate weights](#replicate-weights)
   use the covariance of the refits projected through the estimates' gradients. A leverage
   record with `scales_variance=False` leaves that covariance unchanged.
@@ -3773,18 +3803,23 @@ $(a-\hat a)^2$ to $a-b$ leaves both unchanged at the observed risks $(\hat a,\ha
 Even matching the [MOVER construction](#small-sample-scale) cannot verify a callback.
 Use the fitted ATE for the measured difference.
 
-With missing outcomes, discard zero slopes in the gradient of the reported contrast.
-For one remaining slope $c$, multiply that risk's allowance by $c^2$. For two
-opposite slopes $(c,-c)$, multiply the difference's own allowance by $c^2$.
-A constant shift contributes no variance. This is a first-order rule even for a
-nonlinear function because its linear approximation has the same influence curve.
-A multiple of one risk or of a difference, plus a constant, also takes the fitted
-interval, scaled and shifted. A nonlinear function gets a symmetric interval instead,
-because the range of a risk does not give the range of the function.
+For [binary risks with missing outcomes](#binary-risks-with-missing-outcomes),
+the gradient determines the allowance even when a function cannot be evaluated
+away from the estimates. A constant shift contributes no variance. For numerical
+derivatives the comparison of opposite slopes allows for rounding of the function
+value in a central difference. A large intercept can obscure small changes.
+Supply the gradient when available. Supplied slopes are compared exactly.
 
-For other gradients, such as the mean of two risks, there is no general rule.
-If an input with nonzero slope has extra variance and the contrast adds none,
-the support reason warns that the interval can be too short.
+A separate check compares the function with its linear approximation at interior
+points and endpoints. Agreement allows a scaled, shifted risk or difference to
+use its fitted interval on the original scale. A fold-evaluated difference
+keeps its identity interval without component intervals. A failed check gives
+symmetric limits on the inference scale. No finite check proves linearity.
+
+A nonlinear function may move farther than its local approximation predicts.
+Use `ratio()` for a risk or odds ratio and request `par` or `paf` when fitting
+an attributable risk or fraction. An arbitrary function of the same estimates
+does not inherit these calculations.
 
 Let $h$ be a smooth function of estimates $\hat\psi$ with joint influence curve $IC$, and
 $f$ a monotone transform with derivative $f'$. For ordinary Wald limits, $q$ is the

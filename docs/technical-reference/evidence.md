@@ -93,6 +93,11 @@ covers the treated risk in 94.0% to 96.9% of 16,000 samples in each of five sett
 and stacked folds, and [its results](policy-ratio-interval.md#risk-of-one-arm-with-no-responses-in-a-group) give the
 price in width.
 
+For signed combinations of fitted risks, `test_policy_ratio_interval.py` checks
+the derivative at each atom of a binary law and enumerates replacements on whole
+groups of tied rows. The [coverage design](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/mar_linear.md)
+includes a three-arm contrast and a contrast dominated by one arm. Results are pending.
+
 The [policy ratio study](policy-ratio-interval.md) predates the change to binary PAF
 intervals. A [second study](policy-ratio-interval.md#what-changed-for-the-population-attributable-fraction)
 measured 95.2% to 99.7% coverage in five laws, before the allowance for empty groups below. Its three

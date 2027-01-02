@@ -852,7 +852,9 @@ def estimate_covariance(
     """Joint covariance under the rule the selected estimates declare.
 
     Hidden variance enters each diagonal after leverage scaling. No part of it
-    is shared between contrasts in the off-diagonal entries.
+    is shared between contrasts in the off-diagonal entries. A new contrast
+    can select a different group of hidden outcomes, so projecting this matrix
+    cannot recover its allowance.
 
     The ``"centered"`` rule is the sample covariance at the observation or declared cluster
     unit. The ``"second_moment"`` rule is the raw second moment. The ``"fold_evaluated"``
@@ -1299,6 +1301,11 @@ def smooth_contrast(
     :func:`estimate_covariance` reads input inference scales and includes marginal
     corrections. Apply the chain rule to the uncorrected curves and correct the projected
     variance once using the contrast's own arm contributions.
+
+    For compatible binary risks with missing outcomes, the signed gradient
+    determines a separate allowance in each draw. A nonlinear function can
+    move further than its local approximation. Use the fitted attributable
+    measures or the dedicated ratio calculation when those are the target.
 
     Subtracting two AdaptiveIPTW levels of the same solve can check hidden
     variance. Subtracting two derived differences uses the delta curve and loses
@@ -1752,17 +1759,16 @@ def smooth_contrast(
                 _unit_variance,
             )
         )
-        estimate = _missing_contrast(
-            estimate,
-            [(inputs[j], float(slopes[j])) for j in active],
-            numeric=gradient is None,
-            # A central difference with step 1e-6 carries the rounding of the value.
-            noise=0.0
-            if verified or gradient is not None
-            else 2e6 * np.finfo(float).eps * abs(value),
-            linear=lambda: verified or _is_linear(function, [item.psi for item in inputs], slopes),
-        )
-    if estimate._added and estimate._inherited_flag == _DROPPED_REASON:
+    estimate = _missing_contrast(
+        estimate,
+        [(inputs[j], float(slopes[j])) for j in sorted(active, key=lambda i: chosen[i])],
+        outer=outer,
+        numeric=gradient is None,
+        # A central difference with step 1e-6 carries the rounding of the value.
+        noise=0.0 if verified or gradient is not None else 2e6 * np.finfo(float).eps * abs(value),
+        linear=lambda: verified or _is_linear(function, [item.psi for item in inputs], slopes),
+    )
+    if estimate._added and estimate._inherited_flag == _DROPPED_REASON and estimate._mar is None:
         estimate = replace(estimate, _inherited_flag="")
     if any(item._incidence for item in inputs):
         leaves = _incidence.combine(inputs, slopes)
@@ -1920,11 +1926,24 @@ def _attributable_difference(
         return estimate
     if b.fitted.shape[1] != 1 or not np.array_equal(a.units, b.units):
         return estimate
+    if not (
+        np.all(arm.chances[0] == arm.chances[0][:1])
+        and np.count_nonzero(arm.chances[0][0]) == 1
+        and np.max(arm.chances[0][0]) == 1
+    ):
+        return estimate
+    if estimate.scale == "fraction":
+        estimate = replace(estimate, scale="difference")
     # Match the fitted PAR's two solves and per-row contributions in _with_arm_components.
     n = a.sizes[0]
     reference = np.einsum("ij,ij->i", arm.chances[0], a.fitted)
     curves = (a.curve / n, b.curve / n)
-    clustered = estimate.n_clusters < estimate.n
+    clustered = (
+        estimate.n_clusters < estimate.n
+        or estimate.stamped_df is not None
+        or estimate.curve_t_reference
+        or estimate.replicate is not None
+    )
     return attributable(
         estimate,
         arm,
@@ -1978,71 +1997,110 @@ def _missing_contrast(
     *,
     numeric: bool,
     noise: float,
+    outer: float,
     linear: Callable[[], bool],
 ) -> ParameterEstimate:
-    """Carry the allowance of the local linear contrast, in its reported units.
+    """Choose payment from the local gradient and interval shape from the callback."""
+    from ._hidden import _common_surfaces, _linear_bound, _LinearMar, _Mar, _mar_mode
 
-    The slopes alone decide the allowance. ``linear`` decides only the form of the interval:
-    a function that fails it takes a symmetric one, since the range and the components of its
-    inputs say nothing about its own range. ``noise`` is the rounding of numeric slopes.
-    """
-    from ._hidden import _Mar
-
-    if estimate.scale not in ("level", "difference") or any(
-        item.scale != "level" for item, _ in active
-    ):
+    plain = estimate.scale in ("level", "difference") and estimate.transform is None
+    if not active or any(item.scale != "level" for item, _ in active):
         return estimate
+    records = [item._record for item, _ in active if item._record is not None]
+    surfaces = (
+        _common_surfaces(records)
+        if len(records) == len(active)
+        and all(p.bounds == (0.0, 1.0) for p, _ in active)
+        and _mar_mode() != "off"
+        else []
+    )
+    if not surfaces and not plain:
+        return estimate
+    straight = linear() if surfaces else False
+    if surfaces:
+        flag = estimate._inherited_flag
+        if flag == _DROPPED_REASON and not any(p._before_mar or p._split_added for p, _ in active):
+            flag = ""
+        estimate = replace(estimate, _nonlinear_mar=not straight, _inherited_flag=flag)
     if len(active) == 1:
         level, c = active[0]
-        if level._mar is None or not level._mar.gross:
+        if level._mar is not None and (level._mar.gross or surfaces):
+            estimate = replace(
+                estimate, _mar=replace(level._mar, gross=(c * outer) ** 2 * level._mar.gross)
+            )
+        elif not surfaces:
             return estimate
-        scaled = replace(level._mar, gross=c**2 * level._mar.gross)
-        if level._range_scale() is not None and level.bounds is not None and linear():
+        if (
+            plain
+            and level._range_scale() is not None
+            and level.bounds is not None
+            and (straight if surfaces else linear())
+        ):
             lo, hi = sorted(estimate.psi + c * (v - level.psi) for v in level.bounds)
-            return replace(estimate, _mar=scaled, bounds=(lo, hi), range_interval=True)
-        return replace(estimate, _mar=scaled)
-    if len(active) != 2:
+            return replace(estimate, bounds=(lo, hi), range_interval=True)
         return estimate
-    (left, c), (right, d) = sorted(active, key=lambda pair: -pair[1])
-    # A numeric gradient misses equal slopes by rounding. A supplied one is taken as given.
-    if abs(c + d) > (max(1e-9 * max(abs(c), abs(d)), noise) if numeric else 0.0):
+    if len(active) == 2:
+        (left, c), (right, d) = sorted(active, key=lambda pair: -pair[1])
+        tolerance = max(1e-9 * max(abs(c), abs(d)), noise) if numeric else 0.0
+        if abs(c + d) <= tolerance:
+            if numeric and abs(c - 1) <= 1e-9:
+                c = 1.0
+            mar = _Mar.make(left._record, right._record, "difference", estimate.alpha, pooled=True)
+            if mar is not None:
+                estimate = replace(estimate, _mar=replace(mar, gross=(c * outer) ** 2 * mar.gross))
+                if surfaces and (not straight or not plain):
+                    return replace(estimate, skew_interval=False)
+                if surfaces and left.covariance_rule == "fold_evaluated":
+                    shift = estimate.psi - c * (left.psi - right.psi)
+                    return replace(
+                        estimate,
+                        bounds=(shift - c, shift + c),
+                        components=None,
+                        skew_interval=False,
+                    )
+            else:
+                par = _attributable_difference(estimate, left, right)
+                if par is not estimate and par._contrast is not None:
+                    part = replace(par._contrast, bound=c**2 * par._contrast.bound)
+                    if not plain:
+                        return replace(estimate, _mar=_LinearMar(outer**2 * part.bound))
+                    if part.grouped:
+                        return replace(par, _contrast=part)
+                    if not (straight if surfaces else linear()):
+                        return replace(
+                            estimate, _contrast=replace(part, symmetric=True), skew_interval=False
+                        )
+                    shift = estimate.psi - c * (left.psi - right.psi)
+                    return replace(par, _contrast=part, bounds=(shift - c, shift + c))
+            if (
+                estimate.n_clusters == estimate.n
+                and estimate.stamped_df is None
+                and estimate.components is None
+                and left._record is not None
+                and left._record.surface is not None
+                and right._record is not None
+                and right._record.surface is not None
+                and left._before_level is None
+                and right._before_level is None
+                and (straight if surfaces else linear())
+                and (mar is not None or not surfaces)
+            ):
+                shift = estimate.psi - c * (left.psi - right.psi)
+                bounded = replace(estimate, bounds=(shift - c, shift + c), _unit=c, _shift=shift)
+                recorded = with_components(bounded, left, right)
+                if recorded.components is not None:
+                    return recorded
+            if mar is not None:
+                return estimate
+    if not surfaces:
         return estimate
-    # Keep the original unit difference bit for bit under numerical differentiation.
-    if numeric and abs(c - 1) <= 1e-9:
-        c = 1.0
-    mar = _Mar.make(left._record, right._record, "difference", estimate.alpha, pooled=True)
-    if mar is not None:
-        estimate = replace(estimate, _mar=replace(mar, gross=c**2 * mar.gross))
-    else:
-        par = _attributable_difference(estimate, left, right)
-        if par is not estimate and par._contrast is not None:
-            part = replace(par._contrast, bound=c**2 * par._contrast.bound)
-            if part.grouped:
-                return replace(par, _contrast=part)
-            if not linear():
-                return replace(estimate, _contrast=replace(part, symmetric=True))
-            shift = estimate.psi - c * (left.psi - right.psi)
-            return replace(par, _contrast=part, bounds=(shift - c, shift + c))
-
-    # Translate the bounded difference as well, so MOVER uses the original risks.
-    if (
-        estimate.n_clusters == estimate.n
-        and estimate.stamped_df is None
-        and estimate.components is None
-        and left._record is not None
-        and left._record.surface is not None
-        and right._record is not None
-        and right._record.surface is not None
-        and left._before_level is None
-        and right._before_level is None
-        and linear()
-    ):
-        shift = estimate.psi - c * (left.psi - right.psi)
-        bounded = replace(estimate, bounds=(shift - c, shift + c), _unit=c, _shift=shift)
-        recorded = with_components(bounded, left, right)
-        if recorded.components is not None:
-            return recorded
-    return estimate
+    gross = _linear_bound(records, surfaces, [g for _, g in active], estimate.alpha)
+    policy = estimate._contrast
+    if policy is not None and estimate.skew_interval:
+        policy = replace(policy, symmetric=True)
+    return replace(
+        estimate, _mar=_LinearMar(outer**2 * gross), skew_interval=False, _contrast=policy
+    )
 
 
 def _difference_of_means(
@@ -2291,6 +2349,7 @@ def transform_estimate(
         else replace(estimate._mar, gross=estimate._mar.gross * slope**2),
         skew_interval=estimate._contrast is not None,
         _incidence=estimate._incidence,
+        _nonlinear_mar=estimate._nonlinear_mar,
         _inherited_flag=_input_reason([estimate], mapped=True)
         if estimate._contrast is None
         else "",
@@ -2461,6 +2520,8 @@ def median_derived(
     results = _with_fewest_rows_support(results)
     stamped = with_precedent_status([{name: result} for result in results])
     median = median_estimates(stamped)[name]
+    if any(part._nonlinear_mar for part in results):
+        median = replace(median, _nonlinear_mar=True)
     if all(part.range_interval for part in results):
         median = replace(median, range_interval=True)
     elif any(part.bounds is None for part in results):

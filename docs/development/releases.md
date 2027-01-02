@@ -100,8 +100,12 @@ response model can still leave any of these intervals far too narrow.
 A difference computed with `contrast()` now keeps this extra width, as the fitted difference does.
 Before, it was lost with the default numeric gradient, and with clusters also for the population
 attributable risk. In the worst check the standard error was 0.013 in place of 0.257. A multiple of a
-risk or of a risk difference keeps it too. Any other combination of risks, such as a mean of two, says in its
-support reason that the extra width is missing. See the
+risk or of a risk difference keeps it too.
+
+Other combinations, including a mean of several
+risks, now check how much the same missing outcomes can move the combination. This can
+increase the standard error without changing the estimate. For nonlinear functions the
+check covers only the local linear approximation. See the
 [coverage studies](../technical-reference/policy-ratio-interval.md#coverage-study).
 
 For binary outcomes, [missingness tilts](../technical-reference/validation-methods.md#targeted-missingness-tilt)
