@@ -81,6 +81,7 @@ from tests.studies.evidence.properties import (
     REPLICATE_COLUMNS,
     cell_groups,
     control_row,
+    count_withheld,
     ratio_intervals,
     replicate_row,
 )
@@ -95,6 +96,7 @@ from tests.studies.evidence.property_verdicts import (
 )
 from tests.studies.evidence.registry import StudyRecord
 from tests.studies.evidence.replication import fit_properties
+from tests.studies.evidence.schema import CONSTANT_LEVELS, reported_inference
 from tests.studies.evidence.seeds import stream_seed
 from tests.studies.learned_rule_strata import (
     CALIBRATION_LABELS,
@@ -239,6 +241,7 @@ def _positive(
 ) -> dict[str, Any]:
     replicate, n, requested = where
     row = replicate_row(
+        strict=True,
         property_name=family,
         cell=cell,
         role="positive",
@@ -275,6 +278,9 @@ def _control(
         standard_error=standard_error,
         critical=law.CRITICAL,
     )
+    row["withheld"] = int(fitted.result.estimates[name].inference in CONSTANT_LEVELS)
+    if row["withheld"]:
+        row.update(covered=0, rejected=0)
     row.update(_harness_columns(fitted, name, setting))
     return row
 
@@ -336,7 +342,7 @@ def necessity_rows(fitted: law.Measured, where: tuple[int, int, int]) -> list[di
                 fitted,
                 name,
                 law.untargeted(fitted.result, parameter_label),
-                float(estimate.std_error),
+                reported_inference(estimate, strict=True)[0],
                 "unweighted",
             )
         )
@@ -368,13 +374,15 @@ def weak_margin_rows(
     other = unstratified.result.estimates[law.ESTIMAND]
     paired_columns = {
         "unstratified_estimate": float(other.psi),
-        "unstratified_std_error": float(other.std_error),
+        "unstratified_std_error": reported_inference(other, strict=True)[0],
+        "unstratified_withheld": int(other.inference in CONSTANT_LEVELS),
         "unstratified_truth": unstratified.truth.truths[law.ESTIMAND],
     }
     rows: list[dict[str, Any]] = []
     for label in law.PARAMETER_LABELS:
         name = law.parameter(label)
         row = replicate_row(
+            strict=True,
             property_name=WEAK_FAMILY,
             cell=f"{setting}_{label}__{WEAK_KIND}",
             role=DIAGNOSTIC_ROLE,
@@ -474,7 +482,9 @@ def generate_property_rows(
         cells = set(rows.loc[rows["property"] == family, "cell"])
         if cells != set(declared):
             raise RuntimeError(f"{family} cells {sorted(cells ^ set(declared))} differ")
-    return rows.loc[:, [*REPLICATE_COLUMNS, *ROW_COLUMNS]]
+    rows["withheld"] = rows["withheld"].fillna(0).astype(int)
+    rows.loc[rows["withheld"] == 1, ["covered", "rejected"]] = 0
+    return rows.loc[:, [*REPLICATE_COLUMNS, *ROW_COLUMNS, "withheld", "unstratified_withheld"]]
 
 
 TARGETING_NECESSITY = property_verdicts.Necessity(
@@ -527,6 +537,10 @@ def report_weak_margin(summary: pd.DataFrame, rows: pd.DataFrame) -> None:
         error = (unstratified["estimate"] - unstratified["truth"]).to_numpy(float)
         std_error = unstratified["std_error"].to_numpy(float)
         covered = np.abs(error) <= law.CRITICAL * std_error
+        if "unstratified_withheld" in group:
+            held = group["unstratified_withheld"].to_numpy(bool)
+            covered &= ~held
+            summary.loc[mask, "unstratified_withheld_replicates"] = int(held.sum())
         coverage = clopper_pearson(
             int(covered.sum()), int(covered.size), confidence_level=margins.confidence_level
         )
@@ -556,6 +570,7 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     calibration_verdicts(summary, margins=STUDY.margins, positive_suffix=POSITIVE)
     necessity_verdicts(summary, rows, TARGETING_NECESSITY)
     report_weak_margin(summary, rows)
+    count_withheld(summary, rows)
     return finish(summary, rates)
 
 

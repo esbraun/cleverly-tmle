@@ -608,3 +608,12 @@ def test_regret_separation_never_reconstructs_a_limit() -> None:
     )
     with pytest.raises(RuntimeError, match="L4"):
         law.reading(est, 0.49, np.nan)
+
+
+def test_pilot_upper_end_leaves_withheld_draws_out() -> None:
+    """A necessity cell cannot pass on withheld draws: 190 of 200 shown intervals cover."""
+    row = pd.Series({"property": study.NECESSITY, "draws": 250, "covered": 190})
+    naive = pilot.chance_to_pass(row, 2_000)
+    held = pilot.chance_to_pass(pd.concat([row, pd.Series({"withheld_count": 50})]), 2_000)
+    assert naive > 0.99
+    assert held < 0.5

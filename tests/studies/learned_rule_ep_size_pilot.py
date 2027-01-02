@@ -38,6 +38,8 @@ import pandas as pd
 
 from tests.studies import _learned_rule_ep_law as law
 from tests.studies import _learned_rule_law as base
+from tests.studies.evidence.properties import shown_intervals
+from tests.studies.evidence.schema import STUDY_WITHHELD, study_inference
 from tests.studies.evidence.seeds import stream_seed
 from tests.studies.learned_rule_ep_pilot import PILOT_RECORD, THREAD_VARIABLES, captured_rules
 
@@ -84,7 +86,8 @@ def one(task: tuple[str, int]) -> dict[str, Any]:
         "cell": cell,
         "replicate": replicate,
         "estimate": float(estimate.psi),
-        "std_error": float(estimate.std_error),
+        "std_error": study_inference(estimate)[0],
+        "withheld": int(estimate.inference in STUDY_WITHHELD),
         "truth": float(truth),
         "oracle_se": float(oracle),
         "limit_estimate": paired.estimate,
@@ -152,9 +155,10 @@ def summarize(raw: Path) -> pd.DataFrame:
             "cell": cell,
             "n": n,
             "replicates": len(frame),
+            "withheld_replicates": int((~shown_intervals(frame)).sum()),
             "se_ratio": float(frame["std_error"].mean() / sd),
             "oracle_ratio": float(frame["oracle_se"].mean() / sd),
-            "coverage": float(covered.mean()),
+            "coverage": float((covered & shown_intervals(frame)).mean()),
             "standardized_bias": float(error.mean() / sd),
             "limit_se_ratio": float(frame["limit_std_error"].mean() / limit_error.std(ddof=1)),
             "variance_ratio": float(error.var(ddof=1) / limit_error.var(ddof=1)),

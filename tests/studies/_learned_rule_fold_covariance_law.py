@@ -60,7 +60,7 @@ from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence.inference import Interval, binary_pairs, clopper_pearson
 from tests.studies.evidence.properties import spread_values
 from tests.studies.evidence.registry import StudyRecord
-from tests.studies.evidence.schema import reported_inference
+from tests.studies.evidence.schema import STUDY_WITHHELD, reported_inference
 
 #: The blip ``b(W)`` of each law on the logit scale, as a function of ``W1``.
 BLIPS: dict[str, Callable[[np.ndarray], np.ndarray]] = {
@@ -565,6 +565,9 @@ class Reading:
         covariance.
     copied : bool
         Whether the reported standard error is 0: the rule gives every row the comparator's arm.
+    withheld : bool
+        Whether the package withholds the interval. The limits are then missing and ``covered``
+        is false.
     """
 
     truth: float
@@ -580,17 +583,19 @@ class Reading:
 
 
 def _reported(estimate: Any, *truths: float) -> tuple[float, float, float, float, bool]:
-    """Read the original estimate once. Only score separation can withhold here.
+    """Read the original estimate once.
 
-    Neither constant_arm_cell_plugin nor out_of_range_plugin is a studied
-    separation case. Missing limits for either still stop the reading.
+    Score separation withholds the interval here, as the statuses of every study do, and leaves
+    no limits behind. Any other status that refuses inference, such as out_of_range_plugin,
+    stops the reading, even when it keeps finite diagnostic limits.
     """
-    se, low, high = reported_inference(estimate)
+    statuses = (*STUDY_WITHHELD, SEPARATED_SCORE_STATUS)
+    se, low, high = reported_inference(estimate, strict=True, withheld_statuses=statuses)
     point = float(estimate.psi)
-    held = estimate.inference == SEPARATED_SCORE_STATUS
-    valid = (
-        np.isnan(low) and np.isnan(high) if held else np.isfinite([low, high]).all() and low <= high
-    )
+    held = estimate.inference in statuses
+    if estimate.inference == SEPARATED_SCORE_STATUS:
+        low, high = estimate.plugin_interval
+    valid = np.isnan([low, high]).all() if held else low <= high
     if not valid or not np.isfinite([point, se, *truths]).all() or se < 0:
         raise RuntimeError(f"invalid estimate, truth or interval (rule L4): {estimate}")
     return point, se, low, high, held
@@ -615,7 +620,7 @@ def reading(estimate: Any, truth: float) -> Reading:
     return Reading(
         truth=truth,
         estimate=point,
-        std_error=max(std_error, COPIED_SE),
+        std_error=std_error if held else max(std_error, COPIED_SE),
         withheld=held,
         low=low,
         high=high,

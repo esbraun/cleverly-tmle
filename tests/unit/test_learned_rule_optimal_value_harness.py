@@ -454,3 +454,12 @@ class TestThePropertyPath:
         assert len(hit) == cost
         assert {cell for cell, count in stamped.items() if count} == hit
         assert (rows.loc[rows["cell"].isin(hit)].groupby("cell").size() == CAP - 1).all()
+
+
+def test_withheld_target_control_keeps_the_wrong_limit_fit() -> None:
+    fitted = _measured("wrong_limit")
+    estimate = fitted.result.estimates[law.ESTIMAND]
+    row = properties._row(properties.TARGET_FAMILY, (0, N, 1), fitted)
+    assert row["withheld"] == 1 and row["covered"] == row["failed_replicates"] == 0
+    assert row["estimate"] == estimate.psi and row["std_error"] == estimate.plugin_std_error
+    assert replication.invalid_rows([row]) is None

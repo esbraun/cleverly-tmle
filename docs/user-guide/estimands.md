@@ -149,6 +149,8 @@ population-impact estimands.
 
 ## Known regimes
 
+Even when outcomes vary among treated people, a rule can [lose its interval](inference.md#when-one-treatment-group-has-just-one-outcome-value) if every treated person following it has the same outcome.
+
 Use `Static`, `Rule`, or `Stochastic` interventions with `RegimeMean`, which reports the mean
 outcome under each plan, or `RegimeContrast`, which reports each plan's difference from the
 reference plan. With two competing events, `Separable` sets the part of a treatment that acts on

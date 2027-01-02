@@ -2701,9 +2701,9 @@ An interval valid with censoring, clusters and unequal weights remains open. So 
 calibration when a single survivor or early event keeps inference available, or a
 person-varying projection hides a subgroup total.
 
-A constant cost at the last visit also leaves a variance term unmeasured. When the
-followers span treatment levels and their outcomes vary overall, the check misses a
-constant level among them. The interval can be too narrow.
+A constant cost at the last visit also leaves a variance term unmeasured. The check now
+includes each treatment level among scored followers. A variance bound for unlike
+risks and earlier event-free visits with later failures remain open.
 
 A hazard risk at a follower limit keeps no interval even where the node supplement supplies a diagnostic standard error.
 
@@ -2819,6 +2819,25 @@ reports the `working_model_projection` status. A testable form of the condition 
 
 ### F41. Intervals for a constant arm cell or an estimate on its bound
 
+Nine one-visit entries now require 40 clusters for the supported label.
+The [point study](technical-reference/method-evidence/few-cluster-point-estimands.md#floors-awaiting-verification)
+measured the earlier rule. Only a complete new run can lower these defaults.
+
+| Family | Kind | Previous | Default | Reason |
+| --- | --- | ---: | ---: | --- |
+| `tmle_fold_evaluated` | `learned_rule_contrast_static` | 30 | 40 | floor not verified for this version |
+| `tmle_fold_evaluated` | `learned_rule_mean` | 39 | 40 | floor not verified for this version |
+| `tmle_fold_evaluated` | `regime_contrast` | 8 | 40 | floor not verified for this version |
+| `tmle_fold_evaluated` | `regime_mean` | 20 | 40 | floor not verified for this version |
+| `tmle_in_sample` | `regime_contrast` | 15 | 40 | floor not verified for this version |
+| `tmle_in_sample` | `regime_mean` | 30 | 40 | floor not verified for this version |
+| `tmle_stacked` | `learned_rule_contrast_static` | 39 | 40 | floor not verified for this version |
+| `tmle_stacked` | `regime_contrast` | 9 | 40 | floor not verified for this version |
+| `tmle_stacked` | `regime_mean` | 30 | 40 | floor not verified for this version |
+
+A rule mean checks only the rows whose residuals it weights within an arm. A constant
+history or covariate group can still escape detection when the arm varies overall.
+
 The [hazard limit rule](technical-reference/longitudinal-tmle.md#a-hazard-cell-with-no-event) also withholds an interval when a declared bound excludes the limit. Two ordinary risks can still have no joint solution when they share their only events. The fit reports nonconvergence and retains its experimental label.
 
 A TMLE mean of any outcome whose treatment arm holds a single observed outcome value in its
@@ -2832,7 +2851,9 @@ truth in none of 191 such samples
 ([small-sample-wald](technical-reference/method-evidence/small-sample-wald-intervals.md)). An
 estimate on its bound has no logit interval at all. Both statuses withhold the interval, the
 p-value and the band, and a contrast or ratio that reads such a mean, `rr`, `or` and `paf`
-included, inherits the status. A bounded difference inherits withholding from either mean under both MOVER and the skew-widened t.
+included, inherits the status. A whole-arm loss applies under both MOVER and the skew-widened t.
+A loss confined to one treatment level in a varying node allows [a direct difference](technical-reference/inference.md#a-difference-with-a-constant-treatment-level)
+when its full additional variance is included.
 
 The check reads the arm means, these regime-type means and the
 working-model and projection coefficients of a point-treatment TMLE-family fit; a coefficient reads

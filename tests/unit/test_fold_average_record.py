@@ -267,7 +267,13 @@ def test_longitudinal_parts(folds, weighted, times, average):
             atol=1e-14,
         )
     if average and times == 1 and not weighted:
-        assert e._added == pytest.approx(3.526520e-6, rel=1e-6)
+        # All 400 followers of "alt" who received level 1 have the outcome 0, so this level takes the
+        # whole variance that its rows can hide. Keeping the treatment has the ratio 1, and a fold's
+        # share of the plan is N / (3 n_v). The widest cut is the 150 rows of fold 0, whose
+        # coefficient is 4 / 3, which sums to 200.
+        bound = (hazard_bound(150, 0.05) * 200 / N / reference_quantile(0.05)) ** 2
+        assert bound == pytest.approx(4.267261e-6, rel=1e-6)
+        assert e._added == pytest.approx(bound, rel=1e-9)
 
 
 @pytest.mark.parametrize("cv", [False, True])

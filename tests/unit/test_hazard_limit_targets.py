@@ -281,10 +281,16 @@ def test_t12_neighbor(algorithm):
     np.testing.assert_allclose(a.influence_curve, b.influence_curve, atol=1e-7)
 
 
-def test_t13_near_miss():
+def test_t13_near_miss(monkeypatch):
     """A threshold of one event would censor this interval."""
     d = panel()
     d.loc[0, "Y1"] = 1
+    assert risk(fit(d)).inference == "constant_node_plugin"
+    # One event in each level leaves both checks clear.
+    both = d.copy()
+    both.loc[201, "Y1"] = 1
+    assert risk(fit(both)).ci is not None
+    monkeypatch.setattr(LTMLE, "_check_levels", False)
     assert risk(fit(d)).ci is not None
 
 
@@ -691,13 +697,23 @@ def test_t9_reports():
     assert competing.plot(cause="a").axes
 
 
-def test_t10_jackknife():
+def test_t10_jackknife(monkeypatch):
     """An out-of-range point is finite and the jackknife keeps it under refit_withheld."""
     from cleverly.learners import GLM
 
     d = panel()
     d["cluster"] = d.index // 20
     d.loc[0, "Y1"] = 1
+    current = fit(
+        d,
+        cluster=True,
+        cluster_variance="jackknife",
+        outcome_learner=GLM(family="binomial"),
+        treatment_learner=LogisticRegression(C=np.inf, max_iter=1000),
+    )
+    assert risk(current).inference == "constant_node_plugin"
+    assert risk(current).jackknife is None
+    monkeypatch.setattr(LTMLE, "_check_levels", False)
     r = fit(
         d,
         cluster=True,

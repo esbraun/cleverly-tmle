@@ -44,9 +44,11 @@ from tests.studies.evidence.properties import (
     REPLICATE_COLUMNS,
     cell_groups,
     control_row,
+    count_withheld,
     payload_cell,
     payload_replicate,
     replicate_row,
+    shown_intervals,
 )
 from tests.studies.evidence.property_verdicts import (
     apply_shared_verdicts,
@@ -57,6 +59,7 @@ from tests.studies.evidence.property_verdicts import (
 )
 from tests.studies.evidence.registry import StudyRecord
 from tests.studies.evidence.replication import fit_properties
+from tests.studies.evidence.schema import STUDY_WITHHELD, study_inference
 from tests.studies.evidence.seeds import stream_seed
 from tests.studies.learned_rule_optimal_compositions import (
     CALIBRATION_LABELS,
@@ -193,6 +196,7 @@ def draw_rows(
         estimate = fitted.estimate(TARGET_LABEL)
         for control, truth in TARGET_TRUTHS.items():
             row = control_row(
+                withheld=estimate.inference in STUDY_WITHHELD,
                 property_name=family,
                 cell=f"{TARGET_LABEL}__{control}",
                 replicate=replicate,
@@ -200,7 +204,7 @@ def draw_rows(
                 requested=requested,
                 truth=target_truth(truth),
                 estimate=float(estimate.psi),
-                standard_error=float(estimate.std_error),
+                standard_error=study_inference(estimate)[0],
                 critical=base.CRITICAL,
                 role="control",
             )
@@ -209,6 +213,8 @@ def draw_rows(
         return rows
     for label in law.PARAMETERS[fitted.setting]:
         row = replicate_row(
+            strict=True,
+            withheld_statuses=STUDY_WITHHELD,
             property_name=family,
             cell=f"{label}__{POSITIVE}",
             role="positive",
@@ -223,6 +229,7 @@ def draw_rows(
         rows.append(row)
         if label in STRATUM_LABELS:
             unnormalised = control_row(
+                withheld=row["withheld"],
                 property_name=family,
                 cell=f"{label}__{UNNORMALISED}",
                 replicate=replicate,
@@ -318,7 +325,7 @@ def generate_property_rows(
         cells = set(rows.loc[rows["property"] == family, "cell"])
         if cells != set(declared):
             raise RuntimeError(f"{family} cells {sorted(cells ^ set(declared))} differ")
-    return rows.loc[:, [*REPLICATE_COLUMNS, *ROW_COLUMNS]]
+    return rows.loc[:, [*REPLICATE_COLUMNS, "withheld", *ROW_COLUMNS]]
 
 
 def target_verdicts(summary: pd.DataFrame, *, floor: float) -> None:
@@ -347,7 +354,9 @@ def rule_value_readings(group: pd.DataFrame) -> dict[str, float]:
     spread = float(error.std())
     return {
         "rule_value_standardized_bias": float(error.mean()) / spread,
-        "rule_value_coverage": float((error.abs() <= base.CRITICAL * std_error).mean()),
+        "rule_value_coverage": float(
+            (shown_intervals(group) & (error.abs() <= base.CRITICAL * std_error)).mean()
+        ),
         "rule_value_se_ratio": float(std_error.mean()) / spread,
     }
 
@@ -376,6 +385,7 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     calibration_verdicts(summary, margins=STUDY.margins, positive_suffix=POSITIVE)
     target_verdicts(summary, floor=STUDY.margins.calibration_coverage[0])
     report_optimal(summary, rows)
+    count_withheld(summary, rows)
     return finish(summary, rates)
 
 

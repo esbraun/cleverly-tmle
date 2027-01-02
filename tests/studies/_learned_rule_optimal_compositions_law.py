@@ -61,6 +61,7 @@ from tests.studies import _learned_rule_contrast_law as contrast
 from tests.studies import _learned_rule_in_sample_law as in_sample
 from tests.studies import _learned_rule_intermediate_law as zlaw
 from tests.studies import _learned_rule_optimal_law as optimal
+from tests.studies.evidence.schema import study_inference
 
 base = optimal.base
 
@@ -603,9 +604,8 @@ def _check(result: Any, setting: str) -> None:
     qualifiers = frozenset(result.config.support_key.qualifiers)
     if qualifiers != QUALIFIERS[setting]:
         raise base.HarnessMismatch(f"a {setting} fit keys {sorted(qualifiers)}")
-    for name, estimate in result.estimates.items():
-        if not (np.isfinite(estimate.psi) and np.isfinite(estimate.std_error)):
-            raise RuntimeError(f"a non-finite estimate or SE of {name} (rule L4): {estimate}")
+    for estimate in result.estimates.values():
+        study_inference(estimate)
 
 
 def measured(frame: pd.DataFrame, setting: str, fold_seed: int) -> Measured:

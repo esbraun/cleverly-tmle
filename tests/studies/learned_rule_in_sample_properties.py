@@ -54,6 +54,7 @@ from tests.studies.evidence.properties import (
     REPLICATE_COLUMNS,
     cell_groups,
     control_row,
+    count_withheld,
     paired_displacement,
     payload_cell,
     payload_replicate,
@@ -70,6 +71,7 @@ from tests.studies.evidence.property_verdicts import (
 )
 from tests.studies.evidence.registry import StudyRecord
 from tests.studies.evidence.replication import fit_properties
+from tests.studies.evidence.schema import reported_inference
 from tests.studies.evidence.seeds import stream_seed
 from tests.studies.learned_rule_in_sample import (
     EFFICIENCY_BOUNDS,
@@ -198,6 +200,7 @@ def _row(
 ) -> dict[str, Any]:
     replicate, n, requested = where
     row = replicate_row(
+        strict=True,
         property_name=family,
         cell=cell,
         role=role,
@@ -253,11 +256,13 @@ def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
             requested=requested,
             truth=truth.truth,
             estimate=law.untargeted_estimate(result),
-            standard_error=float(estimate.std_error),
+            standard_error=reported_inference(estimate, strict=True)[0],
             critical=base.CRITICAL,
             role=control,
         )
-        untargeted.update(columns)
+        untargeted.update(columns, withheld=targeted["withheld"])
+        if targeted["withheld"]:
+            untargeted.update(covered=0, rejected=0)
         return [targeted, untargeted]
     if family != "interval_calibration":
         raise ValueError(f"unknown property family {family!r}")
@@ -354,7 +359,9 @@ def generate_property_rows(
         cells = set(rows.loc[rows["property"] == family, "cell"])
         if cells != set(declared):
             raise RuntimeError(f"{family} cells {sorted(cells ^ set(declared))} differ")
-    return rows.loc[:, [*REPLICATE_COLUMNS, *ROW_COLUMNS]]
+    rows["withheld"] = rows["withheld"].fillna(0).astype(int)
+    rows.loc[rows["withheld"] == 1, ["covered", "rejected"]] = 0
+    return rows.loc[:, [*REPLICATE_COLUMNS, *ROW_COLUMNS, "withheld"]]
 
 
 #: The ``targeting_necessity`` family's declaration, read by its verdict and its rule.
@@ -460,6 +467,7 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     necessity_verdicts(summary, rows, TARGETING_NECESSITY)
     report_target_distinction(summary, rows)
     report_weak_limit(summary, rows)
+    count_withheld(summary, rows)
     return finish(summary, rates)
 
 

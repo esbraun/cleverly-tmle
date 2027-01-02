@@ -29,6 +29,33 @@ from tests.studies.evidence.seeds import stream_seed
 CELL_KEYS = ["implementation", "scenario", "estimand"]
 
 
+def with_counts(
+    rows: pd.DataFrame, summary: pd.DataFrame, keys: list[str] = CELL_KEYS
+) -> pd.DataFrame:
+    """The primary schema encodes withholding as two missing limits.
+
+    Keep the published schema for files with no absent intervals.
+    """
+    if {"ci_lower", "ci_upper"} <= set(rows):
+        # Other designs (e.g. missingness tilt) publish their own missing-interval
+        # accounting. Do not add a column to their historical summary schemas.
+        subject = (
+            rows["implementation"].str.startswith("cleverly-learned-rule-")
+            | (rows["implementation"] == "cleverly-learned-regimen-ltmle")
+            | (
+                (rows["implementation"] == "cleverly")
+                & (rows["scenario"] == "censored_repeated_outcome")
+            )
+        )
+        held = subject & rows["ci_lower"].isna() & rows["ci_upper"].isna()
+        if held.any():
+            if not rows.loc[held, "covered"].eq(0).all():
+                raise ValueError("a withheld primary interval cannot cover")
+            counts = held.groupby([rows[key] for key in keys]).sum()
+            summary = summary.join(counts.rename("withheld_replicates"), on=keys)
+    return summary
+
+
 def summarize(rows: pd.DataFrame, *, truth_varies: bool = False) -> pd.DataFrame:
     """Recompute the published performance table from the per-replication rows.
 
@@ -106,7 +133,7 @@ def summarize(rows: pd.DataFrame, *, truth_varies: bool = False) -> pd.DataFrame
                 **extra,
             }
         )
-    return pd.DataFrame.from_records(records)
+    return with_counts(rows, pd.DataFrame.from_records(records))
 
 
 def _summarize_errors(rows: pd.DataFrame) -> pd.DataFrame:
@@ -155,7 +182,7 @@ def _summarize_errors(rows: pd.DataFrame) -> pd.DataFrame:
                 "standardized_bias": inference_bias / empirical_se,
             }
         )
-    return pd.DataFrame.from_records(records)
+    return with_counts(rows, pd.DataFrame.from_records(records))
 
 
 def se_ratio_interval(
@@ -293,4 +320,6 @@ def independent_performance_tests(
         )
         for key, group in cells
     ]
-    return pd.DataFrame.from_records(map_parallel(_cell, payloads, n_jobs=n_jobs))
+    return with_counts(
+        rows, pd.DataFrame.from_records(map_parallel(_cell, payloads, n_jobs=n_jobs))
+    )

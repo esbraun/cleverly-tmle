@@ -191,7 +191,7 @@ class Family:
             None
             if band is None
             else simultaneous_bands(
-                self.estimates,
+                {name: self.estimates[name] for name in band.bands},
                 random_state=0,
                 kind=band.kind,
                 n_replicates=band.n_replicates,
@@ -273,8 +273,10 @@ def hazard(spec: Cell, i: int, seed: int) -> tuple[Any, ...]:
     if family == "interval_calibration" and k == "multinode":
 
         def covers(b: Any) -> Any:
-            return b is not None and all(
-                lo <= truth[name] <= hi for name, (lo, hi) in b.bands.items()
+            return (
+                b is not None
+                and set(b.bands) == set(result.estimates)
+                and all(lo <= truth[name] <= hi for name, (lo, hi) in b.bands.items())
             )
 
         b = result.simultaneous

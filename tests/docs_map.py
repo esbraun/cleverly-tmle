@@ -313,7 +313,11 @@ AREAS: tuple[Area, ...] = (
             S + "provenance.py",
         ),
         (UG + "results-assessment.md",),
-        see=(UG + "reading-output.md", API + "results-assessment.md"),
+        see=(
+            UG + "reading-output.md",
+            API + "results-assessment.md",
+            TR + "method-evidence/correlated-contrast-interval.md",
+        ),
     ),
     _area(
         "support labels",
@@ -354,7 +358,12 @@ AREAS: tuple[Area, ...] = (
             S + "longitudinal/_estimand_kinds.py",
         ),
         (TR + "inference.md",),
-        see=(UG + "inference.md", TR + "policy-ratio-interval.md"),
+        see=(
+            UG + "inference.md",
+            TR + "policy-ratio-interval.md",
+            TR + "method-evidence/correlated-contrast-interval.md",
+            TR + "scope-and-refusals.md",
+        ),
         guards=("tests/unit/test_inference_status_registry.py",),
     ),
     # ---- nuisance learning and targeting ----------------------------------------------------
@@ -454,7 +463,7 @@ AREAS: tuple[Area, ...] = (
         "adaptive-propensity IPTW",
         (S + "estimators/iptw.py",),
         (TR + "adaptive-iptw.md",),
-        see=(EX + "randomized-pilot.ipynb",),
+        see=(TR + "inference.md", EX + "randomized-pilot.ipynb"),
     ),
     _area(
         "adaptive TMLE of a trial with external data",
@@ -576,6 +585,7 @@ AREAS: tuple[Area, ...] = (
         ),
         see=(
             TR + "method-evidence/learned-regimen-fold-covariance.md",
+            TR + "method-evidence/thin-node-supplement.md",
             EX + "sequential-pricing.ipynb",
             EX + "weekly-outcomes.ipynb",
             EX + "two-decision-rules.ipynb",

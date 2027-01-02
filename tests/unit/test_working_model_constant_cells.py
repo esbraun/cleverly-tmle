@@ -355,7 +355,12 @@ FITS: dict[str, Any] = {
 
 
 @pytest.mark.parametrize("name", FITS)
-def test_the_coefficient_that_reads_the_silent_cell_alone_is_withheld(name: str) -> None:
+@pytest.mark.parametrize("levels", [False, True])
+def test_the_coefficient_that_reads_the_silent_cell_alone_is_withheld(
+    name: str, levels: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(LTMLE, "_check_levels", levels)
+    monkeypatch.setattr(SDR, "_check_levels", levels)
     result = FITS[name](True)
     causes = ("",) if name in ("mean", "sdr") else (", one", ", two")
     held = {
@@ -365,7 +370,7 @@ def test_the_coefficient_that_reads_the_silent_cell_alone_is_withheld(name: str)
     }
     assert held == {f"msm_regimen[av{causes[0]}]"}
     silent = result.estimates[f"msm_regimen[av{causes[0]}]"]
-    assert silent.inference in HELD
+    assert silent.inference in (("constant_node_plugin",) if levels else HELD)
     slope = f"msm_regimen[a{causes[0]}]"
     reads = result.contrast(lambda t: t[0] + t[1], [slope, f"msm_regimen[av{causes[0]}]"])
     assert not reads.supplies_inference
@@ -395,9 +400,11 @@ def _counts(zeros: bool, outcome: str) -> tuple[pd.DataFrame, dict[str, Any]]:
         ("share", "again logit", 1.0),
     ],
 )
+@pytest.mark.parametrize("levels", [False, True])
 def test_cells_at_an_end_of_the_range_of_the_link_withhold_the_slope(
-    zeros: bool, outcome: str, link: str, top: float, monkeypatch: pytest.MonkeyPatch
+    levels: bool, zeros: bool, outcome: str, link: str, top: float, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(LTMLE, "_check_levels", levels)
     # A link that a user registers has the range that it declares.
     monkeypatch.setitem(LINKS, link, replace(LINKS[link.removeprefix("again ")], name=link))
 
@@ -414,7 +421,11 @@ def test_cells_at_an_end_of_the_range_of_the_link_withhold_the_slope(
         outcome_learner=LinearRegression(),
         q_bounds=(0.0, top),
     )
-    held = {key for key, item in result.estimates.items() if item.inference in HELD}
+    if levels and zeros:
+        assert result["msm_regimen[av]"].inference == "constant_node_plugin"
+    held = {key for key, item in result.estimates.items() if not item.supplies_inference}
+    if not levels:
+        assert held == {key for key, item in result.estimates.items() if item.inference in HELD}
     assert ("msm_regimen[av]" in held) is zeros
     assert not held & {"msm_regimen[1]", "msm_regimen[a]"}
 
@@ -425,15 +436,22 @@ def test_the_same_model_with_events_keeps_every_interval(name: str) -> None:
     assert all(estimate.supplies_inference for estimate in result.estimates.values())
 
 
-def test_a_third_regimen_sets_the_coefficient_beside_the_silent_cell() -> None:
-    """Four terms over six cells: the cells with events set every coefficient."""
+@pytest.mark.parametrize("levels", [False, True])
+def test_a_third_regimen_sets_the_coefficient_beside_the_silent_cell(
+    levels: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The equation pools cells but a level is checked separately in each regimen."""
+    monkeypatch.setattr(LTMLE, "_check_levels", levels)
     result = _fit(
         LTMLE,
         *_panel("end", silent=True),
         regimens={**REGIMENS, "early": (1, 0)},
         msm=_model("logit"),
     )
-    assert result.estimates["msm_regimen[av]"].supplies_inference
+    if levels:
+        assert result["msm_regimen[av]"].inference == "constant_node_plugin"
+    else:
+        assert result.estimates["msm_regimen[av]"].supplies_inference
 
 
 @pytest.mark.parametrize("silent", [True, False])
@@ -565,8 +583,14 @@ def test_the_truncation_curve_replays_what_few_rows_decide(name: str, rows: int)
     frame, columns = _panel("end", silent=rows == 600)
     estimator, link = (LTMLE, "logit") if name == "mean" else (SDR, "identity")
     result = _fit(estimator, frame.iloc[:rows], columns, regimens=REGIMENS, msm=_model(link))
-    silent = SEPARATED if name == "mean" else WITHHELD
-    status = silent if rows == 600 else "sparse_arm_plugin"
+    if rows == 600:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(estimator, "_check_levels", False)
+            original = _fit(
+                estimator, frame.iloc[:rows], columns, regimens=REGIMENS, msm=_model(link)
+            )
+        assert original["msm_regimen[av]"].inference == (SEPARATED if name == "mean" else WITHHELD)
+    status = "constant_node_plugin" if rows == 600 else "sparse_arm_plugin"
     assert status in {estimate.inference for estimate in result.estimates.values()}
     curve = result.diagnostics.truncation_curve([result.config.g_bounds])
     replayed = curve.to_frame().set_index("estimand")

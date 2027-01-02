@@ -338,7 +338,7 @@ def measure(cell, replicate, drawn, e, truth):
     }
     if not shown:
         return row
-    a, b = e.components
+    a, b = e._private_arms()
     r = implied_correlation(e._default_variance(), e._arm_variance(a), e._arm_variance(b))
     mover = mover_ci(a.psi, a.ci, b.psi, b.ci, correlation=r)
     se = np.sqrt(e.variance)
