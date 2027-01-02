@@ -221,6 +221,14 @@ simultaneous band, which covers every risk at once; no study has measured it yet
 `experimental`. On a `RegimeContrast` fit, which keeps no single plan's risk, the figure draws
 only the differences.
 
+To change units, multiply the difference and both confidence limits by the same number.
+For example, multiply weeks by seven to report days. For percentage points, first ask for
+the risk difference and then multiply all three numbers by 100. If you supply your own
+function `100 * (p1 - p0)`, the software cannot tell from its value and slope that it
+always scales a difference. It can give a different interval. In one two-visit example,
+the function gave [−16.79, 13.00] percentage points, while scaling the risk difference's
+limits gave [−18.44, 12.58].
+
 :::{dropdown} Details: what `rmst` needs and its units
 For unit-spaced times the RMST is $\tau - \sum_{t<\tau} F_d(t)$, with $F_d(t)$ the risk by `t`
 under plan `d`. On a `TimeToEvent` grid with other spacing, each risk is weighted by the gap to
