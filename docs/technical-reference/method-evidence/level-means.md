@@ -2,8 +2,8 @@
 
 A rule can treat few people, and all its followers at one final treatment level can have the
 same outcome. The library then [widens the interval](../inference.md#a-binary-rule-mean-with-a-constant-final-level)
-of the mean. This study asks whether the wider interval covers the mean in such samples. It
-does, in all six laws. Everyday laws pay about a fifth more length. A law with two visits or
+of the mean. This study asks whether the wider interval covers the mean in such samples. All
+six laws passed the coverage gate. Everyday laws pay about a fifth more length. A law with two visits or
 with heavy weights can pay 2.5 to 3.5 times the ordinary length.
 
 In the seven-follower example in
@@ -21,7 +21,7 @@ enters on its outcomes before the fit. Coverage refers to the mean in the whole 
 | --- | --- | --- | --- | --- |
 | one visit, logistic `TMLE` | 0.986 | 0.095 | 0.958 | 0.078 |
 | one visit, pooled five-fold `LTMLE` | 0.985 | 0.095 | 0.955 | 0.078 |
-| a rule that treats half the people | 1.000 | 0.126 | 0.919 | 0.076 |
+| a rule that treats half the people | 1.000 (3,999 of 4,000) | 0.126 | 0.919 | 0.076 |
 | two visits, wrong second treatment model | 1.000 | 0.349 | 0.839 | 0.100 |
 | six rows of weight 30 with one outcome | 1.000 | 0.341 | 0.529 | 0.134 |
 | four followers, fixed design | 0.992 | 0.025 | 0.621 | 0.012 |
@@ -33,8 +33,8 @@ enters on its outcomes before the fit. Coverage refers to the mean in the whole 
   allowance without it covers 0.923 and with it 1.000. It gains 77 samples and loses none.
 - **The ordinary interval fails where it should.** With four followers it covers 0.651 of
   1,000 samples.
-- **Fits without a constant level do not change.** 32 fits equal those of the version before,
-  byte for byte.
+- **Fits without a constant level do not change.** The run manifest records that 32
+  control fits equal those of the version before, byte for byte.
 - **Withheld samples.** The targeting step had no finite solution in one sample of the first
   law. Its interval is withheld and counts as a miss.
 
