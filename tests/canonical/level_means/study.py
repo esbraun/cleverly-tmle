@@ -220,6 +220,9 @@ def one(j, i, root):
             .tobytes()
             .hex(),
         ]
+    if j < 7 and root != TIMING and not e.supplies_inference:
+        # A withheld interval is a miss at the full length, and adds no ordinary length.
+        return [j, i, 0, 1.0, 0, 0.0, 0, 1.0, 0, 0.0, 0.0, 0.0, t, e.psi, 0.0, 0.0]
     assert len(e._level_hits) == 1
     a, omit, new, m, p, b, d = trial(e, r)
     if root != TIMING:
@@ -295,7 +298,7 @@ def merge(o):
             continue
         x = np.array(a)
         ok = passes(j, x)
-        print(j, x[:, 2:8].mean(0), ok)
+        print(j, x[:, 2:8].mean(0), "withheld", int((x[:, 8] == 0).sum()), ok)
         if not ok:
             bad.append(j)
     if bad:

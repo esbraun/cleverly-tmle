@@ -11,7 +11,11 @@ terms, including nonzero drift and deliberate faults.
 Use one independent generator per row with key [root, cell, index, 1, 9] and a zero-based
 index. Reserve 38762012 for timing and 38762013 for the registered run. Shard s of eight
 takes indices s−1 modulo eight. Reject samples before fitting only. Never replace a failed
-fit. For cells 1 through 8 require a nonempty constant set of treated followers at the
+fit. In cells 1 through 6 a sample whose interval the library withholds stays in the
+cell and counts as a miss. Its length counts as 1 and its ordinary length as 0. In cell 1
+the targeting step has no finite solution when every untreated person above the cutoff has
+the outcome that no treated follower has, about 7 samples in 10,000. The merge prints the
+count of withheld samples. For all other samples of cells 1 through 8 require a nonempty constant set of treated followers at the
 final visit. Require the public interval to contain the ordinary interval and match
 the independent calculation at relative tolerance 1e-10 and absolute tolerance 1e-13.
 Record coverage and length for the public, ordinary and score-only intervals, follower
@@ -39,4 +43,9 @@ the upper endpoint, cells 1 through 6 use the lower. Cell 7 has one-sided sign
 probability at most 1/256. The size command reports joint power by a union bound,
 assuming .95 coverage, expected width excess over 2.5 times ordinary at most −.06,
 .04 rescue probability, .63 ordinary coverage in cell 8 and successful fits.
-Stop on any failure and retain all rows for diagnosis. Run only after review.
+Stop on any other failure and retain all rows for diagnosis. Run only after review.
+
+The first run stopped at cell 1, index 1331, a withheld interval that the driver did not
+expect. No gate was read. The rule for withheld samples was added then. The laws, seeds,
+gates and counts are the same, and the next run must return the 14,198 finished rows
+unchanged.

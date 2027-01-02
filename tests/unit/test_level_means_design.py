@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 
+from tests.canonical.level_means import study
 from tests.canonical.level_means.study import N, passes, worst
 
 
@@ -33,6 +34,20 @@ def test_controls():
     assert passes(8, x)
     x[896, 4] = 1
     assert not passes(8, x)
+
+
+def test_withheld_interval_is_a_miss(monkeypatch):
+    f = study.data(np.random.default_rng(3871331))
+    rule = f.W > 0.98
+    f.loc[rule, "Y"] = 1 - f.A[rule]
+    assert study.flat(f, 0.02) and (rule & (f.A == 0)).any()
+    e = study.point(f).single().estimates["ey_regime[rule]"]
+    assert not e.supplies_inference and not e._level_hits
+    monkeypatch.setattr(study, "draw", lambda j, i, root: (e, 1.0, 0.3921))
+    row = study.one(1, 0, 0)
+    assert len(row) == 16 and row[2:9] == [0, 1.0, 0, 0.0, 0, 1.0, 0]
+    with pytest.raises(AssertionError):
+        study.one(7, 0, 0)
 
 
 def test_oracle():
