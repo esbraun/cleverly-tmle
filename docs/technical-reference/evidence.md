@@ -85,7 +85,7 @@ For [binary risks with missing outcomes](inference.md#binary-risks-with-missing-
 checks the change in the gradients against the component curves.
 A [coverage study](policy-ratio-interval.md#coverage-study) with 16,000 samples in each of 16 settings
 passes every check. Ratios and differences cover 94.4% to 100% in the settings with a correct
-response model. The risk of one arm covers 89.6% in one setting, where a group of 1.2% has a
+response model. The risk of one arm covers 89.6% in one setting, where a group of 0.6% has a
 high risk and almost nobody in it responds. With a wrong response model
 coverage is 76.6% to 83.3%, apart from 95.8% for the untreated risk.
 
@@ -129,7 +129,7 @@ which has 200 clusters of ten.
 | `few`, four identical rows in a cluster | 99.9% | 99.4% |
 | `few`, jackknife variance | 99.0% | 97.0% |
 | `extrap`, five stacked folds | 99.6% | 99.1% |
-| `small12`: 1.2% of people, 2% of them respond | 95.2% | 93.7% |
+| `small12`: 0.6% of people, 2% of them respond | 95.2% | 93.7% |
 
 Without the allowance the same settings cover 28% to 81%, apart from `ordinary` and `small12`.
 
