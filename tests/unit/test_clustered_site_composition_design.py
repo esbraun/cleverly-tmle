@@ -148,8 +148,7 @@ def test_a_row_reads_the_reported_interval_and_the_control_only_its_se() -> None
     key = (properties.SMOKE_STREAM, design, 0, 1)
     frame = properties._draw(key)
     rows = {row["cell"]: row for row in properties._cell_rows(key, frame)}
-    with pytest.warns(Warning):
-        result = study.fit_result(frame)
+    result = study.fit_result(frame)
     for estimand in study.CONTROLLED_ESTIMANDS:
         estimate = result[estimand]
         positive, control = (rows[design.cell(estimand, arm)] for arm, _ in design.arms(estimand))

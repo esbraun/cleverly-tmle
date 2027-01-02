@@ -41,8 +41,12 @@ the run with at most 12 affected followers. Try a smaller bound.
 ```{toctree}
 :hidden:
 
+method-evidence/caution-counts
 method-evidence/level-means
 ```
+
+The [study of the overlap caution](method-evidence/caution-counts.md) measures how well intervals
+without it cover on 36 laws, and how seldom it marks a sound fit.
 
 The gated [binary rule mean study](method-evidence/level-means.md) covers the mean in 0.985 to
 1.000 of the samples where one final treatment level shows one outcome. Independent checks in

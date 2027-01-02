@@ -582,7 +582,7 @@ class TestRefusals:
     @pytest.mark.parametrize(
         ("inference", "runtime", "match"),
         [
-            (Inference(cluster_variance="jackknife"), Runtime(), "ships for LTMLE"),
+            (Inference(cluster_variance="jackknife"), Runtime(), "is available for LTMLE"),
             (Inference(variance="policy_weighted"), Runtime(), "would ignore the setting"),
             (
                 Inference(n_bootstrap=5, bootstrap_interval="bca"),

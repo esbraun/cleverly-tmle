@@ -110,6 +110,7 @@ ONCE: frozenset[str] = frozenset(
         "case_control_known_prevalence_design",
         "categorical_incremental_design",
         "categorical_ltmle_method_study",
+        "caution_counts_rows",
         "cde_method_study",
         "cluster_limits",
         "cluster_mass_concentration",

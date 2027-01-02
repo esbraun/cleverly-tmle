@@ -354,6 +354,7 @@ AREAS: tuple[Area, ...] = (
             S + "_model_scope.py",
             S + "inference/*",
             "tests/studies/*_interval.py",
+            "tests/canonical/caution_counts/*",
             "tests/canonical/level_means/*",
             "tests/unit/test_level_mean*.py",
             "tests/unit/test_level_loading.py",
