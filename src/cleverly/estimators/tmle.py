@@ -13672,6 +13672,11 @@ def _with_arm_components(
         if natural is not None and parameter_stem(name) in ("par", "paf"):
             from ..inference.results import attributable
 
+            surfaces = None
+            if estimate.scale == "fraction":
+                own = context.scaled if np.all(context.observed) else context.observed_mean.surface
+                assert own is not None
+                surfaces = (context.targeted.arms[context.reference], own)
             out[name] = attributable(
                 estimate,
                 records[context.reference],
@@ -13679,6 +13684,7 @@ def _with_arm_components(
                 context.means[context.reference].psi,
                 context.observed_mean.psi,
                 fold=fold,
+                surfaces=surfaces,
             )
         if estimate.bounds == (0.0, 1.0) and read and len(read) == 1:
             out[name] = replace(estimate, _record=records.get(next(iter(read))))

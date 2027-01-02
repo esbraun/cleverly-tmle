@@ -1143,7 +1143,7 @@ class DRTMLE(TMLE):
             ):
                 raise error
         if current.fallback:
-            self._require_arm_mass(data)
+            self._require_arm_mass(data, estimands)
 
     def _reduction_configuration_refusal(
         self, fitted: ReducedFit | None, nuisance: NuisanceEstimates, data: CausalData
@@ -2137,10 +2137,10 @@ class DRTMLE(TMLE):
             self._refuse_classifier_regression_slots(route, data)
         decision = self._arm_decision(data)
         if decision is not None and decision.fallback:
-            self._require_arm_mass(data)
+            self._require_arm_mass(data, estimands)
 
-    @staticmethod
-    def _require_arm_mass(data: CausalData) -> None:
+    def _require_arm_mass(self, data: CausalData, estimands: Sequence[str]) -> None:
+        self._check_arm_weights(data, estimands)
         for arm in data.arm_codes:
             active = data.treatment == arm
             if data.weights is not None:

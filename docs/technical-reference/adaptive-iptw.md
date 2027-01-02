@@ -355,6 +355,10 @@ tilt.
 
 For attributable risk and fraction, the interval uses the outcome predictions
 and treatment probabilities from the fit to check for unseen outcomes.
+For a binary fraction, the risk replacement uses the updated regression for the
+targeted form and the initial regression for the one-step form. It keeps the
+correction to the regression mean fixed. With complete data the natural mean
+uses the observed outcome.
 See [small-sample inference](inference.md).
 
 A fit reports `std_error`, `ci` and `pvalue` when the whole treatment mechanism of every reported

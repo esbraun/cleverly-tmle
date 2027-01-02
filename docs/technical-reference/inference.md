@@ -140,6 +140,12 @@ difference without recorded components keeps the identity normal interval and sa
 `interval_scale == "identity"`: an `att` or `atc`, a contrast that reads more than two arms, and a risk difference of a survival fit (`ate_regimen` of `cleverly.survival`),
 whose builder records no components.
 
+For a [restricted mean difference](longitudinal-tmle.md#restricted-means-declared-on-the-estimand)
+equal to a known spacing $h>0$ times a risk difference, the same identities apply after
+dividing the point and curve by $h$. The components remain unscaled and the bounds are
+$(-h,h)$. The rule uses the variance of the unit difference so that rounding after a change
+of units cannot move the correlation across the cutoff.
+
 When both means give positive weight to the same row at any node, or $r>0.3$, the
 difference uses the skew-widened $t$ below (`"skew_t"`). The two marginal intervals
 and their correlation cannot recover the mixed third moments of the curves. When
@@ -187,7 +193,45 @@ For `par` and `paf` the signed derivatives on the reference and observed means a
 $(-1,1)$ and $(-1/\psi_{obs},\psi_0/\psi_{obs}^2)$. The natural course uses the
 treatment probability before bounding. Its residual divides only by the response
 probability. Add the two signed residual terms before squaring them for variance credit.
-The [coverage study](policy-ratio-interval.md) measures these intervals.
+
+For the binary population attributable fraction at zero tilt, let $B$ be the
+reference risk and $O$ the natural risk. The estimate is $1-B/O$. A small
+change in $O$ near zero can have a much larger effect than its derivative
+suggests. Independent rows get the following additional check. Clustered
+fits, replicate weights and $t$ references keep their own rules.
+
+For each arm, keep the existing orders by residual coefficient, raw weight
+and initial prediction in both directions. Consider prefixes ending at whole
+ties. Among observed followers, replace all zeros by
+$q=1-(\alpha/2)^{1/m}$ for $m$ responses, or all ones by $1-q$.
+The low prediction order tests zeros and the high order tests ones. With
+no responses try both endpoints. Mixed outcomes give no replacement.
+
+Within a fit let $u$ be weights normalized to sum to one. For the current
+arm let $J$ indicate the reference arm and $K$ indicate rows that received
+this arm. For replacement risk $T$ form
+
+$$
+B'=\operatorname{clip}_{[0,1]}(B+\sum_{cut}uJ(T-F)),\qquad
+O'=O+\sum_{cut}uK(T-D).
+$$
+
+Here $F$ is the targeted reference prediction and $D$ the separate natural
+prediction at received treatment, or the observed outcome for complete
+data. AdaptiveIPTW holds its correction fixed and uses the regression of
+the reported form. For fold evaluation use one pooled cut and direction,
+normalize within fold and average the signed changes $B/O-B'/O'$ across
+folds before taking the absolute value. An untouched fold contributes zero.
+
+Skip a direction if any affected denominator is at most eight floating-point
+steps at the largest of the original, removed and inserted natural risks,
+or if the change or its variance contribution overflows. Keep the largest
+absolute change or the original linear bound, whichever is larger.
+Divide by the reference quantile, square and subtract the variance credit
+once per arm, retaining only positive differences. A small positive denominator
+can give a very low lower limit. The interval offers no protection at a pole.
+The [coverage study and exploratory examples](policy-ratio-interval.md)
+describe what remains uncertain.
 
 At each decision, split each treatment level by the sign of the difference in
 policy probabilities. Weight each absolute gap by the observation weight and
