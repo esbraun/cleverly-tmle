@@ -81,6 +81,7 @@ KEPT = [
     "covered",
     "curve_std_error",
     "copied",
+    "withheld",
     "setting",
     "seconds",
     "error",
@@ -180,7 +181,11 @@ def read_cell(group: pd.DataFrame) -> dict[str, float]:
         "se_ratio": float(std_error.mean() / spread),
         "log_ratio_sd": float(np.std(contribution, ddof=1)),
         "standardized_bias": float(error.mean() / spread),
-        "curve_coverage": float(np.mean(np.abs(error) <= half + law.COPIED_TOLERANCE)),
+        "curve_coverage": float(
+            np.mean(
+                (np.abs(error) <= half + law.COPIED_TOLERANCE) & (group.get("withheld", 0) == 0)
+            )
+        ),
         "copied_share": float(group["copied"].mean()),
         "seconds": float(group["seconds"].mean()),
     }
@@ -199,7 +204,10 @@ def summarize(directory: Path) -> pd.DataFrame:
     missing = [part for part in parts() if not part_path(directory, *part).exists()]
     if missing:
         raise FileNotFoundError(f"{len(missing)} parts are missing, the first {missing[0]}")
-    rows = pd.concat([pd.read_parquet(part_path(directory, *part)) for part in parts()])
+    batches = [pd.read_parquet(part_path(directory, *part)) for part in parts()]
+    if len({"withheld" in batch for batch in batches}) > 1:
+        raise ValueError("mixed pilot schemas")
+    rows = pd.concat(batches)
     if rows["code"].nunique() != 1:
         raise ValueError(f"the parts ran different code: {sorted(rows['code'].unique())}")
     return pd.DataFrame(

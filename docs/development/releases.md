@@ -16,6 +16,10 @@ Changing a time grid from weeks to days now scales both limits of a
 by seven even when only one risk per plan enters the difference. Previously the change
 of units could switch the interval method.
 
+Point-treatment fits now warn when the treatment model assigns an arm zero probability
+for every row used in a group. The [warning names the arm](../technical-reference/point-treatment-tmle.md#conditional-population-effects)
+so you can check the predictions and refit. Estimates and intervals stay the same.
+
 Ratios of policies that share rows can now have wider, asymmetric intervals.
 Attributable risks and fractions, indirect mediation effects and incremental
 mediation effects also account for outcomes that few rows decide. A sensitivity
