@@ -89,12 +89,22 @@ There, an LTMLE fit over 5 time points at 100,000 rows and 100 covariates had no
 Incremental treatment-policy (IPSI) and discrete-time survival fits of the same size behaved
 the same way: no result after 5 hours with the default learners, about an hour with CatBoost.
 
-With the empty price table shipped in 0.2.11, `planned_fits` counts the candidate fits but cannot estimate the default
-library's CPU time. The cost model failed its holdout check. Read `plan.unpriced_members`
-for the learners without a price and `plan.unpriced_fits` for their fit count.
-`plan.default_core_hours` returns `None`. A fit can take hours without triggering a
-`CostWarning` for learner time. To budget a run, time a representative fit on your
-machine with the same thread settings.
+Treat the CPU time in `planned_fits` as an estimated lower bound. It covers boosting and,
+when the less common class has enough examples, lasso classification. It leaves out the
+random forest, which can take most of the time, and lasso regression. It also leaves out
+predictions and learners you supply outside the default library. Read `plan.unpriced_members`
+for the reasons and `plan.unpriced_fits` for the count of omitted default fits.
+
+`plan.default_core_hours` gives the estimate, a low figure at your thread settings and a
+high figure on one thread. It returns `None` when no default fit has a price. Above two
+threads for boosting or one for lasso, the estimate scales CPU time with the number of
+threads and holds elapsed time fixed. The CPU estimate can then exceed the one-thread high
+figure. See [the default library](../technical-reference/nuisance-learners.md#the-default-library)
+for the calibration limits.
+
+A fit can raise a `CostWarning` when the priced work alone would take over an hour even
+with all the cores it can use. A silent fit can still take hours. Time a representative
+fit on your machine with the same thread settings before you budget the run.
 
 A method can also price serial work of its own, outside any learner fit, such as a search whose
 steps each wait on the last. `plan.serial_work` lists it, `plan.serial_core_hours` gives its CPU

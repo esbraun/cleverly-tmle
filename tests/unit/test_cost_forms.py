@@ -273,3 +273,43 @@ def _plan(member: str, task: str, rows: int, prevalence: float, shape: _cost.Sha
     count = Count(fits=1, sizes=Counter({(member, task, rows, prevalence, False): 6}))
     builder.add("treatment_learner", "per fold", "SuperLearner", count)
     return builder.build("realized", shape=(shape, shape))
+
+
+@pytest.mark.parametrize(
+    ("task", "rows", "shape", "one", "cpu", "wall"),
+    [
+        ("classification", 1000, (4, 5, 6, 7), 0.380603763, 0.69240436472, 0.41678726000009353),
+        ("regression", 20000, (1, 2, 3, 24), 2.628275933, 3.39585785005, 2.759518709002549),
+    ],
+)
+def test_calibrated_boosting(task, rows, shape, one, cpu, wall) -> None:
+    member = "hist_gradient_boosting"
+    assert fit_seconds(member, task, rows, shape) == pytest.approx((one, one, False), rel=1e-12)
+    assert fit_seconds(member, task, rows, shape, threads=2) == pytest.approx(
+        (cpu, wall, False), rel=1e-12
+    )
+    assert fit_seconds(member, task, rows, shape, threads=4) == pytest.approx(
+        (2 * cpu, wall, True), rel=1e-12
+    )
+
+
+def test_calibrated_lasso() -> None:
+    def price(rows: int, threads: int = 1):
+        return fit_seconds("lasso", "classification", rows, SHAPE, prevalence=0.05, threads=threads)
+
+    # 0.8 * 1000 * 0.05 / 10 is exactly four events per column.
+    assert price(1000) == pytest.approx((0.096326946, 0.096326946, False), rel=1e-12)
+    assert price(1000, 4) == pytest.approx((0.385307784, 0.096326946, True), rel=1e-12)
+    refused = price(999)
+    assert isinstance(refused, NotPriced)
+    assert _cost.BELOW_V0 in refused.reason and refused.ceiling is None
+
+
+@pytest.mark.parametrize(
+    ("member", "task"),
+    [("random_forest", "classification"), ("random_forest", "regression"), ("lasso", "regression")],
+)
+def test_calibration_miss(member: str, task: str) -> None:
+    refused = fit_seconds(member, task, 1000, SHAPE)
+    assert isinstance(refused, NotPriced)
+    assert "1.5" in refused.reason

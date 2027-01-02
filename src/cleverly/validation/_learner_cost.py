@@ -381,15 +381,17 @@ def statement(
         values["fit_learner_fits"] = float(own)
         lead += f", where one fit of yours makes {own:,} learner fits"
     lead += "."
-    if not _cost.COSTS or record.default_core_hours is None:
-        return f"{lead} Their time is not priced.", values
+    notes = " ".join(_cost.not_priced_notes(record))
+    if record.default_core_hours is None:
+        return f"{lead} Their time is not priced. {notes}", values
     if record.total_suppressed:
-        return f"{lead} {_cost.suppressed_text(record)}", values
+        return f"{lead} {_cost.suppressed_text(record)} {notes}", values
     estimator, cores = _cores(result)
     low = best_wall_hours(record, estimator, cores, end="low", serial=False)
     cpu, wall, _ = _cost.cost_lines(record, cores, low)
     values["default_library_wall_hours"] = best_wall_hours(record, estimator, cores, serial=False)
     values["default_library_wall_hours_low"] = low
+    notes = " ".join((*_cost.extrapolation_notes(record), notes))
     point, cpu_low, cpu_high = record.default_core_hours
     values.update(
         {
@@ -400,8 +402,8 @@ def statement(
         }
     )
     return (
-        f"{lead} They are estimated at {cpu}: a wall time of {wall} on {cores} "
-        f"core{'s' if cores != 1 else ''}."
+        f"{lead} The priced fits give an {cpu}, a wall time of {wall} on {cores} "
+        f"core{'s' if cores != 1 else ''}. {notes}"
     ), values
 
 

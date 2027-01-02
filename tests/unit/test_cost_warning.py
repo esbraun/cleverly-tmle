@@ -766,8 +766,15 @@ def test_unpriced_longitudinal_examples(monkeypatch: pytest.MonkeyPatch) -> None
         "censoring_learner": LogisticRegression(),
         "pseudo_learner": LinearRegression(),
     }
+    partial = study.planned_fits(target, random_state=0, threads_per_fit=4)
+    assert partial.default_core_hours is not None and partial.beyond_threads
+    assert 0 < partial.priced_fits < partial.total_candidate_fits
+    assert partial.priced_fits + partial.unpriced_fits == partial.total_candidate_fits
+    assert any(item.member == "random_forest" for item in partial.unpriced_members)
     for options in ({}, reduced):
-        plan = study.planned_fits(target, random_state=0, **options)
+        with monkeypatch.context() as patch:
+            patch.setattr(_cost, "COSTS", {})
+            plan = study.planned_fits(target, random_state=0, **options)
         assert plan.default_core_hours is None
         status = guide.split("`plan.default_core_hours`", 1)[-1].split(".", 1)[0]
         assert f"`{plan.default_core_hours}`" in status

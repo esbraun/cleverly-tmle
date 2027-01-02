@@ -742,6 +742,8 @@ checks refit the model, so their cost is counted in refits; `plan_only=True` ret
 without fitting. Before any check runs, the plan also counts the fits of the default learner
 library that the refits make, against the learner fits of one fit of yours, and states their time
 where the [cost model](run-time-and-memory.md#know-what-the-default-learners-cost) prices them.
+Treat that time as an estimated lower bound. The random forest alone can take longer than
+all the priced fits together.
 When that time passes an hour even with every core busy, `learners()` warns once, before the first
 check, and names the cheaper routes.
 

@@ -466,7 +466,7 @@ class PlannedFits:
 
     @property
     def default_core_hours(self) -> tuple[float, float, float] | None:
-        """``(point, low, high)`` single-thread CPU hours of the default library's fits.
+        """``(point, low, high)`` CPU hours for priced default candidates only.
 
         The sum of the rows' :attr:`PlannedFitRow.core_seconds`, or ``None`` when no row is
         priced.  The default learner library's own candidates only: a learner you pass is left
@@ -559,7 +559,7 @@ class PlannedFits:
 
     @property
     def total_suppressed(self) -> bool:
-        """Whether no total is stated because gradient boosting, which dominates, is not priced.
+        """Whether no total is stated because gradient boosting is unpriced.
 
         :attr:`default_core_hours` then holds the other members' share alone.
         """
