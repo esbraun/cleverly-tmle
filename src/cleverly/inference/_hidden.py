@@ -1266,6 +1266,88 @@ def observed_variance(
     return _cluster_bound(float(bound)) if grouped is not None else float(bound)
 
 
+def _level_shift(x: FloatArray, mass: float, alpha: float) -> tuple[float, float]:
+    """Maximize the hidden score over a log probability budget, then guard plan mass."""
+    x = np.sort(x)[::-1]
+    budget = np.log(2.0) - np.log(alpha)
+    # Center at the largest weight. Extended precision keeps long tied prefixes stable.
+    logs = np.log(x.astype(np.longdouble))
+    logs -= logs[0]
+    cuts = (np.cumsum(logs) - budget) / np.arange(1, x.size + 1)
+    threshold = cuts[np.flatnonzero(cuts <= logs)[-1]]
+    worst = float(np.sum(x * -np.expm1(np.minimum(0.0, threshold - logs))))
+    h = -np.expm1(-budget / x.size)
+    return worst, max(worst, float(mass * h))
+
+
+def _mean_shift(record: PolicyRecord, prefix: bytes, n: int, alpha: float) -> float | None:
+    """Price a single constant received level at the last decision only."""
+    pop = record.population
+    w, score = pop.weights, record.final_score
+    visits = len(pop.nodes)
+    if (
+        visits not in (1, 2)
+        or len(record.chances) != visits
+        or score is None
+        or score.shape != (n,)
+        or w.shape != (n,)
+        or pop.outcome.shape != (n,)
+        or not np.array_equal(pop.rows, np.arange(n))
+        or record.tilt is not None
+        or record.fold_scale is not None
+        or any(
+            node.held
+            or node.continuous
+            or node.bounded.shape != (n, 2)
+            or node.active.shape != (n,)
+            or node.taken.shape != (n,)
+            or chance.shape != (n, 2)
+            or np.any((node.taken < -1) | (node.taken > 1))
+            for node, chance in zip(pop.nodes, record.chances, strict=True)
+        )
+    ):
+        return None
+    groups = _full_levels(record, record, alpha, (1.0, 0.0), (1, 1))
+    if not groups or len(groups) != 1:
+        return None
+    rows, _ = groups[0]
+    last = pop.nodes[-1]
+    level = last.taken[np.flatnonzero(rows)[0]]
+    scored = (w > 0) & (score != 0)
+    if not np.array_equal(rows, scored & (last.taken == level)):
+        return None
+    if visits == 2:
+        if len(prefix) != 8 * n:
+            return None
+        carried = np.frombuffer(prefix, dtype=np.float64)
+        first = pop.nodes[0]
+        expected = np.where(last.active, _follower_ratio(record._policy(0), first), 0.0)
+        if (
+            not np.isfinite(carried).all()
+            or np.any(carried < 0)
+            or not np.allclose(carried, expected, rtol=1e-12, atol=0)
+        ):
+            return None
+    else:
+        if prefix:
+            return None
+        carried = np.ones(n)
+    live = (carried > 0) & (w > 0)
+    policy = record._policy(visits - 1)
+    if (
+        np.any(scored & ~live)
+        or not np.isin(policy[live], [0.0, 1.0]).all()
+        or not np.all(policy[live].sum(axis=1) == 1)
+        or not np.all(policy[scored, last.taken[scored]] == 1)
+    ):
+        return None
+    mass = float(np.sum(w[live] * carried[live] * policy[live, level]) / w.sum())
+    x = np.abs(score[rows]) / w.sum()
+    if not (np.isfinite(mass) and mass > 0 and np.isfinite(x).all() and np.all(x > 0)):
+        return None
+    return _level_shift(x, mass, alpha)[1]
+
+
 def _cluster_credit(amount: FloatArray, units: IntArray) -> float:
     """Sum squared unit totals after combining both residual contributions."""
     # Reduce contiguous unit runs in extended precision before squaring.

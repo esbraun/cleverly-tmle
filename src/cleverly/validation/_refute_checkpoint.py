@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from ..exceptions import CapabilityError, RefusalReason
+from ..inference.influence import _refutation_input
 from ..learners._settled import already_settled
 from ..utils.random import generator_state, note_learner_fit
 
@@ -486,7 +487,7 @@ def _data_key(result: Any) -> Any:
 def _estimates_key(result: Any) -> Any:
     out = {}
     for name in result:
-        estimate = result[name]
+        estimate = _refutation_input(result[name])
         out[str(name)] = [
             float(estimate.psi).hex(),
             float(getattr(estimate, "plugin_std_error", float("nan"))).hex(),

@@ -8,6 +8,7 @@ import pytest
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly.interventions import Incremental
+from cleverly.learners._sklearn_logistic import logistic_regression
 from cleverly.longitudinal import IPSI, LTMLE, SDR, DynamicRegimen
 from cleverly.msm import MSM
 
@@ -49,9 +50,13 @@ def test_rule(value, binary):
     before = fit(d, binary=binary, off=True, reference="never")
     after = fit(d, binary=binary, reference="never")
     assert not held(before)
-    assert held(after) == {
-        n for n, e in before.estimates.items() if "[r" in n and (not binary or not e.components)
-    }
+    if binary:
+        assert not held(after)
+        mean = after["ey_regimen[r]"]
+        assert mean._level_loss == "constant_node_plugin" and mean._added > 0
+        assert mean.supplies_inference and mean.std_error > before[mean.name].std_error
+    else:
+        assert held(after) == {n for n in before.estimates if "[r" in n}
     for n, e in after.estimates.items():
         old = before.estimates[n]
         # A shown contrast can also add variance for outcomes its followers may have missed.
@@ -602,7 +607,7 @@ def test_jackknife_keeps_level_withheld(projected):
         n_folds=1,
         random_state=0,
         outcome_learner=LinearRegression(),
-        treatment_learner=LogisticRegression(C=np.inf),
+        treatment_learner=logistic_regression(C=np.inf),
         q_bounds=(-1.0, 12.0),
         cluster_variance="jackknife",
         **kwargs,
@@ -2572,7 +2577,10 @@ def test_level_pair_transform(route, hit):
     later = transform_estimate(d, Transform.log())
     assert later.inference == direct.inference
     if hit:
-        assert not later.supplies_inference and later.inference == f[names[1]].inference
+        expected = "constant_node_plugin" if route == "long" else "constant_arm_cell_plugin"
+        assert not later.supplies_inference and later.inference == expected
+        assert f[names[1]]._derived_inference == expected
+        assert f[names[1]].supplies_inference == (route != "coin")
     else:
         assert direct._added > 0
         assert later._added == pytest.approx(direct._added, rel=1e-12)

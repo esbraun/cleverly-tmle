@@ -7413,6 +7413,41 @@ def _estimates(
                     candidate = _level_difference(item, arms, CONSTANT_NODE_STATUS)
                     if candidate.supplies_inference:
                         public[name] = candidate
+        if not data.is_survival and not data.weight_spec.estimated and policy is None:
+            for name, read in contributors.items():
+                if (
+                    len(read) != 1
+                    or public[name].inference != CONSTANT_NODE_STATUS
+                    or not public[name]._level_hits
+                ):
+                    continue
+                fit = read[0]
+                plan = next((p for p in plans if p.label == fit.regimen.label), None)
+                if (
+                    plan is None
+                    or plan.has_policy
+                    or plan.has_mtp
+                    or plan.has_tilt
+                    or plan.point_mass_nodes
+                    or plan.fold_average
+                    or fit.hazard_clever is not None
+                    or fit.horizon not in (1, 2)
+                    or not fit.steps
+                    or (
+                        isinstance(plan.regimen, DynamicRegimen)
+                        and plan.regimen.rule_kind != "known"
+                    )
+                ):
+                    continue
+                prefix = b""
+                if fit.horizon == 2:
+                    steps = {s.time: s for s in fit.steps}
+                    prefix = (
+                        np.where(steps[2].at_risk, steps[1].clever, 0.0)
+                        .astype(np.float64)
+                        .tobytes()
+                    )
+                public[name] = public[name]._restore_mean(prefix)
     return reported
 
 
@@ -8299,6 +8334,11 @@ def _warn_parameter_statuses(
     node's unit count :math:`m_t` and hazard bound :math:`\hat h_U`.
     """
     _warn_boundary_nodes(estimates)
+    from ..inference.influence import _LEVEL_WARNING
+
+    for name, item in estimates.items():
+        if item._level_source is not None:
+            _warn(f"{name}, {item._level_hits[0]}. " + _LEVEL_WARNING, DataWarning, stacklevel=3)
     event_note = _event_warning(estimates)
     if event_note and not any(
         item.inference == CONSTANT_NODE_STATUS for item in estimates.values()
