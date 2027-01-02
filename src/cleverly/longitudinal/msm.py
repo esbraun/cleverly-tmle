@@ -671,8 +671,8 @@ def fit_regimens_msm(
     (:class:`~cleverly.fluctuation._basis.FreeBasis`), as for a point working model.
     ``step_search`` chooses whether the step searches its length.
 
-    **A best iterate** (``iterate="best"``) reports, at each node, the iterate of the stacked
-    walk whose score over the working-model terms has the smallest norm in that basis.
+    **A best iterate** (``iterate="best"``) keeps a passing step at each bounded node of the
+    stacked walk. Otherwise it takes the first minimum of the score norm in that basis.
 
     **``keep_first``** keeps, above one fold, each fold's untargeted first-node value of every
     cell on every row (:attr:`MSMRegimenFit.fold_first`).  It changes no other output.

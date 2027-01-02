@@ -1395,9 +1395,12 @@ under `"auto"`. The Newton path reports the same label.
 
 #### The best iterate
 
-`iterate="best"` keeps a snapshot of the best iterate $k \ge 1$. It ranks the iterates by the
-2-norm of the raw score vector, and it keeps the first of tied iterates, as `tmle3` does. The
-initial fit is never a candidate while a step exists. With no step, `best_iterate` is 0.
+`iterate="best"` ranks steps $k \ge 1$ by the 2-norm of the raw score vector, taking the first
+minimum. For a working model or a conditional contrast it uses the [information norm](#columns-the-user-codes).
+
+With `step_bound=` on either projection, the step that meets the stopping rule takes precedence.
+Only the last step can pass because the walk stops on success. If none passes, the first minimum
+still wins. With no step, `best_iterate` is 0. Separation still prevents convergence.
 
 The loop still stops by the rule. `n_iter` and `trace` describe the whole walk. `converged` is
 judged at the reported iterate. `Fluctuation.best_iterate` holds the index.
@@ -1405,7 +1408,7 @@ judged at the reported iterate. `Fluctuation.best_iterate` holds the index.
 | path | what `"best"` does |
 | --- | --- |
 | the iterative walk with Newton steps | the norm falls at each step, so best equals last in the usual case |
-| a walk that oscillates, such as `step_search=False` | best differs from last, and the estimates differ by more than $10^{-6}$ in `tests/unit/test_best_iterate.py` |
+| a walk that oscillates, such as `step_search=False` | best can differ from last, and the estimates differ by more than $10^{-6}$ in `tests/unit/test_best_iterate.py` |
 | `algorithm="one_step"` | the walk rejects every norm increase, so best equals last. A tie takes the last iterate |
 
 `tests/unit/test_best_iterate.py` replays $k^*$ steps on an oscillating fixed-step walk and
@@ -1417,10 +1420,10 @@ statistic, include iterate 0, or take the first of ties on the one-step path.
 | difference | what `cleverly` does |
 | --- | --- |
 | D4 | a column that is not one unit-weight arm mean uses the score column as its contribution, not the full curve |
-| D5 | the columns of a working model or a conditional contrast take their steps, step lengths, norms and rules in the design's own scale ([columns the user codes](#columns-the-user-codes)). `tmle3` reads the raw columns |
+| D5 | the columns of a working model or a conditional contrast take their steps, step lengths, norms and rules in the design's own scale ([columns the user codes](#columns-the-user-codes)). With `step_bound=`, `"best"` keeps a passing step before considering the minimum norm. `tmle3` ranks by the raw score |
 | first step | `tmle3_Update$update` takes a step before it first tests the rule. The Newton path of `solve_fluctuation` under a declared rule also steps first. The bounded walk (`step_bound=`) and the one-step walk test first, so a fit whose initial score meets the rule takes no step there |
 | unconstrained update | `tmle3` takes one maximum-likelihood step. `cleverly` solves the Newton equation, not a walk |
-| ranking | `use_best` ranks by the raw score vector, which is what `cleverly` does outside D5. The relative statistic of the default test is not used |
+| ranking | `use_best` ranks by the raw score vector, which is what `cleverly` does outside D5. The relative statistic does not rank the steps |
 | weights | a weighted fit uses the weighted loss in the line search, which `tmle3` does not define |
 
 The R fixture `tmle3_updater.json` compares the updater steps, epsilons and estimates at the
@@ -1447,7 +1450,7 @@ scored rows and holds them fixed.
 | --- | --- |
 | direction of `algorithm="one_step"` and of `step_bound=` | $A^+ s / \sqrt{s^\top A^+ s}$. For the one-step walk this is the walk of Rytgaard and van der Laan (2024), Section 3.3, with $\Sigma = A$ |
 | step length, `step_size=` and `step_bound=` | the length $\sqrt{\Delta\epsilon^\top A\, \Delta\epsilon}$, which is the root mean square change of the logit with each row weighted by $w\,q(1-q)$ |
-| the one-step walk's test that a step does not raise the score, and the ranking of `iterate="best"` | $\sqrt{s^\top A^+ s}$ |
+| the one-step walk's test that a step does not raise the score, and the norm used by `iterate="best"` when no passing bounded step takes precedence | $\sqrt{s^\top A^+ s}$ |
 | the default test of the one-step and the bounded walk | $L\sqrt{s^\top G^+ s} \le$ `tol` |
 | `scaled_var` | $\sqrt{s_u^\top C^{-1} s_u}\,\sqrt{n_u}\,\min(\log n_u, 10) \le 1$, with $s_u = \text{span}\cdot s$ and $C$ the sample covariance of the per-unit score columns |
 | `sample_size` | $n_u \cdot \text{span} \cdot \sqrt{s^\top G^+ s} \le 1$ |
