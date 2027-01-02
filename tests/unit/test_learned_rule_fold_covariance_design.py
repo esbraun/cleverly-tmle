@@ -420,6 +420,7 @@ def test_withheld_reader(monkeypatch: pytest.MonkeyPatch) -> None:
         inference=SEPARATED_SCORE_STATUS,
         folds=SimpleNamespace(dropped=True, influence_variance=0.01),
     )
+    est.plugin_interval = (np.nan, np.nan)
     monkeypatch.setattr(law, "reported_inference", lambda *_, **__: (0.01, np.nan, np.nan))
     for est.inference in (SEPARATED_SCORE_STATUS, "constant_arm_cell_plugin"):
         item = law.reading(est, 0.5)
@@ -449,10 +450,37 @@ def test_malformed_reading(
     from types import SimpleNamespace
 
     est = SimpleNamespace(
-        psi=point, plugin_std_error=se, plugin_interval=(lo, hi), inference=status
+        psi=point, plugin_std_error=se, plugin_interval=(lo, hi), ci=(lo, hi), inference=status
     )
-    with pytest.raises(RuntimeError, match="L4"):
+    with pytest.raises(RuntimeError, match=r"L4|non-finite"):
         law._reported(est, truth)
+
+
+@pytest.mark.parametrize("status", ["working_mechanism_plugin", "stack_failure_plugin"])
+def test_refused_status_with_finite_limits(status: str) -> None:
+    """Diagnostic limits of a refused interval are never read as shown, in either study."""
+
+    from cleverly.exceptions import CapabilityError
+    from cleverly.inference.fold_covariance import FoldTransfer
+    from cleverly.inference.influence import ParameterEstimate
+    from tests.studies import _learned_rule_optimal_regret_law as regret_law
+
+    est = ParameterEstimate(
+        "value",
+        0.5,
+        np.array([-0.2, 0.2, -0.2, 0.2]),
+        0.01,
+        4,
+        4,
+        inference=status,
+        folds=FoldTransfer((np.zeros((2, 2)),), (np.array([0, 0, 1, 1]),), 0.01),
+        regret=regret_law.RegretAllowance(0.0, 0.01, 0.1),
+    )
+    assert np.isfinite(est.plugin_interval).all()
+    with pytest.raises(CapabilityError):
+        law.reading(est, 0.5)
+    with pytest.raises(CapabilityError):
+        regret_law.reading(est, 0.5, 0.5)
 
 
 def test_withheld_joint_and_controls(no_effect_draw: law.Measured) -> None:
@@ -486,6 +514,7 @@ def test_copied_endpoint() -> None:
         psi=0.0,
         plugin_std_error=0.0,
         plugin_interval=(0.0, 0.0),
+        ci=(0.0, 0.0),
         inference="influence_curve",
         folds=SimpleNamespace(dropped=True, influence_variance=0.0),
     )
@@ -525,3 +554,14 @@ def test_parameter_issuance(name: str, part: str) -> None:
             assert row["jointly_covered"] == 0
         else:
             assert np.isnan(row["jointly_covered"])
+
+
+def test_pilot_upper_end_leaves_withheld_draws_out() -> None:
+    """A necessity cell cannot pass on withheld draws: 190 of 200 shown intervals cover."""
+    row = pd.Series({"property": study.NECESSITY, "cell": "x", "draws": 250, "covered": 190})
+    draws = 2_000
+    assert study.reads_se_ratio(study.NECESSITY, "x") is False
+    naive = pilot.chance_to_pass(row, draws)
+    held = pilot.chance_to_pass(pd.concat([row, pd.Series({"withheld_count": 50})]), draws)
+    assert naive > 0.99
+    assert held < 0.5

@@ -1889,6 +1889,18 @@ def test_level_pair_folds(monkeypatch, long, weighted):
     e = next(x for x in r.estimates.values() if x.components)
     assert e._added > 0 and bool(e.supplies_inference) == long
     assert ("hidden_std_err" in e.to_dict()) == long
+    if long:
+        # The fold-averaged variance stays at every spacing and in either order of the risks.
+        from tests.unit.test_level_bound import _gain
+        from tests.unit.test_restricted_mean_estimand import _same_units
+
+        names = [p.name for p in e.components]
+        for d in (1.0, 2.0, 30.0, 1e-6):
+            forward, backward = _gain(r.estimates, names, d), _gain(r.estimates, names[::-1], d)
+            _same_units(e, forward, d)
+            assert forward.std_error == pytest.approx(d * e.std_error, rel=1e-11)
+            assert backward.std_error == pytest.approx(d * e.std_error, rel=1e-11)
+            assert backward.ci == pytest.approx([-d * x for x in e.ci[::-1]], rel=1e-9)
     if not long:
         assert e.plugin_std_error == np.sqrt(e.variance)
         assert e.variance_source != "hidden_variance"

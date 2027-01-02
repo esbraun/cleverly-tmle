@@ -354,6 +354,7 @@ AREAS: tuple[Area, ...] = (
             "tests/canonical/level_means/*",
             "tests/unit/test_level_mean*.py",
             "tests/unit/test_level_loading.py",
+            "tests/studies/x424.*",
             S + "estimators/_arm_leverage.py",
             S + "estimators/_propensity_calibration.py",
             S + "estimators/_estimand_kinds.py",
@@ -883,6 +884,12 @@ AREAS: tuple[Area, ...] = (
         ),
     ),
     # ---- study status -----------------------------------------------------------------------
+    _area(
+        "study tools",
+        ("tests/studies/evidence/shards.py", "tests/studies/evidence/reading.py"),
+        (DEV + "method-benchmarking.md",),
+        guards=("tests/unit/test_study_shards.py", "tests/unit/test_study_reading.py"),
+    ),
     _area(
         "registered studies and their status",
         ("tests/canonical/*/manifest.json", "tests/studies/evidence/registry.py"),

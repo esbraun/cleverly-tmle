@@ -233,6 +233,9 @@ class Reading:
         The fit's share of unsettled rows.
     curve_std_error : float
         The standard error of the influence curve alone, without the covariance between folds.
+    withheld : bool
+        Whether the package withholds the interval. The limits are then missing and no interval
+        covers.
     """
 
     truth: float
@@ -275,7 +278,7 @@ def reading(estimate: Any, truth: float, learned_truth: float) -> Reading:
         truth=truth,
         learned_truth=learned_truth,
         estimate=point,
-        std_error=max(std_error, shared.COPIED_SE),
+        std_error=std_error if held else max(std_error, shared.COPIED_SE),
         withheld=held,
         low=low,
         high=high,

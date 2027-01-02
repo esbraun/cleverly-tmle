@@ -8,6 +8,8 @@ at most 0.05 percent, and changes the coverage of no interval, so the result sta
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 The run also predates the interval for attributable risk or fraction that accounts for shared observations. Point estimates stand. Wider limits preserve coverage floors on the same fits. Other interval checks describe the recorded run.
+This run also predates the [binary PAF correction](../policy-ratio-interval.md) in X424.
+The change leaves bias fixed. No evidence suggests a shift as large as the acceptance margin.
 
 This study measures `CTMLE(strategy="oat")` with the default `oat_design="per_arm"`. For each arm
 $a$, the fit regresses $1\{A = a\}$ on the one column $\bar Q_n(a, W)$. The section

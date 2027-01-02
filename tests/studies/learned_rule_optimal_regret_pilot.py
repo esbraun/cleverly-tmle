@@ -204,6 +204,9 @@ def summarize(directory: Path) -> pd.DataFrame:
 def chance_to_pass(row: pd.Series, draws: int) -> float:
     """The chance that one gated cell passes at ``draws``, with the pilot's own error averaged in.
 
+    A withheld draw is a miss for the floor and is left out of the upper end, as in the gates. The
+    pilot's withheld share is held fixed.
+
     Parameters
     ----------
     row : Series
@@ -222,7 +225,8 @@ def chance_to_pass(row: pd.Series, draws: int) -> float:
     level = 1.0 - study.STUDY.margins.confidence_level
     counts = np.arange(draws + 1)
     lower = beta_quantile(level / 2, np.maximum(counts, 1e-9), draws - counts + 1)
-    upper = beta_quantile(1 - level / 2, counts + 1, np.maximum(draws - counts, 1e-9))
+    issued = draws * (1.0 - float(row.get("withheld_count", 0)) / float(row["draws"]))
+    upper = beta_quantile(1 - level / 2, counts + 1, np.maximum(issued - counts, 1e-9))
     if family == study.NECESSITY:
         passes = upper < floor
     elif family == study.COVERAGE:

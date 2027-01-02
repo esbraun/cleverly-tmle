@@ -1148,6 +1148,7 @@ def attributable(
     observed: float,
     *,
     fold: bool = False,
+    surfaces: tuple[FloatArray, FloatArray] | None = None,
 ) -> ParameterEstimate:
     """Read both solves at the reported means, including a tilt when present."""
     from ._hidden import observed_variance
@@ -1162,13 +1163,22 @@ def attributable(
     slopes = (
         (-1.0 / observed, reference / observed**2) if estimate.scale == "fraction" else (-1.0, 1.0)
     )
+    component = None
+    if estimate.scale == "fraction" and natural.tilt is None:
+        if surfaces is None:
+            raise RuntimeError("An untilted fraction needs both fitted surfaces")
+        component = (len(surfaces[0]), reference, observed, *surfaces)
     if fold:
         return replace(
             estimate,
             skew_interval=True,
-            _contrast=_PolicyInterval(0.0, 1, estimate.variance, fold=(arm, natural, slopes)),
+            _contrast=_PolicyInterval(
+                0.0, 1, estimate.variance, fold=(arm, natural, slopes, component)
+            ),
         )
-    bound, exact = observed_variance(arm, natural, estimate.alpha, slopes)
+    bound, exact = observed_variance(
+        arm, natural, estimate.alpha, slopes, ratio=(component,) if component else None
+    )
     return replace(
         estimate,
         skew_interval=True,
@@ -1233,6 +1243,8 @@ def smooth_contrast(
     support_kind: Kind = "derived",
     own_target: bool | None = None,
     reference_of: DerivedReference | None = None,
+    _pair_weight: float | None = None,
+    _unit_variance: float | None = None,
 ) -> ParameterEstimate:
     """Apply the delta method to a smooth function of jointly estimated parameters.
 
@@ -1328,12 +1340,17 @@ def smooth_contrast(
             _reported_stack(estimates[key], policy, node, jackknife, refit, own)
             for key, own in zip(chosen, terms, strict=True)
         ]
-    value, curve = delta_method(
-        function,
-        [estimates[key].psi for key in chosen],
-        curves,
-        gradient=gradient,
-    )
+    if _pair_weight is None or abs(_pair_weight) == 1.0:
+        value, curve = delta_method(
+            function,
+            [estimates[key].psi for key in chosen],
+            curves,
+            gradient=gradient,
+        )
+    else:
+        # Cancel equal rows exactly, including every gradient in the stack.
+        value = function(np.array([estimates[key].psi for key in chosen]))
+        curve = _pair_weight * (curves[0] - curves[1])
     inputs = [estimates[key] for key in chosen]
     slopes = _delta_gradient(function, [item.psi for item in inputs], gradient=gradient)
     if reference_of is not None and not stacked:
@@ -1509,6 +1526,8 @@ def smooth_contrast(
                 own_target=own_target,
                 support_kind=support_kind,
                 reference_of=reference_of,
+                _pair_weight=_pair_weight,
+                _unit_variance=_unit_variance,
             )
             if candidate.supplies_inference and candidate._adaptive_pair == result._adaptive_pair:
                 return replace(
@@ -1522,7 +1541,7 @@ def smooth_contrast(
             result.components
             and any(p._before_level for p in inputs)
             and cluster is None
-            and np.allclose(slopes, [1.0, -1.0], atol=1e-9, rtol=0)
+            and np.allclose(np.asarray(slopes) / result._unit, [1.0, -1.0], atol=1e-9, rtol=0)
         ):
             from .influence import _level_difference, _matches_difference
 
@@ -1535,29 +1554,79 @@ def smooth_contrast(
                 result = replace(
                     result, inference=CONSTANT_NODE_STATUS, support=support_at(CONSTANT_NODE_STATUS)
                 )
+            constant = (CONSTANT_NODE_STATUS, CONSTANT_ARM_CELL_STATUS)
+            if result.inference not in constant or a._record is None or b._record is None:
+                return result
+            # Every stored pair of these two risks is read, so their order does not matter. One that
+            # is withheld for a reason of its own, or that is not the difference of these risks as
+            # they are now, leaves this one withheld.
+            found: list[tuple[bool, ParameterEstimate]] = []
+            refused = False
             for stored in estimates.values():
                 if stored.components is None:
                     continue
                 if stored._level_loss is None:
-                    if {p.name for p in stored.components} == set(chosen):
-                        return result
-                    continue
-                for sign, (left, right) in ((1, stored.components), (-1, stored.components[::-1])):
-                    if a._record is left._record and b._record is right._record:
-                        if not stored._restored:
+                    # The components of a stored pair can have other names than its risks.
+                    if {p.name for p in stored.components} == set(chosen) or {
+                        id(p._record) for p in stored.components
+                    } == {id(a._record), id(b._record)}:
+                        if not stored.supplies_inference and stored.inference not in constant:
                             return result
-                        return replace(
-                            stored,
-                            name=result.name,
-                            alpha=alpha,
-                            psi=sign * stored.psi,
-                            folds=stored.folds,
-                            regret=stored.regret,
-                            influence_curve=sign * stored.influence_curve,
-                            components=(a, b),
-                            _level_records=(a._record, b._record),
-                            _unspecified_contrast=implicit,
-                        )
+                        refused = True
+                    continue
+                for pair in ((a, b), (b, a)):
+                    if all(
+                        p._record is q._record for p, q in zip(pair, stored.components, strict=True)
+                    ):
+                        if (
+                            not stored._restored
+                            or not _matches_difference(stored, *pair)
+                            or any(
+                                p.folds is not q.folds
+                                or p.regret != q.regret
+                                or p.rule_widened != q.rule_widened
+                                or p.score_offset != q.score_offset
+                                for p, q in zip(pair, stored.components, strict=True)
+                            )
+                        ):
+                            return result
+                        same = pair[0] is a and stored._unit == result._unit
+                        found.append((same, stored))
+            exact = [stored for same, stored in found if same]
+            pairs = exact or [stored for _, stored in found]
+            if pairs:
+                stored = pairs[0]
+                rate = stored.variance / stored._unit**2
+                if any(
+                    (other.leverage is None) != (stored.leverage is None)
+                    or not np.isclose(other.variance / other._unit**2, rate, rtol=1e-9, atol=0)
+                    for other in pairs
+                ):
+                    return result
+                if exact:
+                    return replace(
+                        stored,
+                        name=result.name,
+                        alpha=alpha,
+                        components=(a, b),
+                        _level_records=(a._record, b._record),
+                        _unspecified_contrast=implicit,
+                    )
+                if stored.leverage is None:
+                    # The other order or spacing. Everything is the contrast just computed but
+                    # the variance, which a fold average or a stratified fit has of its own.
+                    return _level_difference(
+                        replace(
+                            result,
+                            inference=stored.inference,
+                            support=stored.support,
+                            variance=rate * result._unit**2,
+                        ),
+                        (a, b),
+                        cast("InferenceStatus", stored._level_loss),
+                    )
+            elif refused:
+                return result
             if (
                 a._record
                 and b._record
@@ -1578,6 +1647,8 @@ def smooth_contrast(
                     scale=scale,
                     own_target=own_target,
                     support_kind=support_kind,
+                    _pair_weight=_pair_weight,
+                    _unit_variance=_unit_variance,
                 )
                 if candidate.supplies_inference:
                     return _level_difference(candidate, (a, b), result.inference)
@@ -1586,7 +1657,9 @@ def smooth_contrast(
     if transform is not None:
         estimate = replace(estimate, transform=transform)
     else:
-        estimate = level_difference(_difference_of_means(estimate, inputs, slopes))
+        estimate = level_difference(
+            _difference_of_means(estimate, inputs, slopes, _pair_weight, _unit_variance)
+        )
     if any(item._incidence for item in inputs):
         leaves = _incidence.combine(inputs, slopes)
         estimate = replace(estimate, _incidence=leaves)
@@ -1721,13 +1794,15 @@ def _difference_of_means(
     estimate: ParameterEstimate,
     inputs: Sequence[ParameterEstimate],
     slopes: Sequence[float] | FloatArray,
+    pair_weight: float | None,
+    unit_variance: float | None,
 ) -> ParameterEstimate:
     """A contrast that is the difference of two bounded means of one fit, with its components.
 
-    Such a contrast lies in ``(-1, 1)`` and gets those bounds and the two means as
+    For spacing ``d`` (ordinarily 1) the contrast gets bounds ``(-d, d)`` and unscaled risks as
     :attr:`~cleverly.inference.ParameterEstimate.components`, so the interval can use MOVER or the
     skew-widened t of the difference. :func:`~cleverly.inference.with_components` checks
-    that the contrast is the difference of the two in its estimate and its curve. Any other
+    that the point and curve divided by ``d`` are the corresponding differences. Any other
     contrast, and every clustered one, is returned unchanged.
     """
     if (
@@ -1738,27 +1813,35 @@ def _difference_of_means(
         or any(part.scale != "level" for part in inputs)
     ):
         return estimate
+    unit = 1.0 if pair_weight is None else abs(pair_weight)
     for j in (0, 1):
         left, right = inputs[j], inputs[1 - j]
         if (
             left._adaptive is not None
             and right._adaptive is not None
             and left._adaptive.population is right._adaptive.population
-            and abs(slopes[j] - 1) <= 1e-9
-            and abs(slopes[1 - j] + 1) <= 1e-9
-            and abs(estimate.psi - (left.psi - right.psi)) <= 1e-9
+            and abs(slopes[j] / unit - 1) <= 1e-9
+            and abs(slopes[1 - j] / unit + 1) <= 1e-9
+            and abs(estimate.psi / unit - (left.psi - right.psi)) <= 1e-9
         ):
             a, b = left.influence_curve, right.influence_curve
-            curve = estimate.influence_curve
+            curve = estimate.influence_curve / unit
             if (
                 curve.shape == a.shape == b.shape
                 and curve.size
                 and np.max(abs(curve - (a - b)))
                 <= 1e-9 * max(1.0, float(np.max(abs(a))), float(np.max(abs(b))))
             ):
-                return replace(estimate, _adaptive_pair=(left._adaptive, right._adaptive))
+                return replace(
+                    estimate, _unit=unit, _adaptive_pair=(left._adaptive, right._adaptive)
+                )
     if any(part.bounds != (0.0, 1.0) for part in inputs):
         return estimate
+    if pair_weight is not None:
+        first, second = inputs if pair_weight > 0 else reversed(inputs)
+        bounded = replace(estimate, bounds=(-unit, unit), _unit=unit, _unit_variance=unit_variance)
+        recorded = with_components(bounded, first, second)
+        return recorded if recorded.components is not None else estimate
     bounded = replace(estimate, bounds=(-1.0, 1.0))
     first, second = inputs
     for minuend, subtrahend in ((first, second), (second, first)):
@@ -3079,13 +3162,25 @@ def ratio_function(kind: RatioKind, complement: bool) -> Callable[[FloatArray], 
     return value
 
 
+def _pair_weight(vector: FloatArray, constant: float) -> float | None:
+    """Signed first weight of an exact nonzero multiple of a difference."""
+    if vector.size == 2 and constant == 0.0:
+        first, second = vector
+        if np.isfinite(first) and first == -second != 0.0:
+            return float(first)
+    return None
+
+
 def linear_function(
     weights: Sequence[float], constant: float = 0.0
 ) -> Callable[[FloatArray], float]:
     """``constant + weights . values``, for replicate draws."""
     vector = np.asarray(weights, dtype=float)
+    pair = _pair_weight(vector, constant)
 
     def value(values: FloatArray) -> float:
+        if pair is not None and abs(pair) != 1.0:
+            return float(pair * (values[0] - values[1]))
         return float(constant + vector @ np.asarray(values, dtype=float))
 
     return value
@@ -3146,7 +3241,26 @@ def linear_functional(
     chosen = tuple(weights)
     vector = np.array([float(weights[key]) for key in chosen], dtype=float)
 
+    pair = _pair_weight(vector, constant) if scale == "difference" else None
+    unit_variance = None
+    if pair is not None and abs(pair) != 1.0:
+        # Use the same covariance and leverage rules at unit spacing. At one the
+        # calculation stops here without building another contrast.
+        unit_variance = linear_functional(
+            estimates,
+            {key: float(np.sign(weights[key])) for key in chosen},
+            n=n,
+            cluster=cluster,
+            alpha=alpha,
+            name=name,
+            scale=scale,
+            support_kind=support_kind,
+            own_target=own_target,
+        )._default_variance()
+
     def value(psi: FloatArray) -> float:
+        if pair is not None and abs(pair) != 1.0:
+            return float(pair * (psi[0] - psi[1]))
         return float(constant + vector @ np.asarray(psi, dtype=float))
 
     def gradient(psi: FloatArray) -> FloatArray:
@@ -3161,6 +3275,8 @@ def linear_functional(
         alpha=alpha,
         name=name,
         scale=scale,
+        _pair_weight=pair,
+        _unit_variance=unit_variance,
         gradient=gradient,
         support_kind=support_kind,
         own_target=own_target,
