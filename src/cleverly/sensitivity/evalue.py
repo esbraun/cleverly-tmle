@@ -546,7 +546,7 @@ def _default_estimand(result: TMLEResult, keys: dict[str, Any]) -> str:
             return candidates[0]
     raise _EValueRefusal(
         AssessmentStatus.NOT_APPLICABLE,
-        "an E-value needs a eligible two-arm contrast; this fit reports no such parameter",
+        "an E-value needs an eligible two-arm contrast; this fit reports no such parameter",
         reason=RefusalReason.INVALID_DECLARATION,
     )
 

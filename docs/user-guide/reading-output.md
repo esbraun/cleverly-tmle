@@ -256,8 +256,8 @@ Look for a dagger (†) beside an interval. A caution leaves the numbers in plac
 An asterisk (`*`) indicates withheld uncertainty. Report the reason instead of
 calculating limits yourself.
 
-Before quoting the limits, find the estimate's name below the table. Each line starts
-with the names of the estimates it concerns. It names up to three and counts the
+Before quoting the limits, find the estimate or treatment plan below the table.
+Each caution names the estimates or plans it concerns. It names up to three and counts the
 rest, as in “and 7 more”. If the number differs between them, the line gives the worst
 one, and the export keeps each. For rows, events and clusters, the line also says what
 would have been enough, such as “this note appears below 20”.
@@ -314,9 +314,15 @@ To find the windows with few effective rows in an [export](results-assessment.md
 look for `few_rows` in `cautions`. In `caution_counts`, find the record with that
 `code` and window (`where`). Compare the effective row count (`count`) with its
 cutoff (`line`). For checks that concern part of the population, `share` gives
-the fraction affected. The sentences in `assumptions` stay separate.
+the fraction affected. The group or plan in `where` uses the label from your data or
+plan. When `non_events` is true, the count is of people without the event.
+For a constant outcome where the fit restored the interval, `level_outcome` gives
+the outcome value and the number of units in that group. A withheld interval
+shows only its reason. The export keeps the findings.
 
 A ratio, contrast, band or bootstrap carries the cautions of the estimates it uses.
+For a band, bootstrap or adjusted p-value, the summary refers back to shared
+cautions and spells out any additional concerns.
 A median over repeated splits reports a reason when it occurs in at least half the splits with intervals.
 
 If the summary suggests `result.check_interval()`, use it to
@@ -370,10 +376,9 @@ Report the reason alongside the interval. [Run a coverage study of your
 own setup](inference.md#run-a-coverage-study-of-your-own-setup) shows how to check it yourself.
 Compare your design with the [validation grid](../technical-reference/method-evidence/validation-grid.md).
 
-### Read the support label?
+### What did the study measure?
 
-When reading older reports, look up the comparison in the study itself. For a new fit,
-read the [cautions](#cautions) and check the assumptions about the population.
+For a new fit, read the [cautions](#cautions) and check the assumptions about the population.
 
 A fit with several treatment decisions, or of [event risks over time](survival.md), reports each
 plan's result and the difference between plans, at every check time. Many simulation studies
@@ -393,6 +398,11 @@ for some rows](data-design.md#missing-outcomes-and-missing-treatments), and `DRT
 when only the outcome is missing and the treatment was not randomized. Such a fit reports each arm's
 average outcome, the differences and the ratios, and studies measured each of these. A comparison
 that you build yourself with `result.contrast(...)` may answer a different question. Request the difference with `ATE()`.
+
+#### Read the `support` label
+
+An older report may include a `support` column. Look up the comparison in the
+study itself before using that label to describe what the study measured.
 
 ### Ratios and other derived estimates
 

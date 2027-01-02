@@ -134,7 +134,7 @@ def read_record(
     if not record.chances:
         return [], [f"poor_overlap not checked for {where}."]
     for k, (node, chance) in enumerate(zip(pop.nodes, record.chances, strict=False)):
-        place = f"{where}, visit {k + 1}" if longitudinal else where
+        place = f"{where} up to visit {k + 1}" if longitudinal else where
         live = node.active & (prior > 0)
         row, level = np.nonzero(live[:, None] & (chance > 0))
         h = prior[row] * chance[row, level]

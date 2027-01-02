@@ -12795,6 +12795,7 @@ class TMLE:
             index,
             _align_groups(_targeting_folds(fluctuation), index, n),
             self.nuisance_bound,
+            data,
         )
         sink = READS_SINK.get()
         if sink is not None:
@@ -14549,9 +14550,10 @@ def _point_findings(
     index: IntArray | None,
     folds: Sequence[IntArray] | None,
     lower: float,
+    data: CausalData,
 ) -> dict[str, ParameterEstimate]:
     """Read each arm once per target population, including unreported component means."""
-    from .._cautions import Caution
+    from .._cautions import Caution, arm_name
     from ..inference._hidden import Node, PolicyRecord, Population
     from ..inference._readings import annotate, design, fold_findings, read_record, with_readings
     from ..inference.cluster import influence_variance
@@ -14614,7 +14616,20 @@ def _point_findings(
                 else next((a for a in read if a != ctx.reference), None)
             )
         for code in codes:
-            where = "observed outcome" if code is None else f"arm {code:g}"
+            if code is None:
+                where = "observed outcome"
+            elif code == LEARNED_RULE_CODE and ("learned_rule" in name or "optimal_rule" in name):
+                where = "the learned rule"
+            elif (
+                ctx.effect_modification is not None
+                or ctx.msm_design is not None
+                or (not data.is_vector_treatment and data.is_continuous_treatment)
+            ):
+                where = name
+            elif ctx.policies is not None or ctx.regimes is not None or ctx.incremental is not None:
+                where = f"plan {ctx.label(code)}"
+            else:
+                where = arm_name(data.arm_label(code))
             key = (code, conditioning)
             if key not in cache:
                 items: list[Caution] = []
@@ -14642,7 +14657,7 @@ def _point_findings(
                     se = 0.0
                     overlap_se = None
                     if conditioning is not None and code is not None:
-                        where += f" among arm {conditioning:g}"
+                        where += f", for the people of {arm_name(data.arm_label(conditioning))}"
                         own = ctx.treatment == conditioning
                         mass = np.average(own, weights=ctx.weights)
                         score = nuisance.propensity.values[

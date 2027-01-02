@@ -284,7 +284,8 @@ def truncation(
         for r in json.loads(cell or "[]")
     ]
     conditions = [text for cell in pick("assumptions") for text in json.loads(cell or "[]")]
-    found.extend(ca.lines({chosen: SimpleNamespace(cautions=readings, assumptions=conditions)}))
+    if has_ci:
+        found.extend(ca.lines({chosen: SimpleNamespace(cautions=readings, assumptions=conditions)}))
     if not has_ci:
         found.append(
             "No interval is drawn: the fit's inference status supplies none, so the curve "

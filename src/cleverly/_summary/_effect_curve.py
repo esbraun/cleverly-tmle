@@ -413,15 +413,7 @@ def score_assessment_summary(result: Any, *, detail: str = "short") -> Summary:
             cells += [Cell(None, vocabulary.NO_INFERENCE_MARK)] * 3
         rows.append(tuple(cells))
     columns = f"each of {result.column} and {result.compare}" if result.compare else result.column
-    measurements: list[str] = []
-    notes = [
-        note(
-            "score_external",
-            " ".join(
-                [vocabulary.NOTE_TEXTS["score_external"].format(column=columns), *measurements]
-            ),
-        )
-    ]
+    notes = [note("score_external", vocabulary.NOTE_TEXTS["score_external"].format(column=columns))]
     if result.compare is not None:
         notes.append(
             note(

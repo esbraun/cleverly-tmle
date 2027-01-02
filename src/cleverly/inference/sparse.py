@@ -434,7 +434,7 @@ _POLICY_VARIANCE_ADVICE = (
     "For a modified treatment policy, variance='policy_weighted' (with simultaneous=False; "
     "Inference(variance='policy_weighted') on a method object) adds a standard error that "
     "reads the density ratio at each row's policy dose and reports the larger of the two. It "
-    "is validated only on the configurations its support label names, with an exact or known "
+    "is validated only on the configurations studied, with an exact or known "
     "ratio or, for a learned ratio, a correct outcome model. On "
     "the five-node price rows of its study it covers 0.980 to 0.985, where the default interval "
     "covers 0.918 to 0.937 and the BCa interval 0.908 to 0.923. See "

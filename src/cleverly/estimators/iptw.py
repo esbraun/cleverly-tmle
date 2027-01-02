@@ -2217,9 +2217,13 @@ class AdaptiveIPTW(TMLE):
                         influence_variance(mean.influence_curve, ctx.cluster, centring=ctx.weights)
                     )
                 )
+                from .._cautions import arm_name
+
                 owner_readings[owner] = read_record(
                     record,
-                    f"arm {owner:g}",
+                    f"plan {ctx.label(owner)}"
+                    if regimes is not None
+                    else arm_name(ctx.label(owner)),
                     levels[owner].plugin_std_error if owner in levels else se,
                     error,
                     binary,

@@ -4689,6 +4689,10 @@ class StructuralModelCheck:
         interval on one such split, and ``nonparametric`` holds the estimates over all splits.
     n_splits : int
         The fold splits behind the estimates: ``1`` for an in-sample fit.
+    cautions : tuple
+        Findings from both sets of contrasts.
+    assumptions : tuple of str
+        Conditions of the compared estimates.
     reference_df : float, default=nan
         The Welch-Satterthwaite degrees of freedom of the covariance, the smallest over the
         contrasts.  The p-value reads the Hotelling-type law
@@ -4696,6 +4700,8 @@ class StructuralModelCheck:
         chi-squared.  ``nan`` when no statistic is reported.
     """
 
+    cautions: tuple[Any, ...]
+    assumptions: tuple[str, ...]
     names: tuple[str, ...]
     structural: FloatArray
     nonparametric: FloatArray
@@ -5299,6 +5305,7 @@ class StructuralNestedMeanResult(IntervalCheckMixin):
         nonparametric_rows: list[FloatArray] = []
         curves: list[FloatArray] = []
         first: Any = None
+        compared: list[ParameterEstimate] = []
         for index, folds in enumerate(splits):
             try:
                 structural_fit = (
@@ -5314,6 +5321,7 @@ class StructuralNestedMeanResult(IntervalCheckMixin):
                 ) from error
             clipped = clips_materially(fit)
             for name in names:
+                compared.extend((structural_fit.estimates[name], fit[name]))
                 own_status = structural_fit.estimates[name].inference
                 if not supplies_inference(own_status):
                     # The reported statuses passed above, so this is one of the further splits.
@@ -5416,7 +5424,11 @@ class StructuralNestedMeanResult(IntervalCheckMixin):
                     "contrasts has no reference law. A few rows carry most of the variance, "
                     "which weak positivity of a regimen causes"
                 )
+        from .._cautions import findings, notes
+
         return StructuralModelCheck(
+            cautions=findings(compared),
+            assumptions=notes(compared),
             names=names,
             structural=structural,
             nonparametric=nonparametric,

@@ -264,7 +264,7 @@ def zipper(
             + f" wholly below the true value, {above} above."
         )
     found.extend(
-        ca.lines({(labels or {}).get(name, name): study.summaries[name] for name in names})
+        ca.lines([((labels or {}).get(name, name), study.summaries[name]) for name in names])
     )
     _core.header(
         head,

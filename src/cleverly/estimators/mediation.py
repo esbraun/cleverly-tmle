@@ -1632,7 +1632,12 @@ class MediationTMLE:
                     estimates[key] = annotate(
                         estimates[key],
                         *read_record(
-                            exposure, key, estimates[key].plugin_std_error, error, binary, None
+                            exposure,
+                            f"exposure {arm}",
+                            estimates[key].plugin_std_error,
+                            error,
+                            binary,
+                            None,
                         ),
                     )
             for effect, pair in zip(

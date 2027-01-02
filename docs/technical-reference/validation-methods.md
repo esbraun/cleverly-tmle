@@ -87,6 +87,8 @@ that subgroup and 0.957 without a bound.
 | `few_rows` | rows deciding a coefficient or policy difference | below 24 |
 | `few_rows` | dose window or continuous-time followers | below 60 in a window or 49 followers |
 | `few_events` | events and non-events in the deciding rows | fewer than 10 of the rarer outcome, or the [hidden variance flag](inference.md#the-flag-for-several-treatment-decisions). A restored constant level contributes zero |
+| `few_events` | [exact times with baseline treatment](continuous-time-survival.md#inference) | share of observed events by the target time below 40% for risks or 67% for restricted means, or above 85% |
+| `few_events` | [exact times with treatment visits](continuous-time-longitudinal.md#event-counts-and-study-conditions) | fewer than 10 observed events of this cause by this time |
 | `few_clusters` | independent groups or design degrees of freedom | below 20 effective clusters for point fits. Longitudinal estimates use their [own floors](inference.md#few-clusters) from 5 to 40, or 40 without a measured floor. Check below 15 design degrees of freedom on point fits and longitudinal replicate designs |
 | `heavy_tail` | independent units carrying the variance of a nonbinary outcome | below 10 effective units. For centered influence values $u_i$, use $(\sum u_i^2)^2/\sum u_i^4$ after summing within clusters |
 

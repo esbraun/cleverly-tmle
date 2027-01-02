@@ -350,6 +350,9 @@ def test_each_estimate_reads_its_own_time_cause_and_regimes(result: Any) -> None
         cause, time = tail.split(" @ t=")
         index = estimator.horizons.index(float(time))
         involved = arms.split(" vs ")
+        count = int(np.count_nonzero((data.event == int(cause)) & (data.time <= float(time))))
+        events = [c for c in estimate.cautions if c.code == "few_events" and c.where == name]
+        assert [(c.count, c.line) for c in events] == ([(count, 10)] if count < 10 else [])
         expected = continuous_longitudinal_support(
             scale={"cif_regimen": "level", "ate_regimen": "difference"}.get(head, "ratio"),
             n=result.n,

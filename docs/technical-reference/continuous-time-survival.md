@@ -312,6 +312,13 @@ checks that the priced grid is the walked grid and that the warning comes before
 
 ## Inference
 
+For a treatment assigned at baseline, `few_events` reads the fraction of all
+observed events that happened by the target time. It appears below 40% for risks
+(below 67% for restricted means) or above 85% for either. Early intervals could
+be too narrow in the study. At late times few people remain under observation.
+With [treatment visits over follow-up](continuous-time-longitudinal.md#event-counts-and-study-conditions),
+the check counts events of the specified cause instead.
+
 The switched-variance and both bootstrap studies were rerun on the window fit of
 [Initial fits](#initial-fits), and the figures this section quotes from them are current.
 

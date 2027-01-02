@@ -550,8 +550,11 @@ def marginal_bound_refusal(result: Any) -> Refusal | None:
             + (
                 record.reason
                 if record.interval != "shown"
-                else "This calculation is unavailable for this fit. "
-                + "\n".join(ca.lines(result.estimates))
+                else "This bound needs more effective rows in the smaller arm."
+                if status == "sparse_arm_plugin"
+                else "This bound needs more independent clusters."
+                if status == "few_cluster_plugin"
+                else record.reason
             ),
             alternative=record.alternative or NO_ALTERNATIVE,
             roadmap=record.reopened_by,
@@ -592,8 +595,7 @@ def _estimand_refusal(result: Any, target: _Target) -> Refusal | None:
     # rather than withholding it; the bound refuses it as the fit-level few_cluster_plugin is.
     if record.interval == "shown":
         detail = (
-            f"The interval for {target.name} is available, but this bound requires more clusters. "
-            + "\n".join(ca.lines({target.name: result.estimates.get(target.name)}))
+            f"The interval for {target.name} is available, but this bound requires more clusters."
         )
     else:
         detail = (

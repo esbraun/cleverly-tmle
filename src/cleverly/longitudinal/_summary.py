@@ -1022,9 +1022,9 @@ def _bootstrap_band(
             count=len(band.bands), level=level, replicates=count_text(band.n_replicates)
         )
     ]
-    sentences.extend(ca.lines({"band": band}))
-    if band.cautions:
-        sentences.insert(0, "† Read the caution for this interval.")
+    sentences.extend(
+        ca.lines({"band": band}, above=result.estimates.values(), target="bootstrap band")
+    )
     return table, note("bootstrap_bands", "\n".join(sentences))
 
 
@@ -1482,7 +1482,7 @@ def estimates_repr(
             facts.append(("", f"+{len(items) - 1} more"))
     facts.append(("n", n))
     facts.append(("method", method))
-    if any(e.cautions for _, e in items):
+    if any(e.supplies_inference and e.cautions for _, e in items):
         facts.append(("", "†"))
     return short_repr(name, facts)
 

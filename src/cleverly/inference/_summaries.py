@@ -183,7 +183,8 @@ def estimate_summary(estimate: ParameterEstimate, detail: Detail) -> Summary:
             ca.display_notes(
                 {estimate.name + " bootstrap": estimate.bootstrap},
                 code="bootstrap_cautions",
-                omit=estimate.assumptions,
+                above=[estimate],
+                target="bootstrap",
             )
         )
     sections: list[SummarySection] = []
@@ -263,7 +264,14 @@ def estimate_repr(estimate: ParameterEstimate) -> str:
     else:
         decimals = decimals_for([estimate.plugin_std_error])
         facts.append((estimate.name, f"{number_text(estimate.psi, decimals)} (no interval)"))
-    mark = [("", "† Read the caution for this interval.")] if estimate.cautions else []
+        from .._inference_status import status_record
+
+        facts.append(("", status_record(str(estimate.inference)).plain_reason))
+    mark = (
+        [("", "† Read the caution for this interval.")]
+        if estimate.supplies_inference and estimate.cautions
+        else []
+    )
     marks = (
         [
             (

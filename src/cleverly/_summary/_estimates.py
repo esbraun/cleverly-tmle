@@ -707,7 +707,7 @@ def estimates_table(
         notes.append(population)
     notes.extend(
         ca.display_notes(
-            dict(items),
+            items,
             result,
             omit=(*conditions, CLUSTER_POPULATION) if population else tuple(conditions),
             mark=any(inferential[n] and e.cautions for n, e in items),

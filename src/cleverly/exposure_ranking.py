@@ -1077,6 +1077,8 @@ def _exposure_ranking_summary(result: ExposureRankingResult, detail: Detail) -> 
             ca.display_notes(
                 {"adjusted p-values": adjustment},
                 code="adjusted_cautions",
+                above=[e.estimate for e in entries],
+                target="adjusted p-values",
                 mark=bool(result.adjusted_cautions or (max_t and kept.n < 4000))
                 and not any(e.cautions for e in estimates.values()),
             )

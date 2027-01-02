@@ -1356,7 +1356,8 @@ def _from_summary(name: str, estimate: Any) -> _Replicates:
         spread_word, limits_word = "bootstrap SD", f"{kind} range (diagnostic)"
     else:
         spread_word, limits_word = "bootstrap SE", f"{_core.level_text(level)} {kind} interval"
-    found.extend(ca.lines({name: estimate, name + " bootstrap": summary}))
+    found.extend(ca.lines({name: estimate}))
+    found.extend(ca.lines({name + " bootstrap": summary}, above=[estimate], target="bootstrap"))
     return _Replicates(
         np.asarray(summary.draws, dtype=float),
         low,

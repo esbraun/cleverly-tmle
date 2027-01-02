@@ -18463,7 +18463,7 @@ def _level_findings(
     if RATE_CONDITION_SENTENCE in estimate.support.reason:
         conditions.append(RATE_CONDITION_SENTENCE)
     estimate = annotate(estimate, notes=conditions)
-    where = estimate.name
+    where = f"plan {fit.regimen.label}"
     if hasattr(fit, "stages"):
         # Only the analytic representer divides by a bounded cumulative mechanism.
         if getattr(fit, "strategy", None) == "analytic":

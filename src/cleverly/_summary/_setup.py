@@ -1221,7 +1221,7 @@ def _simulation_notes(result: StudyResult) -> list[Note]:
                 texts["spread_scale_simulation"].format(names=", ".join(ratios)),
             )
         )
-    notes.extend(ca.display_notes({s.estimand: s for s in summaries}))
+    notes.extend(ca.display_notes([(s.estimand, s) for s in summaries]))
     return notes
 
 

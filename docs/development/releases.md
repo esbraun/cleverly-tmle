@@ -13,6 +13,12 @@ In `to_dict()`, these lists contain codes, records and sentences, respectively.
 In `to_frame()`, `cautions` joins the codes with a comma and a space. The other two fields
 contain JSON arrays. Shown intervals export `influence_curve`.
 
+Cautions identify groups and plans by label. Records include `non_events` and
+`level_outcome` so plots can reconstruct the finding. Repeated row names in a
+forest plot keep separate findings. With exact event times and treatment visits,
+`few_events` now flags fewer than 10 events of the cause by the target time.
+The estimates and intervals stay the same.
+
 `OutcomeTailWarning` has been removed. Without declared bounds on a continuous outcome,
 the assumptions explain that unseen extreme values can make the interval miss.
 

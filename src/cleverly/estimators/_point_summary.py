@@ -526,7 +526,7 @@ def _bands(
     table = SummaryTable(("", vocabulary.BAND), rows, title=f"Simultaneous {level} bands")
     sentences = [
         band_coverage_note(bands.support, len(bands.bands), level),
-        *ca.lines({"band": bands}, omit=ca.notes(result.estimates.values())),
+        *ca.lines({"band": bands}, above=result.estimates.values(), target="band"),
     ]
     outside = [name for name in result.estimates if name not in bands.bands]
     # An estimate with the boundary-node supplement has an interval, and the band leaves it
@@ -555,8 +555,6 @@ def _bands(
         )
     if supplemented:
         sentences.append(BOUNDARY_NODE_BAND_NOTE.format(names=", ".join(supplemented)))
-    if bands.cautions:
-        sentences.insert(0, "† Read the caution for this interval.")
     return table, note("simultaneous_bands", "\n".join(sentences))
 
 
@@ -641,6 +639,8 @@ def _bootstrap(result: TMLEResult, decimals: int, level: str) -> tuple[SummaryTa
         ca.display_notes(
             attached,
             code="bootstrap_cautions",
+            above=result.estimates.values(),
+            target="bootstrap",
             # The estimates' own note already prints what both intervals assume.
             omit=(
                 CLUSTER_POPULATION,
@@ -1495,7 +1495,7 @@ def point_repr(result: TMLEResult) -> str:
             facts.append(("", f"+{len(items) - 1} more"))
     facts.append(("n", result.data.n))
     facts.append(("method", vocabulary.method_short_name(result.fitted_method)))
-    if any(e.cautions for _, e in items):
+    if any(e.supplies_inference and e.cautions for _, e in items):
         facts.append(("", "†"))
     return short_repr(type(result).__name__, facts)
 

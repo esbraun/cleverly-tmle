@@ -371,6 +371,7 @@ AREAS: tuple[Area, ...] = (
             "tests/unit/test_inference_status_registry.py",
             "tests/unit/test_thin_data.py",
             "tests/unit/test_cautions.py",
+            "tests/unit/test_caution_display.py",
             "tests/unit/test_caution_sites.py",
         ),
     ),

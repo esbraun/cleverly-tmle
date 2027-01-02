@@ -144,7 +144,7 @@ def _spread(values: Sequence[float], gap: float) -> list[float]:
 
 
 def _support_notes(estimates: Sequence[Any], what: str) -> list[str]:
-    return ca.lines({getattr(e, "name", f"{what} {i}"): e for i, e in enumerate(estimates)})
+    return ca.lines([(getattr(e, "name", f"{what} {i}"), e) for i, e in enumerate(estimates, 1)])
 
 
 def _withheld_notes(estimates: Sequence[Any]) -> list[str]:
@@ -158,8 +158,8 @@ def _withheld_notes(estimates: Sequence[Any]) -> list[str]:
     return [f"No interval is drawn where the fit withholds it. {reason}" for reason in reasons]
 
 
-def _band_note(support: Any, what: str) -> list[str]:
-    return ca.lines({what: support})
+def _band_note(support: Any, what: str, estimates: Sequence[Any]) -> list[str]:
+    return ca.lines({what: support}, above=estimates, target="band")
 
 
 # ----------------------------------------------------------------------- dispatch
@@ -1254,7 +1254,7 @@ def _over_time(
         )
     note_list += _support_notes([r.estimate for r in in_play], "curve")
     if band_obj is not None:
-        note_list += _band_note(band_obj, "simultaneous band")
+        note_list += _band_note(band_obj, "simultaneous band", [r.estimate for r in in_play])
         supplemented = [
             r.parameter
             for r in in_play
@@ -1899,7 +1899,6 @@ def _dose(
     title: str | None,
     ax: Axes | None,
 ) -> Figure:
-    from .._inference_status import supplies_inference
     from ..msm import working_model_means
 
     _check_levels(means, levels)
@@ -1969,7 +1968,7 @@ def _dose(
     )
     ends = [(xs[-1], float(estimates[-1].psi), "Mean at each level", means_color)]
     if bands is not None:
-        notes += _band_note(bands, "simultaneous band")
+        notes += _band_note(bands, "simultaneous band", estimates)
     subtitle = "Mean outcome if everyone were given each level"
     if fitted is not None:
         model_color = _core.series_color(1)
@@ -2001,9 +2000,14 @@ def _dose(
         # A level is read on the units that decide it, which are not those of a coefficient.
         rows = [
             SimpleNamespace(
-                inference=status, supplies_inference=supplies_inference(status), support=support
+                name=f"working model at {level}",
+                inference=item.inference,
+                supplies_inference=item.supplies_inference,
+                support=item.support,
+                cautions=item.cautions,
+                assumptions=item.assumptions,
             )
-            for status, support in zip(fitted.inference, fitted.support, strict=True)
+            for level, item in zip(fitted.levels, fitted.predictors, strict=True)
         ]
         notes += _withheld_notes(rows)
         notes += _support_notes(rows, "working-model fit")
@@ -2096,18 +2100,7 @@ def _dose_response(
     axis.set_ylabel(
         " ".join(_core.quantity(outcome_label, "outcome", units, difference=False)).strip()
     )
-    low = [c.name for c in result.pair_support if c.below_floor and c.stratum == by]
-    if low:
-        notes.append(
-            f"{len(low)} point(s) rest on few nearby rows. Their intervals can be too narrow."
-        )
     drawn = {c.name for c in result.pair_support if c.stratum == by}
-    few = [name for name in result.few_rows_pairs if name in drawn]
-    if few:
-        notes.append(
-            f"A few rows carry most of the uncertainty of the interval at {', '.join(few)}, so "
-            "its coverage can stay below its level."
-        )
     notes.append(
         "Each point is the curve averaged over a window of doses around it (a kernel of the "
         "named bandwidth), not the mean at that exact dose."
@@ -2127,7 +2120,7 @@ def _dose_response(
                 "The simultaneous band is built to cover every declared pair at once, so read it, "
                 "and not a pointwise interval, at a bandwidth chosen after looking at this figure."
             )
-        notes += _band_note(result.band, "simultaneous band")
+        notes += _band_note(result.band, "simultaneous band", [result.estimates[n] for n in drawn])
     else:
         notes.append(
             "No simultaneous band is drawn (band='none'), and a pointwise interval does not "
@@ -2330,7 +2323,7 @@ def _policies(
         low, high = axis.get_ylim()
         axis.set_ylim(min(low, anchor[1] - 0.12 * (high - low)), high)
     if bands is not None:
-        notes += _band_note(bands, "simultaneous band")
+        notes += _band_note(bands, "simultaneous band", estimates)
         notes.append(
             f"The {_core.level_text(1.0 - float(bands.alpha))} simultaneous band covers the "
             "policies of this one fit together; it is marked at those policies only."

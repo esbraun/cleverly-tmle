@@ -426,14 +426,16 @@ def _notes(
                 "and difference, drawn as brackets at each target time. It is formed on the "
                 "estimates' own scale, not the logit, so a small risk's band can fall below 0."
             )
-            found += _band_note(result.bootstrap_band, "simultaneous band")
+            found += _band_note(
+                result.bootstrap_band, "simultaneous band", [r.estimate for r in rows]
+            )
         elif limits is not None:
             band = result.simultaneous
             found.append(
                 "The simultaneous band drawn is the multiplier band over every risk and "
                 "difference the fit reports, drawn as brackets at each target time."
             )
-            found += _band_note(band, "simultaneous band")
+            found += _band_note(band, "simultaneous band", [r.estimate for r in rows])
             if result.bootstrap_band is not None:
                 found.append(
                     "The fit also holds a bootstrap band; pass band='bootstrap' to draw it."

@@ -479,7 +479,7 @@ def _merged_notes(rows: Sequence[_Row]) -> list[str]:
     """Each row's notes, with rows that share a statement named together once."""
     from .. import _cautions as ca
 
-    items = {row.label: row.annotation for row in rows}
+    items = [(row.label, row.annotation) for row in rows]
     names: dict[str, list[str]] = {}
     for row in rows:
         grouped = ca.lines({row.label: row.annotation})

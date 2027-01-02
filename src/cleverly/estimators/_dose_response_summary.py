@@ -14,7 +14,6 @@ from .. import _cautions as ca
 from .._summary import Detail, Summary, SummarySection, count_text, note, vocabulary
 from .._summary._estimates import estimates_table
 from .._summary._setup import _protocol_section
-from ..dose_response import DEFAULT_SUPPORT_FLOOR
 from ._point_summary import _warning_notes
 
 if TYPE_CHECKING:
@@ -94,16 +93,13 @@ def dose_response_summary(result: DoseResponseResult, detail: Detail) -> Summary
     table, notes = estimates_table(
         result.estimates, level=level, skew_cause=vocabulary.DOSE_SKEW_CAUSE
     )
-    if result.few_rows_pairs:
-        text = vocabulary.NOTE_TEXTS["dose_few_rows"].format(
-            names=", ".join(result.few_rows_pairs), floor=f"{DEFAULT_SUPPORT_FLOOR:g}"
-        )
-        notes.append(note("dose_few_rows", text))
     if len(result.estimates) > 1:
         text = vocabulary.NOTE_TEXTS["simultaneous_bands"].format(
             count=count_text(len(result.estimates)), level=f"{level:.0%}"
         )
-        text += " " + "\n".join(ca.lines({"band": result.band}))
+        text += " " + "\n".join(
+            ca.lines({"band": result.band}, above=result.estimates.values(), target="band")
+        )
         notes.append(note("simultaneous_bands", text))
         if result.band_shortfalls:
             text = vocabulary.NOTE_TEXTS["dose_past_band"].format(

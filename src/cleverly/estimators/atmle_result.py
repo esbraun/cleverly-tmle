@@ -1249,7 +1249,7 @@ def fit_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> Ad
             raw = raw * response
             limited = limited * np.clip(response, *fit.probability_bounds)
         if limited.size and np.all(limited > 0):
-            where = f"trial arm {arm}"
+            where = f"trial arm {data.arm_label(arm)}"
             share = shift = None
             if estimand.population == "trial" and error is not None:
                 h = np.ones_like(raw)
@@ -1279,7 +1279,7 @@ def fit_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> Ad
                         "few_events",
                         count,
                         10,
-                        f"trial arm {arm}",
+                        f"trial arm {data.arm_label(arm)}",
                         non_events=bool(checked.y[mask].mean() > 0.5),
                     )
                 )

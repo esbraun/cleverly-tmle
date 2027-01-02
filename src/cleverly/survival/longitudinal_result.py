@@ -1121,11 +1121,9 @@ def build_result(
             )
         if jump_bounded:
             items.append(Caution("not_solved", "not_solved", None, None, "extrapolated jumps"))
-        low, high = LONGITUDINAL_EVENT_SHARE
-        if not low <= share <= high:
-            items.append(
-                Caution("thin_data", "few_events", share, low if share < low else high, name)
-            )
+        events = int(np.count_nonzero((event_code == codes[j]) & (event_time <= est.horizons[k])))
+        if events < 10:
+            items.append(Caution("thin_data", "few_events", events, 10, name))
         relative = influence_row(name, curve).variance_rel_sd
         if scale != "ratio" and relative > LONGITUDINAL_REL_SD:
             items.append(Caution("thin_data", "few_rows", relative, LONGITUDINAL_REL_SD, name))

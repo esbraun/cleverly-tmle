@@ -75,7 +75,7 @@ def _bootstrap_lines(result: Any) -> list[str]:
             if e.bootstrap is not None
         }
     )
-    return ca.lines(items, omit=ca.notes(result.estimates.values()))
+    return ca.lines(items, above=result.estimates.values(), target="bootstrap")
 
 
 def continuous_survival_summary(result: Any, *, detail: str = "short") -> Summary:

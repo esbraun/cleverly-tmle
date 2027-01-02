@@ -3001,7 +3001,7 @@ def score_assessment(
             readings = []
             for a, h, q in zip(pair, derivative, (q_t, q_r), strict=True):
                 col = propensity.column_for(a)
-                place = f"{label}, arm {a:g}"
+                place = f"{label}, arm {data.arm_label(a)}"
                 bias = (
                     limit_bias(
                         w * h, g[:, col], gb[:, col], q if binary else None, score_error, 1.0

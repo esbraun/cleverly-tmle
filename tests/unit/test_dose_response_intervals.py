@@ -353,8 +353,8 @@ def test_every_surface_names_the_same_pairs(copied: bool) -> None:
     for detail in ("short", "full"):
         summary = result.summary(detail=detail)
         text = " ".join(str(summary).split())
-        assert {"dose_few_rows", "dose_past_band", "skew_widened"} <= set(summary.note_codes)
-        assert f"the dose window for {', '.join(few)}" in text
+        assert {"interval_assumptions", "dose_past_band", "skew_widened"} <= set(summary.note_codes)
+        assert all(name in text for name in few) and "effective rows" in text
         assert f"At {', '.join(past)} the row's own interval reaches past" in text
         assert "a large dose weight or an uncommon or extreme outcome makes misses" in text
         assert "a skewed outcome" not in text
@@ -364,7 +364,7 @@ def test_every_surface_names_the_same_pairs(copied: bool) -> None:
         fig = plot_curve(result, band=band)
         notes = plot_notes(fig)
         plt.close(fig)
-        assert _named(notes, f"the interval at {', '.join(few)}, so")
+        assert all(any(name in line for line in _named(notes, "effective rows")) for name in few)
         drawn = _named(notes, "take the further limit on each side")
         assert len(drawn) == (0 if band == "none" else 1)
         if drawn:

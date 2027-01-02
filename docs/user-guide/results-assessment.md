@@ -87,7 +87,7 @@ on a comma followed by a space and check whether the code is in that list.
 | Field | Estimate's `to_dict()` | `result.to_frame()` |
 | --- | --- | --- |
 | `cautions` | List of reason codes | One string in a fixed order, with codes separated by a comma and a space. An empty string means no caution. |
-| `caution_counts` | List of records with `code`, `count`, `line`, `where` and `share` | JSON string containing the records. An empty list is stored as `"[]"`. |
+| `caution_counts` | List of records with `code`, `count`, `line`, `where`, `share`, `non_events` and `level_outcome` | JSON string containing the records. An empty list is stored as `"[]"`. |
 | `assumptions` | List of sentences | JSON string containing the sentences |
 
 Use `json.loads` on the last two columns to get the lists back. On the estimate

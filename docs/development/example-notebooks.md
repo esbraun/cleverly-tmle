@@ -465,7 +465,7 @@ holds records. In the export, `cautions` holds codes and `caution_counts` holds 
 | Field | `to_dict()` | `to_frame()` |
 | --- | --- | --- |
 | `cautions` | List of codes | One string in a fixed order, separated by a comma and a space. An empty string means no caution |
-| `caution_counts` | List of records with `code`, `count`, `line`, `where` and `share` | JSON string containing the records with exact counts, `[]` for none |
+| `caution_counts` | List of records with `code`, `count`, `line`, `where`, `share`, `non_events` and `level_outcome` | JSON string containing the records with exact counts, `[]` for none |
 | `assumptions` | List of sentences | JSON string containing the sentences |
 
 Keep each finding with its own column. For example, read `bootstrap_cautions` for the

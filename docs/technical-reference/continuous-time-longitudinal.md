@@ -7,7 +7,7 @@ competing-risks outcome at declared times under a treatment regime, when the tre
 covariates change at visits that fall at irregular, random times. It is the TMLE of Rytgaard,
 Gerds and van der Laan (2022) in continuous time, with no time grid. The registered study
 [continuous-time longitudinal TMLE](method-evidence/continuous-time-longitudinal.md) measures its
-default cross-fitted fit for risks and risk differences (see [Labels](#labels)). With a treatment fixed at baseline, use
+default cross-fitted fit for risks and risk differences (see [study conditions](#event-counts-and-study-conditions)). With a treatment fixed at baseline, use
 [continuous-time survival](continuous-time-survival.md); on a time grid, use the
 [longitudinal TMLE](longitudinal-tmle.md#survival-and-competing-risks).
 
@@ -252,7 +252,13 @@ scale. `simultaneous=True` adds a sup-t band over every risk and risk difference
 and `to_dict()` carry its limits and its cautions
 ([the band's columns](inference.md#simultaneous-bands)).
 
-## Labels
+## Event counts and study conditions
+
+A risk or contrast carries `few_events` when fewer than 10 observed events of its
+cause occurred by the target time. The study range of 9.2% to 24.4% describes
+the simulated samples. Crossing either end of that range alone adds no caution.
+
+### Labels
 
 The `continuous-time-longitudinal` study measured risks and risk differences under these conditions.
 The constants are read from the study's committed `floors.csv`, and

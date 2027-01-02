@@ -2301,7 +2301,7 @@ sentences. Use the following fields to filter or inspect exported results.
 | Field | `to_dict()` | `to_frame()` |
 | --- | --- | --- |
 | `cautions` | list of codes | one string in fixed order, separated by a comma and a space, or an empty string for none |
-| `caution_counts` | list of records with `code`, `count`, `line`, `where` and `share` | JSON array of records, `[]` for none |
+| `caution_counts` | list of records with `code`, `count`, `line`, `where`, `share`, `non_events` and `level_outcome` | JSON array of records, `[]` for none |
 | `assumptions` | list of sentences | JSON array of sentences, `[]` for none |
 
 Read the fields for the column you use. The prefixes `bootstrap_`, `band_`, `simultaneous_`

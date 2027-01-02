@@ -1831,7 +1831,7 @@ def estimate_interval(estimate: Any, name: str | None = None) -> Interval:
     if not estimate.supplies_inference:
         record = status_record(str(estimate.inference))
         found.append(f"{label}: no interval is drawn. {record.plain_reason}")
-        return Interval(float(estimate.psi), None, None, level, spread, tuple(found), codes)
+        return Interval(float(estimate.psi), None, None, level, spread, tuple(found), ())
     low, high = estimate.ci
     return Interval(
         float(estimate.psi), float(low), float(high), level, spread, tuple(found), codes

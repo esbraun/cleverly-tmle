@@ -187,7 +187,7 @@ def test_longitudinal_policy_half(rare: int) -> None:
         if rare == 6 and "mix" in name:
             expected = 3 * (1 + (0.25 / 0.6 + 0.09 / 0.397) / (0.04 / 0.003))
             assert len(found) == 1
-            assert found[0].where == "ey_regimen[mix], visit 1" and found[0].line == 12
+            assert found[0].where == "plan mix up to visit 1" and found[0].line == 12
             assert found[0].count == pytest.approx(expected)
         else:
             assert not found
@@ -255,7 +255,7 @@ def test_longitudinal_rule_half() -> None:
         for item in fit.estimates.values():
             found = [v for v in item.cautions if v.code == "poor_overlap"]
             if rare == 2 and "rule" in item.name:
-                assert len(found) == 1 and found[0].where == "ey_regimen[rule], visit 1"
+                assert len(found) == 1 and found[0].where == "plan rule up to visit 1"
                 assert found[0].line == 12 and found[0].count == pytest.approx(1.18)
             else:
                 assert not found
@@ -1145,7 +1145,7 @@ def test_analytic_riesz_clipped_mass(monkeypatch: pytest.MonkeyPatch) -> None:
                     assert [
                         m.count
                         for m in changed.cautions
-                        if m.where == name and m.code == "limits_bind"
+                        if m.where == reading.bias_place and m.code == "limits_bind"
                     ] == (pytest.approx([1.0]) if factor == 1 else [])
         maxima.append(max(bias))
     assert maxima[0] < maxima[1]
@@ -1444,7 +1444,7 @@ def test_fitted_counts_follow_targeting(route, monkeypatch):
             **{**options, "g_bounds": (0.05, 1.0)},
         ).fit(frame, outcome="Y", baseline=["X"], treatment=["A"], time_varying=[[]])
         name, diff = "ey_regimen[always]", "ate_regimen[always vs never]"
-        place = name + ", visit 1"
+        place = "plan always up to visit 1"
     else:
         options.update(cross_fit=False, estimands=("ey1", "ey0", "ate"))
         if route in ("adaptive", "one_step"):
@@ -1474,7 +1474,11 @@ def test_fitted_counts_follow_targeting(route, monkeypatch):
     shift = share / mean.plugin_std_error
     assert observed[place] == pytest.approx((half, shift), rel=0.005)
     for key in (name, diff):
-        marks = {v.code: v for v in fit.estimates[key].cautions if v.where in (place, name)}
+        marks = {
+            v.code: v
+            for v in fit.estimates[key].cautions
+            if v.where in (place, "plan always" if route == "long" else name)
+        }
         assert marks["poor_overlap"].count == pytest.approx(shift, rel=0.005)
         assert marks["limits_bind"].count > 0.65
 
@@ -1525,7 +1529,7 @@ def test_retention_under_requested_arm():
     mean = fit.estimates["ey_regimen[always]"]
     half, share = _plan_counts(1 / plan.cumulative[:, 0], plan.cumulative_unbounded[:, 0])
     mark = next(m for m in mean.cautions if m.code == "poor_overlap")
-    assert mark.where == mean.name + ", visit 1"
+    assert mark.where == "plan always up to visit 1"
     assert mark.count == pytest.approx(share / mean.plugin_std_error)
     assert half > 12
 
@@ -1802,7 +1806,6 @@ def test_mapping_separated_fold():
 
 
 def test_mapping_history():
-    from cleverly.longitudinal.estimator import _HISTORY_ROWS
     from tests.unit import test_longitudinal_truncation_refit as panel
 
     frame, _ = panel.make_longitudinal(n=140, seed=17)
@@ -1811,7 +1814,11 @@ def test_mapping_history():
             frame, **panel.COLUMNS
         )
         item = fit.estimates["ey_regimen[never]"]
-        marks = [m for m in item.cautions if m.code == "few_rows" and m.where == _HISTORY_ROWS]
+        marks = [
+            m
+            for m in item.cautions
+            if m.code == "few_rows" and m.where == "the followers of the plan"
+        ]
         assert bool(marks) == (not options)
         if marks:
             assert 18 < marks[0].count < marks[0].line == 20
@@ -2103,8 +2110,8 @@ def test_dose_note_uses_the_default_count_line() -> None:
     changed = replace(result, curve=replace(result.curve, support_floor=0))
     for fit in (result, changed):
         assert fit.few_rows_pairs
-        note = fit.summary().note("dose_few_rows").text
-        assert f"Fewer than {DEFAULT_SUPPORT_FLOOR:g} effective rows" in note
+        note = fit.summary().note("interval_assumptions").text
+        assert f"this note appears below {DEFAULT_SUPPORT_FLOOR:g}" in note
         for name in fit.few_rows_pairs:
             assert any(
                 c.code == "few_rows" and c.line == DEFAULT_SUPPORT_FLOOR for c in fit[name].cautions
