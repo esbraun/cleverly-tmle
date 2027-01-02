@@ -2911,6 +2911,59 @@ def check_observed_support(
     )
 
 
+def _identity_maps(
+    assignments: Sequence[tuple[float | FloatArray, IntArray]], rows: BoolArray
+) -> bool:
+    """Whether every active branch preserves every input level on the specified histories."""
+    for probability, codes in assignments:
+        active = rows & (np.asarray(probability) > 0)
+        if np.any(codes[active] != np.arange(codes.shape[1])):
+            return False
+    return True
+
+
+def _identity_joint(
+    policy: JointPolicy,
+    components: Sequence[JointComponent],
+    natural: FloatArray,
+    frame_with: FrameWith,
+    rows: BoolArray,
+) -> bool:
+    """Check dose declarations and every categorical input on a mixed node."""
+    labels = {c.name: c.labels(natural[:, i]) for i, c in enumerate(components)}
+    for probability, declared in joint_branches(policy):
+        if probability <= 0:
+            continue
+        for component in components:
+            if component.name not in declared:
+                continue
+            branch = declared[component.name]
+            if component.continuous:
+                if policy_moves_dose(branch):
+                    return False
+                continue
+            other = {k: v for k, v in labels.items() if k != component.name}
+            source = guarded_source(frame_with, other, (component.name,))
+            codes = np.column_stack(
+                [
+                    _categorical_component(
+                        policy.name,
+                        branch,
+                        component,
+                        np.full(len(rows), float(j)),
+                        source,
+                        rows,
+                        component.name,
+                    )
+                    for j in range(len(component.levels))
+                ]
+            )
+            source.check()
+            if not _identity_maps([(probability, codes.astype(np.int64))], rows):
+                return False
+    return True
+
+
 def policy_moves_dose(policy: object) -> bool:
     """Whether some branch of a policy moves a dose by its declaration.
 

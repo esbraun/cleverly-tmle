@@ -175,3 +175,82 @@ def cluster_shares(
 
     fit = count(np.asarray(observation_weights, dtype=float) ** 2)
     return np.array([count(part) / fit for part in np.sum(loads**2, axis=1).T])
+
+
+def _row_support(
+    design: np.ndarray, weights: np.ndarray, mass: np.ndarray, slope: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Independent predictor blocks, term loadings and indeterminate terms.
+
+    Only the live design decides the partition. Within a block the inverse
+    score derivative decides which rows contribute to a given coefficient.
+    """
+    from scipy.linalg.lapack import dgeqp3
+
+    n, cells, terms = design.shape
+    live = (weights[:, None] > 0) & (mass > 0) & np.any(design != 0, axis=2)
+    groups = np.full((n, cells), -1)
+    support = np.zeros(design.shape, dtype=bool)
+    unresolved = np.zeros(terms, dtype=bool)
+    try:
+        with np.errstate(all="raise", under="ignore"):
+            a = np.asarray(design[live], dtype=float)
+            a /= np.max(np.abs(a), axis=0)
+            np.asarray_chkfinite(a)
+            # Only the pivots are needed. Use GEQP3's minimum workspace.
+            result = dgeqp3(a.T, lwork=3 * len(a) + 1)
+            if result[-1] != 0:
+                raise ValueError(f"dgeqp3 failed with info={result[-1]}")
+            pivots = result[1][:terms] - 1
+            del result
+            inverse = np.linalg.inv(a[pivots])
+            coords = a @ inverse
+            tol = max(1e-9, 100 * np.finfo(float).eps * np.linalg.cond(a))
+            del a, pivots
+            for matrix in (coords, inverse):
+                if not np.isfinite(matrix).all() or not np.isfinite(tol):
+                    raise np.linalg.LinAlgError
+                matrix[np.abs(matrix) <= tol * np.max(np.abs(matrix), axis=1, keepdims=True)] = 0
+            if not np.all(np.any(coords, axis=1)):
+                raise np.linalg.LinAlgError
+    except (ValueError, ArithmeticError, np.linalg.LinAlgError):
+        return groups, support, ~unresolved
+
+    labels = np.arange(terms)
+    for joined in np.unique(coords != 0, axis=0):
+        members = labels[joined]
+        labels[np.isin(labels, members)] = members.min()
+    block = labels[np.argmax(coords != 0, axis=1)]
+    groups[live] = block
+    loaded = np.zeros_like(coords, dtype=bool)
+    for group in np.unique(labels):
+        columns = labels == group
+        rows = block == group
+        # A single smooth block can cover the full person-by-cell design.
+        # Reuse its coordinates rather than copying the whole matrix twice.
+        k = coords if columns.all() else coords[np.ix_(rows, columns)]
+        u = inverse[:, columns]
+        try:
+            with np.errstate(all="raise", under="ignore"):
+                if columns.sum() == 1:
+                    loading = k @ u.T
+                else:
+                    d = slope[live][rows]
+                    if np.any(d <= 0) or not np.isfinite(d).all():
+                        raise np.linalg.LinAlgError
+                    m = (
+                        np.broadcast_to(weights[:, None], live.shape)[live][rows]
+                        * mass[live][rows]
+                        * d
+                    )
+                    r = np.linalg.qr(k * np.sqrt(m / m.max())[:, None], mode="r")
+                    loading = k @ np.linalg.solve(r.T @ r, u.T)
+                if not np.isfinite(loading).all():
+                    raise np.linalg.LinAlgError
+                loaded[rows] = np.abs(loading) > tol * np.maximum(
+                    1e-300, np.abs(loading).max(axis=0)
+                )
+        except (ArithmeticError, np.linalg.LinAlgError):
+            unresolved |= np.any(u != 0, axis=1)
+    support[live] = loaded
+    return groups, support, unresolved

@@ -41,6 +41,7 @@ from tests.studies.evidence import property_verdicts
 from tests.studies.evidence.properties import (
     REPLICATE_COLUMNS,
     control_row,
+    count_withheld,
     payload_cell,
     payload_replicate,
     property_role,
@@ -56,6 +57,7 @@ from tests.studies.evidence.property_verdicts import (
 )
 from tests.studies.evidence.registry import StudyRecord
 from tests.studies.evidence.replication import fit_properties
+from tests.studies.evidence.schema import STUDY_WITHHELD, study_inference
 from tests.studies.evidence.seeds import stream_seed
 from tests.studies.learned_rule_cvtmle import (
     EFFICIENCY_BOUND,
@@ -126,6 +128,8 @@ def _row(
     solver_warnings: int,
 ) -> dict[str, Any]:
     row = replicate_row(
+        strict=True,
+        withheld_statuses=STUDY_WITHHELD,
         property_name=family,
         cell=cell,
         role=role,
@@ -198,6 +202,7 @@ def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
             warnings,
         )
         untargeted = control_row(
+            withheld=targeted["withheld"],
             property_name=family,
             cell=f"{LAW}__untargeted",
             replicate=replicate,
@@ -205,7 +210,7 @@ def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
             requested=requested,
             truth=truth.truth,
             estimate=law.untargeted_estimate(result),
-            standard_error=float(estimate.std_error),
+            standard_error=study_inference(estimate)[0],
             critical=law.CRITICAL,
         )
         untargeted.update({name: targeted[name] for name in law.HARNESS_COLUMNS})
@@ -307,7 +312,7 @@ def generate_property_rows(
         cells = set(rows.loc[rows["property"] == family, "cell"])
         if cells != set(declared):
             raise RuntimeError(f"{family} cells {sorted(cells ^ set(declared))} differ")
-    return rows.loc[:, [*REPLICATE_COLUMNS, *law.HARNESS_COLUMNS]]
+    return rows.loc[:, [*REPLICATE_COLUMNS, "withheld", *law.HARNESS_COLUMNS]]
 
 
 #: The ``targeting_necessity`` family's declaration, read by its verdict and its rule.
@@ -341,6 +346,7 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     calibration_verdicts(summary, margins=STUDY.margins)
     necessity_verdicts(summary, rows, TARGETING_NECESSITY)
     necessity_verdicts(summary, rows, FOLD_LOCALITY)
+    count_withheld(summary, rows)
     return finish(summary, rates)
 
 

@@ -1225,7 +1225,7 @@ def _gcomp_curves(kind: str, monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any,
 
     def spy(data: Any, plan: Any, nodes: Any, psi: float, *, cause: Any) -> Any:
         curve = original(data, plan, nodes, psi, cause=cause)
-        seen.append(((data, plan, nodes, psi), curve))
+        seen.append(((data, plan, nodes, psi), curve[0]))
         return curve
 
     monkeypatch.setattr(baselines, "stacked_gcomp_curve", spy)

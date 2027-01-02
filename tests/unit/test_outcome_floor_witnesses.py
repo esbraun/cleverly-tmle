@@ -123,7 +123,11 @@ def followers_without_events(n: int = 2000) -> pd.DataFrame:
     [{"cross_fit": False}, {}, {"targeting_scheme": "fold"}, {"cv_evaluation": True}],
     ids=["in sample", "pooled", "fold", "cv_evaluation"],
 )
-def test_a_rule_whose_followers_have_no_event_is_withheld(settings: dict[str, Any]) -> None:
+@pytest.mark.parametrize("levels", [False, True])
+def test_a_rule_whose_followers_have_no_event_is_withheld(
+    settings: dict[str, Any], levels: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(TMLE, "_check_levels", levels)
     result = (
         TMLE(
             interventions=(
@@ -138,7 +142,9 @@ def test_a_rule_whose_followers_have_no_event_is_withheld(settings: dict[str, An
         .fit(followers_without_events(), outcome="y", treatment="a", covariates=["w", "s"])
         .single()
     )
-    assert result["ey_regime[rule]"].inference == SEPARATED
+    assert result["ey_regime[rule]"].inference == (
+        "constant_arm_cell_plugin" if levels else SEPARATED
+    )
     assert result["ey_regime[never]"].inference == "influence_curve"
     # A band over a family that holds the withheld member would be a statement about the rest.
     assert "ey_regime[rule]" in constant_arm_members(result.estimates)
@@ -250,9 +256,13 @@ def panel(n: int = 1500) -> pd.DataFrame:
 
 
 @pytest.mark.parametrize("n_folds", [1, 2])
+@pytest.mark.parametrize("levels", [False, True])
 def test_a_working_model_withholds_the_coefficient_of_a_cell_that_costs_nothing(
     n_folds: int,
+    levels: bool,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(LTMLE, "_check_levels", levels)
     result = LTMLE(
         {"always": 1, "never": 0},
         msm=MSM(design=label_cells, terms=("c00", "c01", "c10", "c11"), design_kind="known"),
@@ -263,7 +273,7 @@ def test_a_working_model_withholds_the_coefficient_of_a_cell_that_costs_nothing(
         random_state=0,
     ).fit(panel(), outcome="y", treatment=["a1", "a2"], baseline=["s", "w"], time_varying=[[], []])
     status = {name: estimate.inference for name, estimate in result.estimates.items()}
-    assert status.pop("msm_regimen[c01]") == SEPARATED
+    assert status.pop("msm_regimen[c01]") == ("constant_node_plugin" if levels else SEPARATED)
     assert set(status.values()) == {"influence_curve"}
 
     # The other coefficients keep an interval beside the separated rows, so a fit that matches

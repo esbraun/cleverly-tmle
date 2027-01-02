@@ -2,7 +2,14 @@
 
 **Recorded before** the row-block [`GLM`](../nuisance-learners.md) and the closed form of the hazard
 walk's score scale (X137), which move numbers by rounding. Ten replicates on both versions are
-bit-identical, so the result stands. The [recorded-before
+bit-identical, so the result stands. The
+[check for a constant treatment level](../inference.md#a-difference-with-a-constant-treatment-level)
+(X385) came later too. With 10 clusters of 40 it withholds the interval of the mean under
+`treat then continue if l2 positive` in 11 of 1,000 samples, ten of which had covered. Over the
+shown intervals coverage is 0.933 and its gate holds. Counted as misses they bring it to 0.923,
+with a 99% lower end of 0.8987, so that gate would fail. The contrast of
+this plan loses the same number of intervals, 943 covered become 932, and its gate holds. No minimum
+rests on this mean. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 

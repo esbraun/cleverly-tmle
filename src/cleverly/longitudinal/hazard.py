@@ -1044,27 +1044,36 @@ class HazardInputs:
         """``(n, T)`` the inverse mechanism at the observed level."""
         return np.asarray(self.inverse[self.rows, :, self.observed], dtype=float)
 
+    def _read_slots(self, regimen: int) -> BoolArray:
+        """Slots with positive regimen probability on positive-weight histories."""
+        return (self.q[regimen] > 0.0) & (self.weights > 0.0)[:, None]
+
+    def _read_levels(self, regimen: int) -> BoolArray:
+        """Levels read by a regimen when the slot keys are the same at every node."""
+        owned = self._read_slots(regimen)
+        if self.cells is None:
+            return np.any(owned, axis=0)
+        read = np.zeros(self.full.shape[1], dtype=bool)
+        read[np.unique(self.cells[owned])] = True
+        return read
+
     def constant_nodes(self, regimen: int, horizon: int) -> tuple[int, ...]:
         """The nodes up to ``horizon`` with an empty or full cell at a level ``regimen`` reads.
 
-        A regimen reads a level when it puts mass on that level for some unit.  The
+        A regimen reads a level when it puts mass on it for a unit of positive weight. The
         influence curve term of such a cell is identically zero, which is the case
         :func:`~cleverly.longitudinal.sequential.constant_nodes` reports.  A cell of a
         bounded node that the bound excludes is not held, so it is left out.
         """
         held = self.empty.any(axis=2) | self.full
         if self.cells is not None and self.cells.ndim == 3:
-            owned = self.q[regimen] > 0.0  # (n, U)
+            owned = self._read_slots(regimen)
             flagged = np.array(
                 [bool(np.any(held[k, self.cells[:, k, :][owned]])) for k in range(horizon)],
                 dtype=bool,
             )
             return tuple(int(k) + 1 for k in np.flatnonzero(flagged))
-        if self.cells is None:
-            read = np.any(self.q[regimen] > 0.0, axis=0)
-        else:
-            read = np.zeros(self.full.shape[1], dtype=bool)
-            read[np.unique(self.cells[self.q[regimen] > 0.0])] = True
+        read = self._read_levels(regimen)
         flagged = held[:horizon][:, read].any(axis=1)
         return tuple(int(k) + 1 for k in np.flatnonzero(flagged))
 
@@ -1083,13 +1092,8 @@ class HazardInputs:
         """
         if self.cells is not None and self.cells.ndim == 3:
             return self._multinode_boundary_cells(regimen, horizon, survival)
-        if self.cells is None:
-            keys = self.observed
-            read = np.any(self.q[regimen] > 0.0, axis=0)
-        else:
-            keys = self.cells[:, 0]
-            read = np.zeros(self.full.shape[1], dtype=bool)
-            read[np.unique(self.cells[self.q[regimen] > 0.0])] = True
+        keys = self.observed if self.cells is None else self.cells[:, 0]
+        read = self._read_levels(regimen)
         cells: list[BoundaryCell] = []
         for k in range(min(horizon, self.n_times)):
             for level in np.flatnonzero(read):
@@ -1150,14 +1154,14 @@ class HazardInputs:
     ) -> tuple[BoundaryCell, ...]:
         """:meth:`boundary_cells` on a design with a treatment at several nodes.
 
-        The key of a slot depends on the node, so the cells ``regimen`` reads at node ``k``
-        are the keys of the slots it puts mass on there, as :meth:`constant_nodes` reads
-        them.  A cell's rows are the units at risk at the node whose observed prefix has the
+        Slot keys depend on the node. At each node, take the keys of the slots that
+        :meth:`_read_slots` selects, as in :meth:`constant_nodes`.
+        A cell's rows are the units at risk at the node whose observed prefix has the
         cell's key, the rows :func:`_held_cells` counted, so ``m`` counts the units the hold
         was read from.
         """
         assert self.cells is not None and self.observed_cells is not None
-        owned = self.q[regimen] > 0.0  # (n, U)
+        owned = self._read_slots(regimen)
         cells: list[BoundaryCell] = []
         for k in range(min(horizon, self.n_times)):
             for key in np.unique(self.cells[:, k, :][owned]):

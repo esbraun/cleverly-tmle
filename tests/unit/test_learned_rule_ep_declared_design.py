@@ -356,14 +356,15 @@ def test_the_optimal_value_records_the_range_logit_interval() -> None:
     assert estimate.interval_scale == "range_logit"
 
 
-def test_a_withheld_interval_stops_the_replicate() -> None:
-    withheld = SimpleNamespace(
-        plugin_interval=(float("nan"), float("nan")),
-        supplies_inference=False,
-        inference="constant_arm_cell_plugin",
+def test_an_unexpected_withheld_interval_stops_the_replicate() -> None:
+    from cleverly.exceptions import CapabilityError
+    from cleverly.inference import ParameterEstimate
+
+    estimate = ParameterEstimate(
+        "value", 0.5, np.array([-0.2, 0.2]), 0.04, 2, 2, inference="out_of_range_plugin"
     )
-    with pytest.raises(RuntimeError, match="withheld interval"):
-        study.require_interval(withheld)
+    with pytest.raises(CapabilityError):
+        study._row("S_nonexc_2k", 0, 2, 0.5, estimate)
 
 
 def test_the_second_pilot_pools_only_distinct_pilot_streams() -> None:

@@ -54,7 +54,7 @@ from cleverly.interventions import LearnedRule
 from cleverly.interventions.base import RegimeSet
 from tests.studies import _learned_rule_law as base
 from tests.studies import _learned_rule_optimal_law as optimal_law
-from tests.studies.evidence.schema import reported_inference
+from tests.studies.evidence.schema import study_inference
 
 #: The two gated laws; ``exceptional`` is a reporting law (C3 fails).
 LAWS = ("non_exceptional", "misspecified_limit")
@@ -133,7 +133,7 @@ def measured(frame: pd.DataFrame, law: str, fold_seed: int) -> Measured:
         truth=truth,
         warnings=warnings,
         plug_in_estimate=float(plug_in.estimates[ESTIMAND].psi),
-        plug_in_std_error=reported_inference(plug_in.estimates[ESTIMAND])[0],
+        plug_in_std_error=study_inference(plug_in.estimates[ESTIMAND])[0],
         plug_in_truth=plug_truth.truth,
     )
 
@@ -213,8 +213,7 @@ def optimal_measured(frame: pd.DataFrame, fold_seed: int) -> OptimalMeasured:
     if "known_mechanism" not in result.config.support_key.qualifiers:
         raise base.HarnessMismatch("the optimal-value fit does not key known_mechanism")
     estimate = result.estimates[OPTIMAL_ESTIMAND]
-    if not (np.isfinite(estimate.psi) and np.isfinite(estimate.std_error)):
-        raise RuntimeError(f"a non-finite estimate or SE (rule L4): {estimate}")
+    study_inference(estimate)
     truth = optimal_law.law_limit("non_exceptional")["truth"]
     return OptimalMeasured(result=result, truth=truth, refit=refit, warnings=count[0])
 
@@ -438,4 +437,4 @@ def paired_fit(
         raise RuntimeError("the limit-rule fit drew other outer folds than the declared fit")
     estimate = fitted.estimates[OPTIMAL_ESTIMAND if optimal else ESTIMAND]
     truth = limit_value(name)[0] if scores == "limit" else additive_value(name)
-    return Paired(float(estimate.psi), float(estimate.std_error), float(truth))
+    return Paired(float(estimate.psi), study_inference(estimate)[0], float(truth))

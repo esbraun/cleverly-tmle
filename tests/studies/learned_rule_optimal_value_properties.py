@@ -41,6 +41,7 @@ from tests.studies.evidence.properties import (
     REPLICATE_COLUMNS,
     cell_groups,
     control_row,
+    count_withheld,
     payload_cell,
     payload_replicate,
     replicate_row,
@@ -55,6 +56,7 @@ from tests.studies.evidence.property_verdicts import (
 )
 from tests.studies.evidence.registry import StudyRecord
 from tests.studies.evidence.replication import fit_properties
+from tests.studies.evidence.schema import CONSTANT_LEVELS, reported_inference
 from tests.studies.evidence.seeds import stream_seed
 from tests.studies.learned_rule_optimal_value import (
     CALIBRATION_LABEL,
@@ -206,12 +208,16 @@ def _row(family: str, where: tuple[int, int, int], fitted: law.Measured) -> dict
             requested=requested,
             truth=truth,
             estimate=float(estimate.psi),
-            standard_error=float(estimate.std_error),
+            standard_error=reported_inference(estimate, strict=True)[0],
             critical=base.CRITICAL,
             role=role,
         )
+        row["withheld"] = int(estimate.inference in CONSTANT_LEVELS)
+        if row["withheld"]:
+            row.update(covered=0, rejected=0)
     else:
         row = replicate_row(
+            strict=True,
             property_name=family,
             cell=cell,
             role=role,
@@ -306,7 +312,9 @@ def generate_property_rows(
         cells = set(rows.loc[rows["property"] == family, "cell"])
         if cells != set(declared):
             raise RuntimeError(f"{family} cells {sorted(cells ^ set(declared))} differ")
-    return rows.loc[:, [*REPLICATE_COLUMNS, *ROW_COLUMNS]]
+    rows["withheld"] = rows["withheld"].fillna(0).astype(int)
+    rows.loc[rows["withheld"] == 1, ["covered", "rejected"]] = 0
+    return rows.loc[:, [*REPLICATE_COLUMNS, *ROW_COLUMNS, "withheld"]]
 
 
 def target_verdicts(summary: pd.DataFrame, *, floor: float) -> None:
@@ -332,10 +340,13 @@ def rule_value_readings(group: pd.DataFrame) -> dict[str, float]:
     """
     error = group["estimate"].astype(float) - group["rule_value"].astype(float)
     std_error = group["std_error"].astype(float)
+    covered = error.abs() <= base.CRITICAL * std_error
+    if "withheld" in group:
+        covered &= group["withheld"] == 0
     spread = float(error.std())
     return {
         "rule_value_standardized_bias": float(error.mean()) / spread,
-        "rule_value_coverage": float((error.abs() <= base.CRITICAL * std_error).mean()),
+        "rule_value_coverage": float(covered.mean()),
         "rule_value_se_ratio": float(std_error.mean()) / spread,
     }
 
@@ -379,6 +390,7 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     calibration_verdicts(summary, margins=STUDY.margins, positive_suffix=POSITIVE)
     target_verdicts(summary, floor=STUDY.margins.calibration_coverage[0])
     report_optimal(summary, rows)
+    count_withheld(summary, rows)
     return finish(summary, rates)
 
 

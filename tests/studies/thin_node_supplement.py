@@ -31,9 +31,9 @@ arm             the variance added for the cells with no event
                 the measure of the rule's length, at the gated horizon of every cell
 ==============  ==================================================================================
 
-A sample is *flagged* when its estimate shows an interval and reads a cell with no event.  A withheld
-estimate enters no gate.  Estimates, truths and standard errors are on the logit scale, the scale of
-the shipped interval of a risk.
+A sample reading a cell with no event is flagged when shown or withheld for a constant
+level. A constant level keeps its diagnostic spread and counts as a miss. Estimates, truths
+and standard errors use the logit scale of the shipped risk interval.
 """
 
 from __future__ import annotations
@@ -51,7 +51,12 @@ import pandas as pd
 from scipy.stats import binom
 from sklearn.linear_model import LogisticRegression
 
-from cleverly._inference_status import UNSEEN_HISTORY_STATUS, precedent_status
+from cleverly._inference_status import (
+    CONSTANT_ARM_CELL_STATUS,
+    CONSTANT_NODE_STATUS,
+    UNSEEN_HISTORY_STATUS,
+    precedent_status,
+)
 from cleverly.inference.node_variance import cell_reach
 from cleverly.interventions import Stochastic
 from cleverly.longitudinal import LTMLE, DynamicRegimen
@@ -378,7 +383,7 @@ def added_variance(cell: Cell, frame: pd.DataFrame, level: Any, arm: str) -> tup
     return total, fewest
 
 
-#: What a row holds beside the shared replicate columns.  ``withheld`` rows have no standard error.
+#: What a row holds beside the shared replicate columns.
 RECORD_COLUMNS: Final = (
     "withheld",
     "flagged",
@@ -409,6 +414,9 @@ def key_records(cell: Cell, frame: pd.DataFrame) -> list[dict[str, Any]]:
         level = result.fits[f"stay @ t={horizon}"]
         value = truth(cell, horizon)
         shown = bool(estimate.supplies_inference)
+        constant = estimate.inference in (CONSTANT_NODE_STATUS, CONSTANT_ARM_CELL_STATUS)
+        if not np.isfinite(estimate.psi):
+            raise RuntimeError("non-finite risk")
         curve = float(estimate.variance)
         if estimate.node is not None:
             curve = float(estimate.node.influence_variance)
@@ -423,15 +431,20 @@ def key_records(cell: Cell, frame: pd.DataFrame) -> list[dict[str, Any]]:
         psi = min(max(float(estimate.psi), 1e-9), 1.0 - 1e-9)
         for arm in cell.arms(horizon):
             low = high = error = math.nan
-            if shown:
+            if shown or constant:
                 version = estimate
                 if arm != "rule":
                     added = binomial
                     if arm != "binomial":
                         added, _ = added_variance(cell, frame, level, arm)
                     version = dataclasses.replace(estimate, node=None, variance=curve + added)
-                low, high = (float(end) for end in version.plugin_interval)
                 error = float(version.plugin_std_error) / (psi * (1.0 - psi))
+                if shown:
+                    low, high = version.plugin_interval
+                if shown and not np.isfinite([low, high]).all():
+                    raise RuntimeError("non-finite risk limits")
+            if (constant or shown) and not np.isfinite(error):
+                raise RuntimeError("non-finite risk standard error")
             out.append(
                 {
                     "cell": cell.name,
@@ -442,7 +455,7 @@ def key_records(cell: Cell, frame: pd.DataFrame) -> list[dict[str, Any]]:
                     "std_error": error,
                     "covered": int(shown and low <= value <= high),
                     "withheld": int(not shown),
-                    "flagged": int(shown and fewest > 0),
+                    "flagged": int((shown or constant) and fewest > 0),
                     "units": fewest,
                     "supported": int(estimate.support.label == "supported"),
                     "unseen_status": int(unseen),
@@ -498,11 +511,15 @@ def width_upper(error: np.ndarray, std_error: np.ndarray) -> tuple[float, float]
 
 
 def _arm(rows: pd.DataFrame, cell: Cell, arm: str) -> pd.DataFrame:
-    """The shown rows of one arm at the cell's horizon, by replicate."""
+    """The rows with a measured spread of one arm at the cell's horizon, by replicate."""
     chosen = rows.loc[
         (rows["cell"] == cell.name) & (rows["horizon"] == cell.horizon) & (rows["arm"] == arm)
     ]
-    return chosen.loc[chosen["withheld"] == 0].set_index("replicate").sort_index()
+    constant = (
+        chosen["status"].isin((CONSTANT_NODE_STATUS, CONSTANT_ARM_CELL_STATUS))
+        & chosen["std_error"].notna()
+    )
+    return chosen.loc[(chosen["withheld"] == 0) | constant].set_index("replicate").sort_index()
 
 
 @dataclass(frozen=True)

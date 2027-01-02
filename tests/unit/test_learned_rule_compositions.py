@@ -479,17 +479,17 @@ class TestTheLabelAndTheReference:
         for result in fits.values():
             support.assert_reads_experimental(result.estimates)
 
-    def test_thirty_clusters_are_below_the_measured_floor(self) -> None:
-        """S-l1 measured the fit's learned-rule mean floor above 30 (X54 (l)), so at 30 clusters
-        the estimate is below its floor."""
+    def test_thirty_clusters_are_below_the_unverified_floor(self) -> None:
+        """S-l1 measured the fit's learned-rule mean floor at 39 (X54 (l)), without the check for
+        a level with one outcome value. So it reads 40 until a new run."""
         result = (
             support.learned_tmle(n_folds=10)
             .fit(_clustered_frame(30, 10, 1, 1.5), id="cluster", **FIT)
             .single()
         )
         estimate = result[support.NAME]
-        assert estimate.inference == "few_cluster_estimand_plugin"
-        assert estimate.estimand_floor > 30
+        assert estimate.inference == "unmeasured_estimand_plugin"
+        assert estimate.estimand_floor == 40
         support.assert_reads_experimental(result.estimates)
 
     def test_unequal_sizes_and_weighted_clusters_stay_experimental(self) -> None:

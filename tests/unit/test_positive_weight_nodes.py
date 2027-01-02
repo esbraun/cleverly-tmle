@@ -21,6 +21,7 @@ from cleverly.longitudinal import (
     IPSI,
     LTMLE,
     SDR,
+    DynamicRegimen,
     LongitudinalData,
     SequentialGComputation,
     SequentialIPW,
@@ -47,6 +48,51 @@ def _sample() -> pd.DataFrame:
     return pd.DataFrame(
         {"W": w, "A": a, "wt": wt, "Y1": first.astype(float), "Y2": last.astype(float)}
     )
+
+
+class _CopyTreatment(LogisticRegression):
+    """Fit A from W as usual. At visit two B copies A exactly."""
+
+    def predict_proba(self, X: Any) -> np.ndarray:
+        if X.shape[1] == 1:
+            return super().predict_proba(X)
+        a = np.asarray(X)[:, -1]
+        return np.column_stack((1 - a, a))
+
+
+@pytest.mark.parametrize("multinode", [False, True])
+@pytest.mark.parametrize("cutoff", [2, 1, 0])
+def test_hazard_reads_levels_only_at_positive_weight(multinode: bool, cutoff: int) -> None:
+    x = _sample()
+    x.loc[x.A == 1, ["Y1", "Y2"]] = 0.0
+    x["W"] *= 1.0
+    x.loc[x.wt == 0, "W"] = 2
+    panel = dict(PANEL)
+    if multinode:
+        x["B"] = x.A.where(x.Y1 == 0)
+        panel["treatment"] = ["A", "B"]
+
+    def treat(h: Any) -> Any:
+        return 1.0 * (h["W"] > cutoff)
+
+    rule = DynamicRegimen("r", (treat,) * (2 if multinode else 1), rule_kind="known")
+    result = LTMLE(
+        {"r": rule},
+        n_folds=2,
+        repeats=2,
+        random_state=0,
+        horizons=[2],
+        survival_model="hazard",
+        outcome_learner=LinearRegression(),
+        treatment_learner=_CopyTreatment() if multinode else LogisticRegression(),
+    ).fit(x, **panel)
+    estimate = next(iter(result.estimates.values()))
+    if cutoff == 0:
+        assert estimate.inference == "constant_node_plugin"
+    else:
+        assert estimate.psi == pytest.approx(0.34494, abs=5e-6)
+        assert estimate.plugin_std_error == pytest.approx(0.03165, abs=5e-6)
+        assert estimate.inference == "influence_curve"
 
 
 def _est(cls: Any, **options: Any) -> Any:

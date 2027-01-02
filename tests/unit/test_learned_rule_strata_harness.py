@@ -29,6 +29,7 @@ from tests.studies import _learned_rule_strata_law as law
 from tests.studies import learned_rule_strata as study
 from tests.studies import learned_rule_strata_properties as properties
 from tests.studies.evidence import property_failures, replication
+from tests.studies.evidence.properties import count_withheld
 
 #: Throwaway seeds, far from every declared and pilot seed.
 THROWAWAY = 9_995_000
@@ -526,3 +527,17 @@ def test_the_weak_margin_cells_report_both_fits_and_state_no_verdict() -> None:
         )
     assert property_failures.undeclared_verdict_writers(properties) == []
     assert property_failures.rule_for(study.WEAK_FAMILY, properties) is None
+
+
+def test_withheld_stratum_is_a_miss_in_its_own_cell() -> None:
+    rows = _property_rows()
+    held = rows.loc[rows["withheld"] == 1]
+    assert not held.empty
+    assert held["property"].eq(study.WEAK_FAMILY).all()
+    assert held[["covered", "failed_replicates"]].eq(0).all().all()
+    assert replication.invalid_rows(held) is None
+    summary = rows[["property", "cell"]].drop_duplicates().copy()
+    count_withheld(summary, rows)
+    summary = summary.set_index("cell")
+    for cell, group in rows.groupby("cell"):
+        assert summary.loc[cell, "withheld_replicates"] == group["withheld"].sum()

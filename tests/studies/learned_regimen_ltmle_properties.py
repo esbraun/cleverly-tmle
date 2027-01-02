@@ -41,6 +41,7 @@ from tests.studies.evidence import property_verdicts
 from tests.studies.evidence.properties import (
     REPLICATE_COLUMNS,
     control_row,
+    count_withheld,
     payload_cell,
     payload_replicate,
     replicate_row,
@@ -55,6 +56,7 @@ from tests.studies.evidence.property_verdicts import (
 )
 from tests.studies.evidence.registry import StudyRecord
 from tests.studies.evidence.replication import fit_properties
+from tests.studies.evidence.schema import STUDY_WITHHELD, study_inference
 from tests.studies.evidence.seeds import stream_seed
 from tests.studies.learned_regimen_ltmle import (
     CALIBRATION_LABELS,
@@ -175,6 +177,8 @@ def _positive(
     ``fold_locality`` arm, which reports its own estimate and SE."""
     replicate, n, requested = where
     row = replicate_row(
+        strict=True,
+        withheld_statuses=STUDY_WITHHELD,
         property_name=family,
         cell=cell,
         role=role,
@@ -199,6 +203,7 @@ def _control(
 ) -> dict[str, Any]:
     replicate, n, requested = where
     row = control_row(
+        withheld=fitted.estimate.inference in STUDY_WITHHELD,
         property_name=family,
         cell=cell,
         replicate=replicate,
@@ -229,7 +234,7 @@ def draw_rows(
             _positive(family, control_cell, where, mutated, role="control"),
         ]
     fitted = law.measured(frame, learner, fold_seed)
-    point, std_error = float(fitted.estimate.psi), float(fitted.estimate.std_error)
+    point, std_error = float(fitted.estimate.psi), study_inference(fitted.estimate)[0]
     if family == "interval_calibration":
         return [_positive(family, f"{CALIBRATION_LABELS[0]}__{POSITIVE}", where, fitted)]
     positive_cell, control_cell = _label_cells(family, label)
@@ -321,7 +326,7 @@ def generate_property_rows(
         cells = set(rows.loc[rows["property"] == family, "cell"])
         if cells != set(declared):
             raise RuntimeError(f"{family} cells {sorted(cells ^ set(declared))} differ")
-    return rows.loc[:, [*REPLICATE_COLUMNS, *ROW_COLUMNS]]
+    return rows.loc[:, [*REPLICATE_COLUMNS, "withheld", *ROW_COLUMNS]]
 
 
 #: The ``targeting_necessity`` family's declaration, read by its verdict and its rule.
@@ -378,6 +383,7 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     coverage_verdicts(summary, floor=STUDY.margins.calibration_coverage[0])
     necessity_verdicts(summary, rows, TARGETING_NECESSITY)
     necessity_verdicts(summary, rows, FOLD_LOCALITY)
+    count_withheld(summary, rows)
     return finish(summary, rates)
 
 

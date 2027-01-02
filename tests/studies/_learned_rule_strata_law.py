@@ -61,6 +61,7 @@ from cleverly.interventions.learned import fold_rules
 from cleverly.learners._fitting import predict_mean
 from tests.studies import _fold_evaluated_strata_law as strata
 from tests.studies import _learned_rule_law as base
+from tests.studies.evidence.schema import reported_inference
 
 #: The outer folds of every fit.
 N_FOLDS = strata.N_FOLDS
@@ -541,8 +542,7 @@ def measured(
         truth = harness(result, chosen, setting)
     for name in PARAMETERS if stratified else (ESTIMAND,):
         estimate = result.estimates[name]
-        if not (np.isfinite(estimate.psi) and np.isfinite(estimate.std_error)):
-            raise RuntimeError(f"a non-finite estimate or standard error of {name} (rule L4)")
+        reported_inference(estimate, strict=True)
     return Measured(result, truth, count[0])
 
 

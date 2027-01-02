@@ -147,7 +147,7 @@ from tests.studies.categorical_longitudinal_common import KnownCategoricalMechan
 from tests.studies.evidence import replication
 from tests.studies.evidence.constructions import SDR_TRAINING_FOLD_RECURSION
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
-from tests.studies.evidence.schema import REPLICATE_COLUMNS
+from tests.studies.evidence.schema import REPLICATE_COLUMNS, reported_inference
 from tests.studies.evidence.seeds import draw_replicate, replicate_seed
 from tests.studies.fractional_glm import QuasiBinomialGLM
 from tests.studies.oracle_density_bins import oracle_bins
@@ -627,7 +627,7 @@ def result_rows(
     rows = []
     for name in ESTIMANDS[scenario]:
         estimate = result[name]
-        low, high = estimate.ci
+        standard_error, low, high = reported_inference(estimate)
         reference = float(truth[name])
         rows.append(
             {
@@ -639,7 +639,7 @@ def result_rows(
                 "truth": reference,
                 "estimate": float(estimate.psi),
                 "inference_estimate": float(estimate.psi),
-                "std_error": float(estimate.std_error),
+                "std_error": float(standard_error),
                 "ci_lower": float(low),
                 "ci_upper": float(high),
                 "inference_scale": "identity",

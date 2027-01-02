@@ -401,6 +401,7 @@ def _primary(
                     "estimate": end_reading.center,
                     "inference_estimate": end_reading.center,
                     "std_error": end_reading.std_error,
+                    "withheld": int(reading.constant_level),
                     "ci_lower": low,
                     "ci_upper": high,
                     "inference_scale": "identity",
