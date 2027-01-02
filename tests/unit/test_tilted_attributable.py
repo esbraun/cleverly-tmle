@@ -360,7 +360,6 @@ def test_options_and_reconstruction():
     from cleverly.estimators.serialize import dumps, loads
     from cleverly.inference.results import attributable
     from tests.unit.test_attributable_mar_stack import _estimator, _frame
-    from tests.unit.test_missingness_tilt_targeted import _with_reported_leverage
 
     for role in ("weighted", "strata", "cluster", "three", "calibrated"):
         multi = role == "three"
@@ -398,9 +397,7 @@ def test_options_and_reconstruction():
                 )
         for name in sweep.estimands:
             assert f[name].bootstrap is not None
-            np.testing.assert_allclose(
-                _with_reported_leverage(replay[name], f[name]).ci, f[name].ci, rtol=1e-9, atol=1e-10
-            )
+            np.testing.assert_allclose(replay[name].ci, f[name].ci, rtol=1e-9, atol=1e-10)
         assert np.isfinite(sweep.to_frame()[["ci_lower", "ci_upper"]]).all().all()
         pd.testing.assert_frame_equal(
             sweep.to_frame(),
