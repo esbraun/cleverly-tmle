@@ -398,7 +398,7 @@ def test_the_warning_text_follows_the_option(policy: bool) -> None:
         warn_sparse_influence(flagged, cross_fitted=False, policy_variance=policy)
     text = str(caught[0].message)
     assert ("larger of the influence-curve and policy-weighted variances" in text) is policy
-    assert ("BCa" in text) is not policy
+    assert ("bootstrap_interval='bca'" in text) is not policy
 
 
 def test_an_option_fit_with_few_driving_rows_warns_with_the_note() -> None:

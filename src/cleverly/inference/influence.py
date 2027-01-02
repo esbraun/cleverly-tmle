@@ -3269,7 +3269,11 @@ class ParameterEstimate:
         items = [
             item
             for item in self.cautions
-            if item.level_outcome is None
+            # A withheld transformation still exports its source's constant levels.
+            if (
+                item.level_outcome is None
+                or (self.transform is not None and not self.supplies_inference)
+            )
             and item.where
             not in {
                 "hidden variance",

@@ -159,3 +159,48 @@ def test_unchecked_limits_are_not_claimed():
     assert "limits" not in text(overlap)
     assert "limits" in text(overlap, "limits_bind not checked for plan a.")
     assert "limits" in text("poor_overlap and limits_bind not checked for iie.")
+
+
+@pytest.mark.parametrize("target,group", [("att", 1), ("atc", 0)])
+def test_grouped_overlap_names_the_estimate_behind_the_share(target, group):
+    from tests.unit.test_cautions import _rare_group
+
+    frame, options = _rare_group()
+    if group:
+        frame.A = 1 - frame.A
+    frame["wt"] = 1 + 0.1 * frame.X
+    frame["S"] = frame.index % 2
+    fit = (
+        TMLE(**options, cross_fit=False, calibrate_propensity=False, estimands=(target,))
+        .fit(frame, outcome="Y", treatment="A", covariates=["X", "S"], weights="wt", strata=["S"])
+        .single()
+    )
+    marks = {
+        key: next(c for c in e.cautions if c.code == "poor_overlap" and c.line == 1)
+        for key, e in fit.estimates.items()
+    }
+    assert len({c.share for c in marks.values()}) == 3
+    owner = max(marks, key=lambda key: marks[key].count)
+    shown = " ".join(str(fit.summary()).split())
+    assert f"for {owner}, {marks[owner].share:.1%} of the people of arm {group}" in shown
+    for key, mark in marks.items():
+        records = fit[key].to_dict()["caution_counts"]
+        assert any(record["share"] == mark.share for record in records)
+        assert f"{mark.share:.1%} of the people of arm {group}" in " ".join(
+            str(fit[key].summary()).split()
+        )
+
+
+def test_shared_tilt_findings_do_not_assign_one_share_to_the_first_name():
+    from types import SimpleNamespace
+
+    tilt = SimpleNamespace(
+        cautions=(
+            ca.Caution("thin_data", "poor_overlap", 2, 1, "arm 1", share=0.03),
+            ca.Caution("thin_data", "poor_overlap", 3, 1, "arm 0", share=0.04),
+        ),
+        assumptions=(),
+    )
+    for names in (("ey1", "ey0"), ("ey0", "ey1")):
+        text = ca.lines(dict.fromkeys(names, tilt))[0]
+        assert text.startswith(f"{names[0]}, {names[1]}: 4.0% of the target population")
