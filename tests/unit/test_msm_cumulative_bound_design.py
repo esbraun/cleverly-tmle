@@ -508,7 +508,7 @@ def test_the_second_calculation_subtracts_the_loadings_before_rounding(key: str)
     fit = _fit_of(key, frame)
     held = np.flatnonzero(fit.data.uncensored_through(1))[:60]
     for _ in range(8):
-        model = fit.node_fit(2).msm_fits[0]
+        model = fit._node_fits[fit._node(2)].msm_fits[0]
         inverse = np.linalg.inv(model.projection.jacobian)
         loads = model.model.weighted_design @ inverse.T
         relative = loads[0, 0, 1] / abs(loads[:, :, 1]).max()

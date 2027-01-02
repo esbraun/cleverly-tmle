@@ -86,7 +86,7 @@ def level_reference_options(result: Any) -> dict[str, Any]:
         ``random_state``, ``frozen_folds`` and ``frozen_seeds`` for
         :meth:`~cleverly.estimators.tmle.TMLE.refit` and its preview.
     """
-    repeats = tuple(result.repeats)
+    repeats = tuple(result._repeats)
     seeds = [repeat.seed for repeat in repeats]
     return {
         "random_state": result.estimator.random_state,
@@ -304,7 +304,7 @@ def level_reference(result: Any, estimand: str) -> float:
         alias = stratum_alias(alias, derived.stratum_label(code))
     if alias not in refitted.estimates:
         raise AssertionError(f"the reference fit reports no {alias!r}")
-    split_values = [repeat.psi[alias] for repeat in refitted.repeats if alias in repeat.psi]
-    if len(split_values) == len(refitted.repeats) and split_values:
+    split_values = [repeat.psi[alias] for repeat in refitted._repeats if alias in repeat.psi]
+    if len(split_values) == len(refitted._repeats) and split_values:
         return float(np.mean(split_values))
     return float(refitted.estimates[alias].psi)

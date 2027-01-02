@@ -507,7 +507,7 @@ READING: Final[tuple[str, ...]] = (
 
 def _repeat_summary(result: Any, target: str) -> dict[str, float]:
     """The per-split summaries of a fit (the descriptives and witnesses read only these)."""
-    parts = [repeat.estimates[target] for repeat in result.repeats]
+    parts = [repeat.estimates[target] for repeat in result._repeats]
     points = np.array([part.psi for part in parts], dtype=float)
     s2 = np.array([part.std_error**2 for part in parts], dtype=float)
     fold = np.array([repeat.fold_redraws for repeat in result.repeats], dtype=float)

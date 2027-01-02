@@ -283,7 +283,7 @@ def test_b8_without_censoring_before_the_node_stage_b_is_the_sample_mean(
         np.testing.assert_allclose(
             run[name].influence_curve, estimate.influence_curve, rtol=0, atol=1e-10
         )
-    shipped = run.node_fit(2).estimates
+    shipped = run._node_fits[run._node(2)].estimates
     for feature in law.features[2]:
         mine = run[f"blip_projection[A2:1.0:{feature}]"]
         theirs = shipped[f"msm_regimen[1.0:{feature}]"]
@@ -478,7 +478,7 @@ def _shifted_q() -> BlipProjectionResult:
 def test_m14_the_kappa_weighted_stage_a_is_exact_under_a_wrong_initial() -> None:
     law = laws.law_q()
     result = _shifted_q()
-    (msm_fit,) = result.node_fit(2).msm_fits
+    (msm_fit,) = result._node_fits[result._node(2)].msm_fits
     assert max(float(np.max(np.abs(step.epsilon))) for step in msm_fit.nodes) > 1e-3
     for node in law.features:
         np.testing.assert_allclose(reported(result, node), truth(law, node), rtol=0, atol=EXACT)

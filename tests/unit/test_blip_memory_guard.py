@@ -132,8 +132,8 @@ def test_a_refit_checks_the_figure_its_preview_reports() -> None:
 
 def test_the_kept_node_fits_guard_their_own_refits() -> None:
     result = _fit(_estimator(max_memory_bytes=2**40))
-    for index in range(len(result.node_fits)):
-        fit = result.node_fits[index]
+    for index in range(len(result._node_fits)):
+        fit = result._node_fits[index]
         fit.estimator.max_memory_bytes = 1
         with pytest.raises(LongitudinalMemoryError):
             fit.estimator.refit(fit.data, random_state=3)

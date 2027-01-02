@@ -120,7 +120,7 @@ def _priced(
 
 
 def _repeat_options(result: Any) -> dict[str, Any]:
-    repeats = getattr(result, "repeats", None) or ()
+    repeats = getattr(result, "_repeats", None) or ()
     seeds = [item.seed for item in repeats]
     if (splits := given_splits(result)) is not None:
         # An in-sample draw has no seed.
@@ -141,7 +141,7 @@ def _gap_price(result: Any, seed: int) -> CheckPrice | None:
         return None
     if longitudinal.is_longitudinal(result):
         estimator, other = longitudinal.gap_estimator(result)
-        repeats = getattr(result, "repeats", None) or ()
+        repeats = getattr(result, "_repeats", None) or ()
         options = (
             {"frozen_seeds": [repeats[0].seed]} if repeats and repeats[0].seed is not None else {}
         )

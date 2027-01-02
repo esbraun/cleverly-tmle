@@ -117,7 +117,7 @@ def read(f, j, law):
             if j < 2
             else ((-0.0114, -0.011, 0.002) if j == 2 else (_truth(), 0.0014, 0.000126))[law]
         )
-        parts = [d.estimates[key] for d in f.repeats]
+        parts = [d.estimates[key] for d in f._repeats]
         for stage, item, draws in ([("first", parts[0], parts)] if j < 2 else []) + [
             ("median", e, parts)
         ]:

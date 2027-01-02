@@ -168,7 +168,7 @@ def shipped_ate_std_error(result: Any) -> float:
     :func:`~cleverly.inference.median_estimates`; with the shipped ``sigma_r`` it gives the
     shipped counterpart, and with one draw it is that draw's shipped standard error.
     """
-    draws = result.repeats
+    draws = result._repeats
     shipped = np.array([draw.inference["ate"].shipped_se for draw in draws], dtype=float)
     if np.isnan(shipped).any():
         raise DataError("a draw stored no shipped standard error, so the stack did not run")
