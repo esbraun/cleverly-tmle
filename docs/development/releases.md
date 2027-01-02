@@ -118,6 +118,18 @@ now explains why adding a constant to a continuous outcome can move the targeted
 ATE estimate. With `form="one_step"`, the estimate stays the same if each arm's
 reduced predictions shift by that constant.
 
+With the [parametric g-formula](../user-guide/longitudinal-estimators.md), a binary outcome and a plan that
+changes the odds of treatment, the interval of a difference between two plans can now be many
+times narrower. The old one took the observed treatment for the planned one and was far too
+wide. Estimates stay the same. For a plan that changes the odds at every visit,
+`result.diagnostics.support()` now gives its table instead of an error.
+
+Clustered longitudinal estimates now count the clusters that follow a plan
+[through each visit](../technical-reference/longitudinal-tmle.md#clusters), also when the plan draws
+some treatments at random or gives a treatment zero probability. Before, such plans counted every
+cluster. Intervals can widen. With fewer than three effective clusters the estimate stays and its
+interval is withheld.
+
 ## Release history
 
 - [cleverly 0.2.12](release-notes-0.2.12.md)
