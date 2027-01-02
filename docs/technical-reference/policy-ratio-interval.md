@@ -8,14 +8,21 @@ least 93.9% in each gated reading, against a floor of 92%.
 ## Missing outcomes in point estimates
 
 The study on this page predates the [missing-outcome allowance](inference.md#binary-risks-with-missing-outcomes).
-In exploratory checks, median interval widths changed by the following
-factors relative to the earlier calculation.
+In the independent review, each setting used 150 fits. Each pair gives
+the median and 95th percentile of interval width divided by width before
+the allowance. The last column leaves out the extra sampling noise for
+differences on empty prefixes.
 
-| People, event rate, overlap | Treated risk | Risk difference | Risk ratio |
+| People, event rate, overlap | Treated risk | Risk difference | Difference without extra noise |
 | --- | ---: | ---: | ---: |
-| 2,000, 2%, good | 1.15 | 1.10 | 1.03 |
-| 500, 10%, good | 1.00 | 1.00 | 1.00 |
-| 1,000, 10%, poor | 1.26 | 1.21 | 1.14 |
+| 500, 10%, good | 1.00, 1.37 | 1.00, 1.34 | 1.00, 1.20 |
+| 2,000, 2%, good | 1.08, 1.64 | 1.08, 1.46 | 1.04, 1.31 |
+| 1,000, 10%, poor | 1.35, 2.26 | 1.30, 2.02 | 1.12, 1.75 |
+| 2,000, 2%, poor | 2.92, 6.41 | 2.14, 3.24 | 2.03, 3.14 |
+
+With rare events and poor overlap the median treated-risk interval
+was nearly three times as wide. These exploratory fits used the
+review trial, which omitted the repair for linear means.
 
 With a wrong response model, coverage can stay below 90% without a caution.
 The response model omitted the interaction between treatment and a binary covariate.

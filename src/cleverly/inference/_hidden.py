@@ -962,7 +962,7 @@ def _mar_floor(kind: str) -> bool:
 def _mar_reach(
     d: FloatArray, z: float, s: float, moved: FloatArray, empty: BoolArray
 ) -> FloatArray:
-    """Squared log movement with noise evaluated at the new gradients."""
+    """Squared movement with noise evaluated at the new gradients."""
     with np.errstate(over="ignore", invalid="ignore"):
         change = np.asarray(d)
         noise = z * np.asarray(moved)
@@ -971,6 +971,21 @@ def _mar_reach(
             empty, (change + noise) ** 2 - old**2, change**2 + np.maximum(0, noise**2 - old**2)
         )
     return np.where(np.isfinite(reach), reach, 0.0)
+
+
+def _mar_nonratio_reach(
+    responder: FloatArray,
+    empty: BoolArray,
+    d: FloatArray,
+    z: float,
+    s: float,
+    moved: FloatArray,
+) -> FloatArray:
+    """Place sampling noise beyond empty endpoints only. The slope floor applies separately."""
+    reach = responder * responder
+    if empty.any():
+        return np.where(empty, _mar_reach(d, z, s, moved, empty), reach)
+    return reach
 
 
 def _mar_link(kind: str, x: FloatArray, y: FloatArray) -> tuple[FloatArray, FloatArray, FloatArray]:
@@ -1122,8 +1137,14 @@ def _mar_bound(
         square = np.sum((grad @ gram) * grad, axis=-1)
         return np.asarray(np.sqrt(np.maximum(0, square)))
 
-    baseline = float(noise(s, t)) if ratio else 0.0
     left, right = (s[0], t[0]) if pooled else (s[group], t[group])
+    if ratio:
+        baseline = float(noise(s, t))
+    else:
+        # Combine before squaring, even for nearly identical policies.
+        scale = np.asarray(x.sizes)[group] * k
+        curve = (left * x.curve + right * y.curve) / scale
+        baseline = float(np.sqrt(_cluster_credit(curve, units)))
     total = 0.0
     for j in range(node.bounded.shape[1]):
         own = node.taken == j
@@ -1192,17 +1213,24 @@ def _mar_bound(
                 with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
                     new, i, r = _mar_link(kind, _mar_pool(a, pooled), _mar_pool(b, pooled))
                     d = abs(_mar_average(new - old))
+                    empty = np.isnan(v[np.searchsorted(end, stop)])
                     if ratio:
-                        empty = np.isnan(v[np.searchsorted(end, stop)])
                         reach = _mar_reach(d, z, baseline, noise(i, r), empty)
                     else:
+                        moved = np.full_like(d, baseline)
+                        responder = d
                         if range_logit and kind == "level":
                             before, after = float(_mar_average(X)), _mar_average(a)
                             if 0 < before < 1:
                                 valid = _mar_guard(X, cx, ax, a, "or") & (after > 0) & (after < 1)
+                                inverse_gradient = before * (1 - before)
                                 delta = abs(logit(after) - logit(before)) * before * (1 - before)
-                                d = np.where(valid, np.maximum(d, delta), d)
-                        reach = d * d
+                                responder = np.where(valid, np.maximum(d, delta), d)
+                                d = np.where(valid, delta, d)
+                                moved[valid] *= inverse_gradient / (
+                                    after[valid] * (1 - after[valid])
+                                )
+                        reach = _mar_nonratio_reach(responder, empty, d, z, baseline, moved)
                 best = max(best, float(np.max(reach, initial=0.0)))
         total += max(0.0, best / z**2 - credit)
     return total

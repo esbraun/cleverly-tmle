@@ -38,6 +38,8 @@ cells = [
     (2, 0),
     (1, 1),
     (1, 0),
+    (6, 0),  # small12
+    (6, 0),  # small12 without the empty-cut noise for means and differences
 ]
 R = 16000
 keys = ["rr", "natural", "or", "ey0", "ey1", "ate"]
@@ -50,7 +52,10 @@ def design():
     a, b = binom.sf(np.array(k) - 1, R, [0.95, 0.94])
     c = binom.cdf(k[1] - 1, R, 0.84)
     bound = 1 - 6 * (1 - a) - 30 * (1 - b) - 6 * (1 - c)
-    print(k, a, b, c, bound)
+    shipped = binom.sf(k[1] - 1, R, 0.952)
+    control = binom.cdf(k[1] - 1, R, 0.88)
+    bound -= (1 - shipped) + (1 - control)
+    print(k, a, b, c, shipped, control, bound)
     assert bound >= 0.90
     return k
 
@@ -90,11 +95,15 @@ def one(j, i, smoke):
 
     n = 500 if j == 12 else 2000
     cov = ["W"]
-    if law < 4:
+    if law == 6:
+        p, g = 0.012, 0.5
+        Q = np.array([[0.05, 0.05], [0.05, 0.9]])
+    if law < 4 or law == 6:
         w = rng.binomial(1, p, n)
         a = rng.binomial(1, g, n)
         focal = (w == 1) & (a == int(law != 3))
-        r = rng.binomial(1, np.where(focal, [0.65, 0.01, 0.002, 0.007][law], 0.9))
+        response = 0.02 if law == 6 else [0.65, 0.01, 0.002, 0.007][law]
+        r = rng.binomial(1, np.where(focal, response, 0.9))
         y = rng.binomial(1, Q[a, w])
         d = pd.DataFrame({"W": w})
         b, u = Q @ [1 - p, p]
@@ -128,6 +137,12 @@ def one(j, i, smoke):
             mock = None
             if mode == "off":
                 mock = stack.enter_context(patch.object(H, "_mar_mode", return_value="off"))
+            if mode == "no_cross":
+                mock = stack.enter_context(
+                    patch.object(
+                        H, "_mar_nonratio_reach", side_effect=lambda responder, *_: responder**2
+                    )
+                )
             if mode == "floor":
                 original = H._mar_floor
                 mock = stack.enter_context(
@@ -161,7 +176,8 @@ def one(j, i, smoke):
             return es, "|".join(sorted({v.category.__name__ for v in ws}))
 
     ref, _ = fit("off")
-    es, notes = fit("off" if j in (5, 6, 7) else "floor" if j == 11 else "all")
+    modes = {5: "off", 6: "off", 7: "off", 11: "floor", 15: "no_cross"}
+    es, notes = fit(modes.get(j, "all"))
     out = []
     for k, (e, old) in enumerate(zip(es, ref, strict=True)):
         marks = {c.code for c in getattr(e, "cautions", ())}
@@ -207,6 +223,8 @@ def verdict(v):
     a, b = design()
     assert (v.loc[0] >= a).all() and (v.loc[[1, 2, 3, 4, 8]] >= b).all().all()
     assert (v.loc[5, [0, 2, 4, 5]] < b).all() and (v.loc[[6, 7], 1] < b).all()
+
+    assert v.loc[14, 5] >= b > v.loc[15, 5]
 
 
 def merge(root):

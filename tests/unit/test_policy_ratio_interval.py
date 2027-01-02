@@ -2025,9 +2025,22 @@ def _direct_mar(f, kind, ids):
                     moved, i, k = evaluate(u, v)
                     d = abs(moved - base)
                     if kind in ("ate", "ey1"):
-                        if kind == "ey1" and x._range_scale() is not None and 0 < u < 1:
-                            d = max(d, abs(logit(u) - logit(x.psi)) * x.psi * (1 - x.psi))
-                        reach = max(d, q * sum(mass[cut])) ** 2
+                        original = moved_noise = noise(s, t)
+                        removed = sum((w * h * sx)[cut])
+                        added = target * sum((w * h)[cut])
+                        if (
+                            kind == "ey1"
+                            and x._range_scale() is not None
+                            and 0 < x.psi < 1
+                            and u > 8 * np.spacing(max(x.psi, removed, added))
+                            and 1 - u > 8 * np.spacing(1.0)
+                        ):
+                            scale = x.psi * (1 - x.psi)
+                            delta = abs(logit(u) - logit(x.psi)) * scale
+                            d = max(d, delta) if m else delta
+                            moved_noise *= scale / (u * (1 - u))
+                        reach = d**2 if m else (d + z * moved_noise) ** 2 - (z * original) ** 2
+                        reach = max(reach, (q * sum(mass[cut])) ** 2)
                     elif m:
                         reach = d * d + z * z * max(0, noise(i, k) ** 2 - noise(s, t) ** 2)
                     else:
@@ -2292,3 +2305,45 @@ def test_blocked_mar_links(monkeypatch):
         expected = h._mar_bound(arm, arm, "level", 0.05, False, True)
     assert h._mar_bound(arm, arm, "level", 0.05, False, True) == expected
     assert set(sizes) == {1, 2}
+
+
+@pytest.mark.parametrize("kind,logit", [("level", False), ("level", True), ("difference", False)])
+def test_empty_linear_reach(kind, logit):
+    """Removing all fitted risk hits the pole. The opposite move is zero."""
+    from cleverly.inference import _hidden as h
+
+    ids = np.arange(8)
+    raw = np.full((8, 2), 0.5)
+    raw[:4, 1] = 0.0
+    y = np.array([np.nan] * 4 + [0.0, 1.0] * 2)
+    rec = _record(np.array([1] * 6 + [0, 0]), y, 1.0, raw=raw)
+    fitted = np.repeat([[1.0], [0.0]], 4, axis=0).repeat(2, axis=1)
+    curve = np.repeat([0.5, -0.5], 4)
+    surface = h._Surface(fitted, curve, ids, (8,), (0.5,))
+    first = replace(rec, surface=surface)
+    other = replace(first, chances=(1 - first.chances[0],), surface=replace(surface, curve=-curve))
+    z = norm.isf(0.025)
+    noise = (0.5 if kind == "level" else 1.0) / np.sqrt(8)
+    gross = h._mar_bound(first, other, kind, 0.05, False, logit)
+    assert gross == pytest.approx((0.25 + z * noise) / z**2, abs=1e-11, rel=1e-11)
+
+
+def test_empty_interior_logit_reach():
+    """Toward the middle both the inverse-scaled move and the noise shrink."""
+    from cleverly.inference import _hidden as h
+
+    raw = np.full((10, 2), 0.5)
+    raw[0, 1] = 0.0
+    y = np.array([np.nan, 1.0, 1.0] + [0.0] * 7)
+    rec = _record(np.ones(10, int), y, 1.0, raw=raw)
+    fitted = np.column_stack([np.nan_to_num(y)] * 2)
+    surface = h._Surface(fitted, fitted[:, 1] - 0.2, np.arange(10), (10,), (0.2,))
+    arm = replace(rec, surface=surface)
+    z = norm.isf(0.025)
+    s = np.sqrt(0.16 / 10)
+    delta = 0.16 * np.log(12 / 7)
+    expected = (delta + z * s * 0.16 / 0.21) ** 2 - (z * s) ** 2
+    assert expected > 0.1**2
+    assert h._mar_bound(arm, arm, "level", 0.05, False, True) == pytest.approx(
+        expected / z**2, abs=1e-11, rel=1e-11
+    )

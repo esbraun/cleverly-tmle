@@ -82,7 +82,9 @@ follows from it.
 
 For [binary risks with missing outcomes](inference.md#binary-risks-with-missing-outcomes),
 `tests/unit/test_policy_ratio_interval.py` enumerates risk replacements and
-checks the change in the gradients against the component curves. The proposed
+checks the change in the gradients against the component curves.
+Two of the 16 proposed groups compare coverage of the risk difference
+with and without sampling noise beyond an empty group's endpoint. The
 `tests/studies/mar_hidden.md` coverage criteria await a reviewed run.
 [Exploratory checks](policy-ratio-interval.md#missing-outcomes-in-point-estimates)
 include a response model that hides a thin group.

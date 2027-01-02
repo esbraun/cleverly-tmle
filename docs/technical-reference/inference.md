@@ -343,6 +343,7 @@ An absent second term is zero. Keep positive mass $M=w|sH+tJ|$ with
 normalized evaluation weights $w$. Order rows separately by decreasing
 absolute residual coefficient, decreasing mass divided by the raw joint
 probability, and increasing and decreasing initial outcome predictions.
+
 A zero raw probability comes first. Keep ties together. A low prediction
 prefix tests zeros, a high one tests ones, and the other two test either.
 A group with both outcomes among a few responders receives no extra
@@ -352,6 +353,7 @@ Count distinct responding units in each prefix. With $m>0$ and only zeros
 try risk $1-(\alpha/2)^{1/m}$, and with only ones try its complement.
 With no responders try both zero and one. Subtract the targeted contribution
 on the prefix from each mean and add the trial risk times its policy mass.
+
 For the natural course use fitted treatment chances for ordering and actual
 treatment received for replacement, including rows with missing outcomes.
 Use each solve's own predictions. A change that takes a log argument within
@@ -362,16 +364,31 @@ unbounded change.
 For each direction let $D$ be the absolute change on the inference scale.
 Average signed changes across validation folds for a fold average. For a
 ratio of reported averages, average the risks before applying the link.
-For means and differences keep at least the replacement probability of the
-opposite outcome times total prefix mass. For a range-logit mean also check
-the change on the logit scale times the original risk times its complement.
+For means and differences keep at least the squared product of the
+replacement probability of the opposite outcome and the total prefix mass.
 
-For ratios let $S,S'$ be the root sums of squares of unit contributions
-with the original and moved gradients. Freeze the component curves, sum
-within clusters before squaring and omit variance corrections from these
-two quantities. With normal critical value $z$, use squared reach
-$(D+zS')^2-z^2S^2$ for empty prefixes and
-$D^2+z^2\max(0,S'^2-S^2)$ otherwise. For each level divide the largest
+Let $S,S'$ be the root sums of squares of unit contributions with the
+original and moved gradients. Freeze the component curves. Combine them
+with signed slopes and sum within clusters across folds before squaring.
+Use the weights already in the curves and omit variance corrections and
+node allowances. For a difference or a linear mean use the absolute linear
+move and $S'=S$.
+
+For a range-logit mean changing from $x$ to $x'$, average risks across
+folds first. On an empty prefix use
+$D=x(1-x)|\operatorname{logit}(x')-\operatorname{logit}(x)|$ and
+$S'=S x(1-x)/[x'(1-x')]$. If the original mean is at a boundary or
+the moved risk fails the logit guard in any fold, use the linear move
+and $S'=S$. With responders keep the larger of the linear move and
+the valid rescaled logit move.
+
+An empty prefix can put the truth at the endpoint. Allow for sampling
+noise beyond that endpoint. With normal critical value $z$, the squared
+reach is $(D+zS')^2-z^2S^2$ for every empty prefix. The subtraction
+removes the noise already counted. With responders use $D^2$ for means
+and differences and $D^2+z^2\max(0,S'^2-S^2)$ for ratios.
+
+For each level divide the largest
 squared reach by $z^2$, subtract the sum of squared unit totals of the
 combined signed residual contributions of all followers, and keep the
 positive part. Sum over levels. Deduct any variance already assigned to
