@@ -9269,8 +9269,8 @@ DoseResponseResult, MediationResult or ContinuousSurvivalResult
             If ``method`` does not satisfy the estimation-method contract.
 
         See Also
+        --------
         IdentifiedEffect.available_methods : List methods before fitting.
-        IdentifiedEffect.available_methods : Report supported methods before fitting.
         TMLEMethod : Configure the default estimation method.
 
         Examples

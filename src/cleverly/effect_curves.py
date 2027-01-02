@@ -1317,7 +1317,7 @@ class EffectCurveResult(IntervalCheckMixin):
         >>> curve.predict({"W": np.array([-0.5, 0.5])}).shape
         (2,)
         >>> list(curve.predict({"W": np.array([0.5])}, interval=True).columns)
-        ['estimate', 'std_err', 'ci_lower', 'ci_upper', 'cautions', 'assumptions']
+        ['estimate', 'std_err', 'ci_lower', 'ci_upper', 'cautions', 'caution_counts', 'assumptions']
         """
         if interval and self.fitted_method == "ep":
             from .estimators.ep import EP_INTERVAL_REFUSAL

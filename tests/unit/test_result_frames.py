@@ -17,7 +17,7 @@ import pytest
 
 from cleverly.utils.frames import columns_of, frame_from_dict
 
-SHARED = ("estimand", "psi", "support")
+SHARED = ("estimand", "psi", "cautions", "caution_counts", "assumptions")
 WITH_INFERENCE = ("std_err", "ci_lower", "ci_upper", "p_value")
 
 
