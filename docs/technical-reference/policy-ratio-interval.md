@@ -76,7 +76,8 @@ The separate `tilt_few` case measured an earlier withholding rule. Its shown-onl
 coverage and paired control are historical. Both now use the same set of fits.
 The [current tilt](validation-methods.md#targeted-missingness-tilt) can widen
 the other PAR limits, which favors their coverage and tail checks. Tilted PAF
-was descriptive. The new coverage study is pending.
+was descriptive. A [later study](validation-methods.md#targeted-missingness-tilt) measures
+the coverage of the current tilt.
 
 The four mediation laws use ten folds. Each pair measures the indirect
 ratio and difference under static treatment and the direct, indirect and

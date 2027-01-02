@@ -4295,8 +4295,30 @@ This sensitivity calculation gives no simultaneous guarantee over selected
 prefixes. It restores limits previously hidden for few responders. Mixed
 prefixes, even one success and one failure, get no replacement. With weak
 overlap (`poor_overlap`), intervals can still miss. Check response counts and
-validate the regressions for the data at hand. The [earlier study](policy-ratio-interval.md)
-cannot establish coverage of restored intervals.
+validate the regressions for the data at hand.
+
+A [study](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/x399.md) declared before
+any draw measures coverage at $\gamma=2$ with 2,000 rows per sample. In each law one group seldom
+responds, except in `ordinary`, where 65% of it does. A restored interval is one that the earlier
+rule withheld.
+
+| law, samples | PAR, all | PAR, restored | PAF, all | PAF, restored |
+| --- | ---: | ---: | ---: | ---: |
+| `ordinary`, 4,000 | 95.6% | none | 96.1% | none |
+| `few`: about two treated responders, 12,000 | 97.9% | 99.3% | 97.3% | 99.1% |
+| `ref_p2`: about two untreated responders, 12,000 | 99.8% | 99.8% | 99.9% | 100.0% |
+| `extrap`: about one responder, 12,000 | 98.9% | 98.9% | 98.9% | 99.0% |
+| `multi_logit`: two such groups, five folds, 4,000 | 91.9% | 91.0% of 500 | 95.3% | 92.4% of 489 |
+| `multi_tree`: the same with a tree, 4,000 | 89.8% | 93.8% of 373 | 93.8% | 95.0% of 360 |
+
+The 99% lower limit had to reach 92% in the first four laws, and it did. In `multi_logit` the
+restored intervals had to cover 90%. Three controls that switch off a part of the rule fail as
+they should. `multi_tree` carried no criterion, since it measures the tree as much as the interval.
+
+These averages hide the groups that show both outcomes. In `few` the PAR covers 93.0% of those
+samples, in `multi_logit` 85.6% and in `multi_tree` 81.7%. In `extrap` it covers 8 of 89, and the PAF none.
+In 26 of the 4,000 `multi_tree` samples every fitted risk is almost zero, and the PAF and
+its limits are numbers without meaning, near $-7\times10^7$ and $10^{15}$.
 
 [`sensitivity/_tilt_targeting.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/sensitivity/_tilt_targeting.py)
 holds the estimator. For an arm mean

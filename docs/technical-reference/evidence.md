@@ -90,9 +90,11 @@ checks both fitted risks.
 
 For [tilted PAR and PAF](validation-methods.md#targeted-missingness-tilt),
 `tests/unit/test_tilted_attributable.py` enumerates whole prefixes with odds
-arithmetic and checks both fitted means. The proposed coverage study in
-`tests/studies/x399.md` separates restored intervals from those already shown.
-Its results are pending.
+arithmetic and checks both fitted means. A
+[coverage study](validation-methods.md#targeted-missingness-tilt) at tilt 2 separates
+restored intervals from those already shown. In four laws both cover at least 95.6%
+on average. With two small groups and five folds the PAR covers 91.9%, and less when a small
+group shows both outcomes.
 
 The table above asks whether each parameter is implemented correctly. The registered studies ask
 the complementary question. Apply a complete estimator to samples from a known law, and does its
