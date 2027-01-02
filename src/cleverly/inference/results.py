@@ -1143,6 +1143,7 @@ def attributable(
     *,
     fold: bool = False,
     surfaces: tuple[FloatArray, FloatArray] | None = None,
+    response_pair: tuple[FloatArray, FloatArray] | None = None,
 ) -> ParameterEstimate:
     """Read both solves at the reported means, including a tilt when present."""
     from ._hidden import observed_variance
@@ -1158,7 +1159,12 @@ def attributable(
         (-1.0 / observed, reference / observed**2) if estimate.scale == "fraction" else (-1.0, 1.0)
     )
     component = None
-    if estimate.scale == "fraction" and natural.tilt is None:
+    fraction = estimate.scale == "fraction"
+    if natural.tilt is not None:
+        if surfaces is None or response_pair is None:
+            raise RuntimeError("A tilted comparison needs both fitted risks and response chances")
+        component = (len(surfaces[0]), reference, observed, *surfaces)
+    elif fraction:
         if surfaces is None:
             raise RuntimeError("An untilted fraction needs both fitted surfaces")
         component = (len(surfaces[0]), reference, observed, *surfaces)
@@ -1170,15 +1176,19 @@ def attributable(
                 0.0, 1, estimate.variance, fold=(arm, natural, slopes, component)
             ),
         )
-    bound, exact = observed_variance(
-        arm, natural, estimate.alpha, slopes, ratio=(component,) if component else None
+    bound = observed_variance(
+        arm,
+        natural,
+        estimate.alpha,
+        slopes,
+        ratio=(component,) if component else None,
+        response_pair=response_pair,
+        fraction=fraction,
     )
     return replace(
         estimate,
         skew_interval=True,
-        _contrast=_PolicyInterval(
-            bound, 1, estimate.variance, exact=exact if natural.tilt is not None else 0.0
-        ),
+        _contrast=_PolicyInterval(bound, 1, estimate.variance),
     )
 
 

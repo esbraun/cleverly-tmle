@@ -91,7 +91,11 @@ The laws vary the frequency of events and the chance of following a policy.
 They include an empty shared level, an event before policies diverge,
 stochastic interventions, a separable effect, mediation and attributable
 fractions with missing outcomes. Repeated splits use the same observations.
-A separate tilt case checks how often a limit must be withheld.
+The separate `tilt_few` case measured an earlier withholding rule. Its shown-only
+coverage and paired control are historical. Both now use the same set of fits.
+The [current tilt](validation-methods.md#targeted-missingness-tilt) can widen
+the other PAR limits, which favors their coverage and tail checks. Tilted PAF
+was descriptive. The new coverage study is pending.
 
 The four mediation laws use ten folds. Each pair measures the indirect
 ratio and difference under static treatment and the direct, indirect and
@@ -185,8 +189,8 @@ compare mean relative length. The hidden-side case checks the size of
 the increase in length. The module gives the paired comparisons and
 negative controls for each law.
 
-A lost fit counts as a miss. Only the few-responder tilt case assesses
-coverage among reported bounds and checks withholding separately. Coverage
+A lost fit counts as a miss. Only the historical few-responder case assessed
+coverage among reported bounds and checked withholding separately. Coverage
 in that case cannot establish coverage over all samples. The longitudinal
 results also separate fits by the variance flag. An earlier treatment level
 that both policies require and nobody took can still go unseen.

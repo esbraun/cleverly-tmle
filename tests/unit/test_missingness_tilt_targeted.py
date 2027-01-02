@@ -291,15 +291,12 @@ class TestGammaZeroIsTheFit:
             assert np.ptp(rows["psi"]) < 1e-5 * max(1.0, abs(fitted[name].psi))
             assert np.ptp(original["std_err"]) < 1e-4 * tilt_control[name].std_error
 
-    def test_off_zero_every_target_carries_an_interval_unless_withheld(self, fitted: Any) -> None:
+    def test_off_zero_every_target_carries_an_interval(self, fitted: Any) -> None:
         frame = missingness_tilt(fitted, [1.0]).to_frame()
-        # On this draw the exact change raises the SE by more than 10%
-        # for both attributable targets. Every other limit must be present.
-        hidden = frame["estimand"].isin(["par", "paf"])
-        assert (frame["interval_status"] == "few_responders").equals(hidden)
+        assert set(frame["interval_status"]) <= {"targeted", "targeted_descriptive"}
         assert frame["psi"].notna().all()
         for column in ("std_err", "ci_lower", "ci_upper"):
-            assert frame[column].isna().equals(hidden)
+            assert frame[column].notna().all()
         assert "plugin_std_err" not in frame.columns
 
 

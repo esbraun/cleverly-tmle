@@ -95,6 +95,12 @@ small group coverage was 90.1% with five folds, and with exactly one success and
 failure there nearly every interval missed. Direct enumeration in `tests/unit/test_policy_ratio_interval.py`
 checks both fitted risks.
 
+For [tilted PAR and PAF](validation-methods.md#targeted-missingness-tilt),
+`tests/unit/test_tilted_attributable.py` enumerates whole prefixes with odds
+arithmetic and checks both fitted means. The proposed coverage study in
+`tests/studies/x399.md` separates restored intervals from those already shown.
+Its results are pending.
+
 The table above asks whether each parameter is implemented correctly. The registered studies ask
 the complementary question. Apply a complete estimator to samples from a known law, and does its
 bias and uncertainty behave as its source theory predicts?
