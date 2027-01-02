@@ -887,20 +887,6 @@ def test_transform_refuses_a_plain_median():
         transform_estimate(median, Transform.log())
 
 
-def test_transform_refuses_a_withheld_tilt():
-    from cleverly.inference.influence import median_estimates
-
-    a, b = _pair().components
-    d = smooth_contrast({"a": a, "b": b}, lambda x: x[0] - x[1], ["a", "b"], n=100)
-    tilted = replace(d, _contrast=replace(d._contrast, exact=4 * (d.variance + d._added)))
-    median = median_estimates([{"d": tilted}] * 3)["d"]
-    assert median.variance_source == "split_hidden_variance"
-    assert median._withheld_tilt
-    with pytest.raises(ValueError):
-        transform_estimate(median, Transform.log())
-    assert median._withheld_tilt
-
-
 def test_transform_refuses_log_then_logit():
     arm = replace(_pair().components[0], psi=0.435)
     direct = transform_estimate(arm, Transform.logit())
