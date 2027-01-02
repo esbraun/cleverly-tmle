@@ -404,15 +404,16 @@ $P$. The allowance $Ph$ assumes that the plan-weighted mean risk of the missing 
 is at most the scored followers' unweighted mean. Their mean risk is at most $h$ by the
 arithmetic-geometric mean inequality on the same probability set.
 
-With ordinary curve variance $V$ and normal critical value $z$, the standard error is
-$\sqrt V+\max(B,Ph)/z$. A shift and the sampling error can have the same sign. The
+Let $V$ be the ordinary variance, after the [arm leverage correction](#arm-leverage-correction)
+in point `TMLE`. With normal critical value $z$, the standard error is
+$\sqrt V+\max(B,Ph)/z$. The estimate also keeps the ordinary `sparse_arm_plugin` label. A shift and the sampling error can have the same sign. The
 range-logit interval therefore contains the ordinary one. This containment preserves
 an unconditional bound on misses under the ordinary estimator's assumptions. It gives
 no conditional guarantee after selection. The standard error uses the **fit alpha**.
 Other confidence levels reuse it and change only the critical value, as does test
 inversion. Refit at the desired alpha to recalculate the follower allowance.
 
-The curve and its variance stay unchanged. The frame shows the additional spread in
+The allowance does not change the curve or $V$. The frame shows the additional spread in
 `hidden_std_err`. A bootstrap range remains diagnostic. Bands and later functions of
 the mean use the original refusal, including the separate checks for differences and
 ratios. See the [study design and width cost](method-evidence/level-means.md).

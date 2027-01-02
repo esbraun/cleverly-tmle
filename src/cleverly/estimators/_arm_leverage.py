@@ -1103,11 +1103,7 @@ def with_arm_leverage(
         raise ValueError("a clustered correction after repeated splits needs draws=")
     for name, estimate in estimates.items():
         per_draw = [draw[name] for draw in counts if draw is not None and name in draw]
-        if (
-            not per_draw
-            or estimate._level_source is not None
-            or not supplies_inference(estimate.inference)
-        ):
+        if not per_draw or not supplies_inference(estimate.inference):
             continue
         if not all(_readable(draw) for draw in per_draw):
             continue

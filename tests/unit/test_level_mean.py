@@ -330,10 +330,60 @@ def test_diagnostics_keep_original_spread():
     e = point(example()).single()["ey_regime[rule]"]
     held = _refutation_input(e)
     assert held.inference == "constant_arm_cell_plugin"
-    assert held.plugin_std_error == np.sqrt(e.variance) < e.std_error
+    assert held.plugin_std_error == np.sqrt(e._level_source.variance) < np.sqrt(e.variance)
+    assert np.sqrt(e.variance) < e.std_error
     for mar in (False, True):
         payload = _plugin_spread(e, e.psi, e.psi, mar=mar)
         assert payload["plugin_std_err"] == held.plugin_std_error
+
+
+@pytest.mark.parametrize("case", ["small", "heavy"])
+def test_point_keeps_arm_correction(case, monkeypatch):
+    """The allowance adds to the interval the same fit reports without the level check."""
+    n, q, o, a = (60, 0.3, 0.3, 0.4) if case == "small" else (400, 0.02, 0.4, 0.4)
+    g = np.random.default_rng(387)
+    while True:
+        w, t = g.uniform(size=n), g.binomial(1, a, n)
+        rule = (w > 1 - q).astype(int)
+        y = np.where((t == 1) & (rule == 1), 0, g.binomial(1, o, n))
+        if ((t == 1) & (rule == 1)).sum() >= 3:
+            break
+    f = pd.DataFrame({"W": w, "A": t, "Y": y, "H": 1.0})
+    if case == "heavy":
+        f.loc[f.index[(f.W < 0.5) & (f.A == 0)][0], "H"] = 40.0
+
+    def run():
+        return (
+            TMLE(
+                interventions=[
+                    Rule(lambda d: (d["W"] > 1 - q).astype(int), name="rule", rule_kind="known"),
+                    Static(0),
+                ],
+                outcome_learner=LogisticRegression(),
+                treatment_learner=LogisticRegression(),
+                cross_fit=False,
+                random_state=1,
+            )
+            .fit(f, outcome="Y", treatment="A", covariates=["W"], weights="H")
+            .single()
+        )
+
+    result = run()
+    e = result["ey_regime[rule]"]
+    monkeypatch.setattr(TMLE, "_check_levels", False)
+    ordinary = run()["ey_regime[rule]"]
+    assert e._added > 0 and e.leverage is not None and ordinary.leverage is not None
+    assert e.leverage.multiplier == ordinary.leverage.multiplier > 1.03
+    assert e.variance == ordinary.variance
+    assert e.inference == ordinary.inference == "sparse_arm_plugin"
+    assert e.support.label == ordinary.support.label == "experimental"
+    # The ordinary error is already corrected, so the whole gap is the allowance.
+    share = f.H[1 - q < f.W].sum() / f.H.sum()
+    count = ((1 - q < f.W) & (f.A == 1)).sum()
+    gap = norm.isf(0.025) * (e.std_error - ordinary.std_error)
+    assert gap >= share * (1 - 0.025 ** (1 / count)) * (1 - 1e-12)
+    assert e.ci[0] < ordinary.ci[0] < ordinary.ci[1] < e.ci[1]
+    assert loads(dumps(result))[e.name].ci == e.ci
 
 
 def test_marginal_only():

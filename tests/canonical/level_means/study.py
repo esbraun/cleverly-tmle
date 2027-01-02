@@ -108,6 +108,9 @@ def worst(c, alpha):
 def trial(e, prefix=1.0):
     a = e._before_level
     assert a is not None and a.supplies_inference
+    if e.supplies_inference:
+        # A point fit corrects its sampling variance for the rows in each arm.
+        a = replace(a, variance=e.variance, leverage=e.leverage)
 
     r = a._record
     w = r.population.weights

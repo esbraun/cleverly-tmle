@@ -75,6 +75,7 @@ from .._inference_status import (
     MINIMUM_T_REFERENCE_CLUSTERS,
     OUT_OF_RANGE_STATUS,
     PARAMETER_STATUSES,
+    SPARSE_ARM_STATUS,
     TRUNCATED_CUMULATIVE_STATUS,
     UNREPORTED_INTERVAL_STATUSES,
     UNSEEN_HISTORY_STATUS,
@@ -3264,6 +3265,9 @@ class ParameterEstimate:
         return replace(
             self,
             inference=self._level_source.inference,
+            variance=self._level_source.variance,
+            leverage=None,
+            support=self._level_source.support,
             _level_loss=None,
             _level_source=None,
             _level_prefix=b"",
@@ -3291,13 +3295,16 @@ class ParameterEstimate:
             or not a.supplies_inference
             or a._added
             or a._hidden
-            or self.inference != a.inference
+            or self.inference not in (a.inference, SPARSE_ARM_STATUS)
             or self.name != a.name
             or self.psi != a.psi
             or not 0 < self.psi < 1
             or self.alpha != a.alpha
             or not 0 < self.alpha < 1
-            or self.variance != a.variance
+            or a.leverage is not None
+            # The arm correction scales the sampling variance. The allowance comes after it.
+            or self.variance
+            != a.variance * (self.leverage.multiplier if self.leverage is not None else 1.0)
             or not np.isfinite(self.variance)
             or self.variance < 0
             or self.n != a.n
