@@ -50,6 +50,7 @@ _DISPATCHING: dict[tuple[str, str], str] = {
     ("estimators/ctmle.py", "_Selector._fluctuate"): "point CausalData",
     ("estimators/ctmle.py", "_Selector._lasso_propensities"): "point CausalData",
     ("estimators/ctmle.py", "_Selector._ordering"): "point CausalData",
+    ("interventions/policy.py", "discrete_policy_reads"): "point CausalData with arms",
     ("learners/screeners.py", "_TreatmentBasis.build"): "a plain treatment array of point data",
     ("longitudinal/collaborative.py", "_Mechanisms.__init__"): (
         "after survival_design_refusal refuses a non-categorical node"
