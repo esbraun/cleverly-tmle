@@ -244,7 +244,7 @@ def test_level_pair_event():
             assert scaled._restored
             _same_units(unit, scaled, weight)
     for weight in (1.0, 7.0):
-        assert not gain(-weight).supplies_inference
+        assert gain(-weight).ci == tuple(-x for x in reversed(gain(weight).ci))
 
 
 def test_level_pair_overlap():
@@ -713,6 +713,9 @@ def test_stored_pairs_that_disagree_withhold_in_either_order():
         for order in (names, names[::-1]):
             for d in (1.0, 30.0):
                 assert not _gain(estimates, order, d).supplies_inference
+        for order in (names, names[::-1]):
+            for d in (2.0, 3.0):
+                assert not _gain(estimates, order, d).supplies_inference
         assert _gain(estimates, names, 2.0).variance == corrected.variance
         assert _gain(estimates, names, 3.0).variance == plain.variance
     # The corrected pair alone is computed again from the risks, with its correction.
@@ -774,7 +777,7 @@ def test_spacing_of_a_stratified_pair(d):
         _same_units(one, other, d)
 
 
-@pytest.mark.parametrize("d", SPACINGS)
+@pytest.mark.parametrize("d", (*SPACINGS, 1.0, 7.0))
 @pytest.mark.parametrize("folds", [1, 5])
 def test_spacing_of_an_adaptive_pair(d, folds):
     import pandas as pd
@@ -810,6 +813,9 @@ def test_spacing_of_an_adaptive_pair(d, folds):
     for order in (names, names[::-1]):
         one, other = (_gain(r.estimates, order, w) for w in (1.0, d))
         assert one._adaptive_pair is not None and one._added > 0
+        reverse = _gain(r.estimates, order, -d)
+        assert reverse.ci == (-other.ci[1], -other.ci[0])
+        assert reverse._added == other._added
         _same_units(one, other, d)
 
 
@@ -852,3 +858,56 @@ def test_a_pair_is_matched_in_risk_units(d):
     for shift, same in ((0.0, True), (5e-10, True), (2e-9, False)):
         moved = replace(pair, psi=pair.psi + shift * d, components=None)
         assert _matches_difference(moved, *pair.components) is same
+
+
+@pytest.mark.parametrize("d", [0.5, 1.0, 2.0, 7.0])
+def test_signed_level_difference(spaced, d):
+    r, _ = spaced
+    names = ["risk_regimen[mix @ t=1]", "risk_regimen[fixed @ t=1]"]
+    for order in (names, names[::-1]):
+        one = _gain(r.estimates, order, 1.0)
+        forward = _gain(r.estimates, order, d)
+        reverse = _gain(r.estimates, order, -d)
+        assert reverse._restored and reverse._added > 0
+        assert reverse.ci == tuple(-x for x in reversed(forward.ci))
+        assert reverse._hidden == pytest.approx(one._hidden * d**2)
+        assert reverse._added == reverse._hidden
+        for w in (d, -d):
+            made = r.contrast(
+                lambda x, w=w: w * (x[0] - x[1]), order, gradient=lambda x, w=w: np.array([w, -w])
+            )
+            assert made._restored
+            assert made.ci == _gain(r.estimates, order, w).ci
+
+
+def test_valid_unrestored_sibling(spaced):
+    r, _ = spaced
+    names = ["risk_regimen[mix @ t=1]", "risk_regimen[fixed @ t=1]"]
+    risks = {k: r[k] for k in names}
+    plain = _gain({k: v._before_level or v for k, v in risks.items()}, names, 1.0)
+    assert plain.supplies_inference and plain._level_loss is None
+    assert _gain({**risks, "plain": plain}, names, 1.0)._restored
+
+
+def test_hazard_difference_scale():
+    from tests.unit.test_constant_level import _event_paths
+
+    r = _event_paths()
+    names = ["risk_regimen[two @ t=3]", "risk_regimen[one @ t=3]"]
+    for d in (2.0, -2.0, 0.5, -7.0):
+        made = r.contrast(
+            lambda x, d=d: d * (x[0] - x[1]), names, gradient=lambda x, d=d: np.array([d, -d])
+        )
+        assert made.ci == _gain(r.estimates, names, d).ci
+
+
+@pytest.mark.parametrize("d", [0.5, 1.0, 2.0, 7.0])
+def test_survival_and_time_lost_are_mirrors(spaced, d):
+    unit, at = spaced
+    r = unit if d == 1 else at(d)
+    horizon = 2 if d == 1 else 2 * d
+    for a, b in (("mix", "fixed"), ("fixed", "mix")):
+        loss = r.rmtl(a, horizon, versus=b)
+        gain = r.rmst(a, horizon, versus=b)
+        assert gain.ci == (-loss.ci[1], -loss.ci[0])
+        assert gain._added == loss._added > 0

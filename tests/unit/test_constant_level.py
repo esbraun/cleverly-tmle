@@ -2289,6 +2289,93 @@ def test_hazard_paid_paths(tmp_path):
     assert not saved.contrast(lambda p: p[0] - p[1], [d, d.replace("=3", "=1")]).supplies_inference
 
 
+def test_hazard_difference_transform():
+    from cleverly.inference import Transform
+    from cleverly.inference.results import transform_estimate
+
+    fit = _event_paths()
+    maps = (Transform.range_logit(-1, 1), Transform("asinh", np.arcsinh, np.sinh))
+    for t in (1, 3):
+        a, b = [f"risk_regimen[{k} @ t={t}]" for k in ("one", "two")]
+        key = f"ate_regimen[two vs one @ t={t}]"
+        assert fit[key]._restored
+        held = replace(fit[key], inference="constant_node_plugin", _level_loss=None)
+        refused = replace(fit, estimates={**fit.estimates, key: held})
+        for names in ([a, b], [b, a]):
+            for result in (fit, refused):
+                plain = result.contrast(_subtract, names)
+                assert plain.supplies_inference == (result is fit)
+                for transform in maps:
+                    direct = result.contrast(_subtract, names, transform=transform)
+                    later = transform_estimate(plain, transform)
+                    assert not direct.supplies_inference
+                    assert direct.inference == later.inference
+                    assert direct.psi == later.psi == plain.psi
+                    assert direct.support == later.support
+            for w in (2.0, -2.0):
+                scaled = refused.contrast(lambda x, w=w: w * (x[0] - x[1]), names)
+                assert scaled.inference == held.inference
+
+
+@pytest.mark.parametrize(
+    "fn, gradient, unused",
+    [
+        (lambda x: x[0] - x[2], None, True),
+        (lambda x: x[0] - x[1], lambda x: [1 + 5.01e-10, -1 + 5.01e-10], False),
+        (lambda x: (20 + x[0]) - (20 + x[1]), None, False),
+        (lambda x: (10000 + x[0]) - (10000 + x[1]), None, False),
+        (None, None, True),
+    ],
+    ids=["unused", "rounded", "cancelled", "large_shift", "linear"],
+)
+def test_hazard_pair_refusal(fn, gradient, unused):
+    from cleverly.inference import Transform
+    from cleverly.inference.results import linear_functional, transform_estimate
+
+    fit = _event_paths()
+    a, b = [f"risk_regimen[{k} @ t=3]" for k in ("two", "one")]
+    key = "ate_regimen[two vs one @ t=3]"
+    held = replace(fit[key], inference="constant_node_plugin", _level_loss=None)
+    result = replace(fit, estimates={**fit.estimates, key: held})
+    transform = Transform.range_logit(-1, 1)
+    for names in ([a, b], [b, a]):
+        if unused:
+            names.insert(1, "risk_regimen[two @ t=1]")
+        if fn is None:
+            weights = dict(zip(names, (2, 0, -2), strict=True))
+            plain = linear_functional(
+                result.estimates, weights, n=fit.n, name="d", scale="difference"
+            )
+        else:
+            plain = result.contrast(fn, names, gradient=gradient)
+            direct = result.contrast(fn, names, gradient=gradient, transform=transform)
+            assert direct.inference == held.inference
+        assert plain.inference == held.inference
+        assert transform_estimate(plain, transform).inference == held.inference
+
+
+def test_hazard_other_contrasts():
+    from cleverly.inference import Transform
+
+    fit = _event_paths()
+    for t in (1, 3):
+        names = [f"risk_regimen[{k} @ t={t}]" for k in ("one", "two")]
+        arms = {k: replace(fit[k], _before_level=None) for k in names}
+        control = replace(fit, estimates={**fit.estimates, **arms})
+        for fn, keys, options in (
+            (lambda x: x[0] / x[1], names, {"scale": "ratio"}),
+            (lambda x: x[0] / x[1], names, {"transform": Transform.log()}),
+            (lambda x: x[0], names[:1], {"scale": "level", "transform": Transform.logit()}),
+            (lambda x: x.prod(), names, {}),
+            (lambda x: x[0] - 2 * x[1], names, {}),
+            (lambda x: x[0] - x[1] + 0.1, names, {}),
+        ):
+            actual = fit.contrast(fn, keys, **options)
+            expected = control.contrast(fn, keys, **options)
+            np.testing.assert_equal(actual.to_dict(), expected.to_dict())
+            np.testing.assert_array_equal(actual.influence_curve, expected.influence_curve)
+
+
 def test_hazard_coverage_by_row():
     from cleverly.longitudinal.estimator import _covered_levels
     from cleverly.longitudinal.sequential import boundary_coefficient, scored_rows
