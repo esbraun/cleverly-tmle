@@ -164,6 +164,8 @@ def draw_rows(setting: str, fitted: law.Measured, where: tuple[int, int]) -> lis
         )
         # ``control_row`` reads a symmetric interval, and the reported one is not.
         out["covered"] = int(covered)
+        if item.withheld:
+            out.update(covered=0, rejected=0)
         return out | study.harness_columns(fitted, item) | {"ci_upper": item.high}
 
     role = DIAGNOSTIC_ROLE if family in study.REPORTED else "positive"
@@ -195,6 +197,10 @@ FAILURE_BOUND = 0.01
 PROPERTY_WITNESS = property_verdicts.SAMPLE_WITNESS
 
 
+def _validate(rows: pd.DataFrame) -> str | None:
+    return law.shared.invalid_delivery(rows, ROW_COLUMNS)
+
+
 def _fit(keys: list[Key], n_jobs: int) -> pd.DataFrame:
     outcomes = fit_properties(
         keys,
@@ -205,7 +211,10 @@ def _fit(keys: list[Key], n_jobs: int) -> pd.DataFrame:
         n_jobs=n_jobs,
         draw=_draw,
         seed_of=lambda key: key[3],
+        extra=_validate,
     )
+    for batch in outcomes:
+        law.shared.require_delivery(batch, ROW_COLUMNS)
     rows = pd.DataFrame([row for records in outcomes for row in records])
     return rows.loc[:, [*REPLICATE_COLUMNS, *ROW_COLUMNS]]
 
@@ -240,10 +249,10 @@ def row_passes(family: str, row: pd.Series) -> bool:
     """The verdict of one gated summary row, by the rule its family declares."""
     floor, ceiling = STUDY.margins.calibration_coverage
     if family == study.NECESSITY:
-        return bool(row["coverage_ci_upper"] < floor)
+        return bool(law.shared.coverage_upper(row) < floor)
     passed = row["coverage_ci_lower"] >= floor
     if family == study.COVERAGE:
-        passed = passed and row["coverage_ci_upper"] <= ceiling
+        passed = passed and law.shared.coverage_upper(row) <= ceiling
     return bool(passed)
 
 
@@ -266,10 +275,10 @@ def describe(group: pd.DataFrame) -> dict[str, float]:
     }
     std_error, allowance = numbers["std_error"], numbers["allowance"]
     error = numbers["estimate"] - numbers["learned_truth"]
-    missed = numbers["covered"] < 0.5
+    missed = (numbers["covered"] < 0.5) & (group.get("withheld", 0) == 0)
     above = missed & (numbers["truth"] > numbers["estimate"])
     settled = (numbers["unsettled"] <= SETTLED_ROWS) & (allowance <= SETTLED_ALLOWANCE * std_error)
-    return {
+    return law.shared.shown_statistics(group, STUDY) | {
         "coverage_without": float(numbers["covered_without"].mean()),
         "learned_coverage": float(numbers["learned_covered"].mean()),
         "learned_se_ratio": (
@@ -292,9 +301,13 @@ def describe(group: pd.DataFrame) -> dict[str, float]:
 
 def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     """The verdict of each gated cell, and the reading of each reported one."""
-    summary, rates = apply_shared_verdicts(
-        rows, STUDY, extra_columns=SUMMARY_COLUMNS, rate_labels=()
-    )
+    columns = SUMMARY_COLUMNS
+    if "withheld" in rows:
+        error = _validate(rows)
+        if error:
+            raise ValueError(error)
+        columns = (*columns, *law.shared.SHOWN_COLUMNS)
+    summary, rates = apply_shared_verdicts(rows, STUDY, extra_columns=columns, rate_labels=())
     for family in study.PROPERTY_CELLS:
         for cell, group in cell_groups(rows, family).items():
             mask = (summary["property"] == family) & (summary["cell"] == cell)
@@ -319,7 +332,7 @@ PROPERTY_RULES = (
         families=frozenset({study.COVERAGE}),
         shared="row_passes",
         clauses=(
-            pf.proportion_clause(
+            law.shared.delivery_clause(
                 "coverage in calibration band",
                 statistic="S2",
                 judge=pf.band_judge(lambda ctx: ctx.margins.calibration_coverage),
@@ -343,7 +356,7 @@ PROPERTY_RULES = (
         families=frozenset({study.NECESSITY}),
         shared="row_passes",
         clauses=(
-            pf.proportion_clause(
+            law.shared.delivery_clause(
                 "coverage of the altered interval below the floor",
                 statistic="S2",
                 judge=pf.below_judge(lambda ctx: ctx.margins.calibration_coverage[0]),

@@ -49,6 +49,7 @@ from tests.studies.evidence import replication
 from tests.studies.evidence.properties import within_cluster_df
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.seeds import draw_replicate, stream_seed
+from tests.studies.fold_floor import few_folds_allowed
 
 SEED: Final[int] = 20265461
 RESAMPLING_SEED: Final[int] = 20265462
@@ -209,6 +210,7 @@ def draw(sizes: str, clusters: int, seed: int) -> tuple[pd.DataFrame, dict[str, 
     return source.draw(sizes, clusters, seed)
 
 
+@few_folds_allowed()
 def fit_estimates(frame: pd.DataFrame, clusters: int) -> dict[str, Any]:
     """Each reported estimate of one draw, its ``reference_df`` checked where it supplies one."""
     with warnings.catch_warnings():
