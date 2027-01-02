@@ -851,7 +851,7 @@ The [in-sample study](method-evidence/clustered-in-sample-tmle.md) measures in-s
 binary outcome on the normal reference at 40, 60 and 100 clusters, for the arm means, the ATE and
 both ratios. The [site-composition study](method-evidence/clustered-site-composition.md) measures in-sample
 `TMLE` at 26, 52 and 104 clusters and stacked `TMLE` at 26 where a tenth, half or all of the clusters respond to
-treatment, for the ATE and the arm means. **Rerun pending** for the lowest counts of `few-cluster-longitudinal-msm`.
+treatment, for the ATE and the arm means.
 
 The gated
 [study of few effective clusters](method-evidence/clustered-arm-reference.md) measures the arm means, the ATE and the

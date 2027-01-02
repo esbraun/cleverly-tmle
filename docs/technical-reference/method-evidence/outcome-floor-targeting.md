@@ -466,9 +466,9 @@ the committed results and checked at the precision printed.
 The fitted hazard check used a pooled hazard over six visits. It gives no evidence for a five-node
 pricing policy.
 
-Variance='policy_weighted' (outcome-floor-targeting): calibrated, SE ratio 1.019 to 1.024,
-coverage 0.958. Validated with an exact or known ratio. With a learned ratio the outcome model
-must be consistent.
+For two-node LTMLE, `variance='policy_weighted'` was calibrated, SE ratio 1.019 to 1.024, coverage
+0.958. Validated with an exact or known ratio. With a learned ratio the outcome model must be
+consistent.
 
 ## Reproduction
 

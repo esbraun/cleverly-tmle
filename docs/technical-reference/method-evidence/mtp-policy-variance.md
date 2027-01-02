@@ -459,27 +459,27 @@ the committed results and checked at the precision printed.
 
 ## Scope of the checks
 
-Variance='policy_weighted' (mtp-policy-variance): conservative under plan p4, SE ratio 1.044 to
-1.072, coverage 0.961 to 0.970, with the correct or the primary outcome learners and the oracle
+For continuous LTMLE, `variance='policy_weighted'` was conservative under plan p4, SE ratio 1.044
+to 1.072, coverage 0.961 to 0.970, with the correct or the primary outcome learners and the oracle
 hazard. Validated with an exact or known ratio. With a learned ratio the outcome model must be
 consistent.
 
-Variance='policy_weighted' (mtp-policy-variance): conservative under plan p4, SE ratio 1.042 to
+For in-sample SDR, `variance='policy_weighted'` was conservative under plan p4, SE ratio 1.042 to
 1.084, coverage 0.964 to 0.972, with a UnitRangePseudo or LinearRegression first node. Validated
 with an exact or known ratio. With a learned ratio the outcome model must be consistent. With the
 default SuperLearner pseudo learner the option covers 0.967 (reported).
 
-Variance='policy_weighted' (mtp-policy-variance): calibrated, SE ratio 1.009 to 1.019, coverage
+For two-node SDR, `variance='policy_weighted'` was calibrated, SE ratio 1.009 to 1.019, coverage
 0.948 to 0.954. Validated with an exact or known ratio. With a learned ratio the outcome model
 must be consistent.
 
-Variance='policy_weighted' (outcome-floor-targeting): conservative, SE ratio 1.118 to 1.125,
+For five-node LTMLE, `variance='policy_weighted'` was conservative, SE ratio 1.118 to 1.125,
 coverage 0.974 to 0.982. Validated with an exact or known ratio. With a learned ratio the outcome
 model must be consistent. With a learned classifier ratio, at submodel_alpha=0.99999,
 mtp-policy-variance reads coverage 0.978 and SE ratio 1.128 to 1.134 (reported, not gated). These
 read the normal interval. The reported interval of a contrast is longer and covers 0.996.
 
-Variance='policy_weighted' (mtp-policy-variance): conservative, SE ratio 1.113 to 1.120 (99%
+For five-node SDR, `variance='policy_weighted'` was conservative, SE ratio 1.113 to 1.120 (99%
 intervals 1.086 to 1.148), coverage 0.981 to 0.982. Validated with an exact or known ratio. With a
 learned ratio the outcome model must be consistent. With a learned classifier ratio it reads
 coverage 0.976 to 0.979 and SE ratio 1.093 to 1.096 (reported, not gated). These read the normal

@@ -454,7 +454,7 @@ coefficients of an `msm=` fit, and the [few-cluster floor
 study](../technical-reference/method-evidence/few-cluster-floor-cross-fitted-ltmle.md) and the
 [plan-mean
 study](../technical-reference/method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md) hold the
-measurements. **Rerun pending** for the smallest counts of the `msm=` coefficients.
+measurements.
 
 The second line uses `cluster_variance="jackknife"`, which refits the whole analysis once for each
 clinic left out, here 12 times, and reads the standard error from the spread of those refits. Its

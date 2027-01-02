@@ -307,13 +307,13 @@ interval was 0.9087 to 0.9764.
 
 At n = 4,000 the p4 SDR fit covered 0.9347 with an SE ratio of 0.9412.
 
-Ate_regimen[p5 vs natural] and the p5 calibration cell are below the tail-size rule at the
-committed n (n_kappa 3,120). The 6,400-row twins read coverage 0.951 and 0.949, SE ratio 0.983
-(truth twin) and 1.001 (0.973 to 1.030).
+The contrast `ate_regimen[p5 vs natural]` and the p5 calibration cell are below the tail-size rule
+at the committed n (n_kappa 3,120). The 6,400-row twins read coverage 0.951 and 0.949, SE ratio
+0.983 (truth twin) and 1.001 (0.973 to 1.030).
 
 The policy studied keeps the first dose and sends an interval of the second dose to its declared
 atom.
 
-Ate_regimen[p5 vs natural] and the p5_sdr calibration cell are below the tail-size rule at the
-committed n (n_kappa 3,120). The 6,400-row twins read coverage 0.957 and 0.944, SE ratio 1.043
-(truth twin) and 1.002 (0.974 to 1.032).
+The contrast `ate_regimen[p5 vs natural]` and the p5_sdr calibration cell are below the tail-size
+rule at the committed n (n_kappa 3,120). The 6,400-row twins read coverage 0.957 and 0.944, SE
+ratio 1.043 (truth twin) and 1.002 (0.974 to 1.032).

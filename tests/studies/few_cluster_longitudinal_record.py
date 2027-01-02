@@ -147,6 +147,36 @@ SHIPPED_BEFORE: Final[Mapping[tuple[str, str, str], int]] = MappingProxyType(
 # ----------------------------------------------------------------------------------- the rule
 
 
+@functools.cache
+def historical_floors() -> Mapping[tuple[str, str, str], int]:
+    """Reconstruct the package entries used to own the S-l2 and S-l3 failures.
+
+    Only the four transfer entries and the continuous log and logit coefficients
+    remained below 40. The coefficient minima include the later leverage refits.
+    Keep these separate from the measured floors and the pilot bounds.
+    """
+    from tests.studies import few_cluster_longitudinal_msm as msm
+
+    lower = dict(SHIPPED_BEFORE)
+    for family, first, second in (
+        ("ltmle_in_sample", (7, 7), (8, 8)),
+        ("ltmle_cross_fitted", (8, 7), (15, 12)),
+    ):
+        for design, pair in (("k1_lc_none_end", first), ("k2_lc_censored_end", second)):
+            for kind, value in zip(("msm_log", "msm_logit"), pair, strict=True):
+                lower[family, design, kind] = value
+    entries = {}
+    for study in (designs.STUDY, msm.STUDY):
+        for row in pd.read_csv(study.artifacts / FLOORS).itertuples():
+            key = (str(row.package_family), str(row.design), str(row.kind))
+            if key in entries or int(row.floor) > lower.get(key, 40):
+                raise ValueError(f"inconsistent historical floor for {key}")
+            entries[key] = lower.get(key, 40)
+    if not lower.keys() <= entries.keys():
+        raise ValueError("missing historical floor keys")
+    return MappingProxyType(entries)
+
+
 def _judge(slack: float, *, strict: bool = False) -> pf.Judged:
     return pf.Judged(slack, bool(slack > 0 if strict else slack >= 0))
 

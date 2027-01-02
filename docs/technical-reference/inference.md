@@ -996,7 +996,7 @@ learner-assessment study passes. The exact leverage factor of independent rows, 
 still made a few-cluster interval wider than it needs to be. The rule of
 [Clustered arm estimates](#clustered-arm-estimates) replaced it for clustered fits.
 
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies which studies still report earlier runs.
 
 In the 0.2.12 [case-control rerun at 2,000 cases](method-evidence/case-control-known-prevalence.md),
@@ -2879,7 +2879,6 @@ working-model coefficients,
 its family's floor and can lie above the default. An estimate with no entry reads 40, because no
 study measured it below 40 clusters. A fit outside the families keeps the default of its kind,
 `DEFAULT_POINT_INTERVAL_CLUSTERS` (10) or `DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS` (20).
-**Rerun pending** for the lowest counts of `few-cluster-longitudinal-msm`.
 
 | fit family | measured contrast and its floor | the two arm means | every other estimate |
 | --- | --- | --- | --- |
@@ -3067,7 +3066,7 @@ The entries are measured on the default interval from the influence curve. A fit
 
 65 of the 180 working-model entries are raised above the study's measured floor, because the run
 predates the rule that hides an interval that [fewer than three clusters
-decide](#leverage-of-a-projection-coefficient). **Rerun pending**: the [study
+decide](#leverage-of-a-projection-coefficient). The [study
 page](method-evidence/few-cluster-longitudinal-msm.md#entries-raised-after-the-run) lists them.
 
 **Working-model coefficients.** An `msm_*` entry covers a model with the number of terms that the study

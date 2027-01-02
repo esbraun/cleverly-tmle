@@ -312,22 +312,14 @@ def _key_name(row: Any) -> str:
 
 
 def package_floor(package_family: str, kind: str, design: str | None = None) -> int:
-    """The floor the package ships for one floor key: the family's fit floor for the measured
-    point estimand, else its ``POINT_ESTIMAND_FLOORS`` entry, or, on an ``LTMLE`` panel
-    ``design`` (its name), its ``LONGITUDINAL_ESTIMAND_FLOORS`` entry."""
-    from cleverly import _inference_status as status
-
+    """Historical package entry against which the record assigned its failures."""
     if design is not None:
-        from tests.studies.clustered_panel_laws import DESIGNS_BY_NAME
+        from tests.studies import few_cluster_longitudinal_record as panel
 
-        return int(
-            status.LONGITUDINAL_ESTIMAND_FLOORS[
-                (package_family, DESIGNS_BY_NAME[design].package, kind)
-            ]
-        )
-    if kind == status.MEASURED_POINT_ESTIMAND:
-        return int(status.CLUSTER_INTERVAL_FLOORS[package_family])
-    return int(status.POINT_ESTIMAND_FLOORS[(package_family, kind)])
+        return panel.historical_floors()[package_family, design, kind]
+    from tests.studies import few_cluster_point_estimands as point
+
+    return point.historical_floors()[package_family, kind]
 
 
 def over_package(row: Any) -> bool:

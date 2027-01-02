@@ -38,6 +38,7 @@ import shutil
 import warnings
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Final
 
 import numpy as np
@@ -1548,6 +1549,47 @@ def registered_floors() -> dict[tuple[str, str], int]:
     return {(str(row.package_family), str(row.kind)): int(row.floor) for row in table.itertuples()}
 
 
+@functools.cache
+def measured_floors() -> Mapping[tuple[str, str], int]:
+    """The point entries before the nine unverified designs reverted to 40.
+
+    The earlier contrast study and both point records constrain every kind in
+    a family, including the ATE itself. Neither rerun can lower an entry.
+    """
+    first, last = registered_floors(), recorded_floors()
+    if first.keys() != last.keys():
+        raise ValueError("point floor records disagree on the measured keys")
+    return MappingProxyType(
+        {
+            (family, kind): max(
+                floor.POINT_CONTRAST_FLOORS_BEFORE_L[family],
+                first[family, "ate"],
+                last[family, "ate"],
+                first[family, kind],
+                last[family, kind],
+            )
+            for family, kind in first
+        }
+    )
+
+
+@functools.cache
+def historical_floors() -> Mapping[tuple[str, str], int]:
+    """The entries used for failure accounting after the last refit screen."""
+    unverified = {
+        ("tmle_fold_evaluated", "learned_rule_contrast_static"),
+        ("tmle_fold_evaluated", "learned_rule_mean"),
+        ("tmle_fold_evaluated", "regime_contrast"),
+        ("tmle_fold_evaluated", "regime_mean"),
+        ("tmle_in_sample", "regime_contrast"),
+        ("tmle_in_sample", "regime_mean"),
+        ("tmle_stacked", "learned_rule_contrast_static"),
+        ("tmle_stacked", "regime_contrast"),
+        ("tmle_stacked", "regime_mean"),
+    }
+    return MappingProxyType(dict(measured_floors()) | dict.fromkeys(unverified, 40))
+
+
 # ------------------------------------------------------------------------------------ primary
 
 
@@ -1966,7 +2008,6 @@ def replacement_tables(summary: pd.DataFrame, diagnosis: pd.DataFrame) -> list[s
     ``summary`` is ``properties.csv``. ``diagnosis`` is ``reading.csv`` of
     ``tests/diagnostics/x392_withheld_intervals``.
     """
-    from cleverly._inference_status import CLUSTER_INTERVAL_FLOORS, POINT_ESTIMAND_FLOORS
 
     rows = summary.loc[
         (summary["role"] == "positive") & summary["cell"].str.contains(f"-{_RATIO}-", regex=False)
@@ -1980,10 +2021,7 @@ def replacement_tables(summary: pd.DataFrame, diagnosis: pd.DataFrame) -> list[s
     families = ("tmle_in_sample", "tmle_stacked")
     parts = [rows.loc[rows["family"] == family] for family in families]
     reds = [part.loc[~part["passed"].astype(bool)] for part in parts]
-    entries = [
-        max(POINT_ESTIMAND_FLOORS[(f, "log_crr_projection")], CLUSTER_INTERVAL_FLOORS[f])
-        for f in families
-    ]
+    entries = [historical_floors()[f, "log_crr_projection"] for f in families]
     counts = sorted(rows["clusters"].astype(int).unique())
 
     def span(red: pd.DataFrame, column: str) -> str:
@@ -2295,7 +2333,6 @@ def _replace_ratio(args: Any) -> None:
     routes = properties.routes(_table(stage / "properties.csv"), floor.accounting_failures(stage))
     first = registered_floors()
     last = recorded_floors()
-    from cleverly._inference_status import CLUSTER_INTERVAL_FLOORS
 
     maxima = {}
     owners = {}
@@ -2303,7 +2340,7 @@ def _replace_ratio(args: Any) -> None:
         package = PACKAGE_FAMILIES[family]
         pair = (package, kind)
         maxima[f"{package}/{kind}"] = max(
-            first[pair], last[pair], CLUSTER_INTERVAL_FLOORS[package], route.floor
+            first[pair], last[pair], measured_floors()[package, "ate"], route.floor
         )
         owners.update(route.owners)
     analysis = {
