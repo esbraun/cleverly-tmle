@@ -3,7 +3,7 @@
 This declaration awaits independent review. Test coverage of the public 95% intervals,
 without a claim about standard error calibration. No external comparator is required.
 Each of 16 cells uses 16,000 independent draws with key [42682139, j+1, i, 38, 17], i from 0
-through 15,999. Smoke uses 42682137 and i from 0 through 5. Run eight shards.
+through 15,999. Smoke uses 42682137, starting at i=0 (six draws by default). Run eight shards.
 The six columns are RR, risk at 0 divided by natural risk, OR, risk at 0, risk at 1,
 and risk difference. Use the native estimates and the later natural ratio.
 
@@ -41,7 +41,25 @@ same in-sample learners as in cell 0. Cell 14 uses the shipped interval. Cell 15
 restores the squared move without added sampling noise at empty prefixes for
 means and differences only. Both keep the slope floor and the ratio rule.
 
-Require complete, finite, ordered rows with positive standard errors. Require the lower
+Keep all six rows per draw. Require finite ordered public intervals and positive
+standard errors when supplied. Record an unavailable interval separately for
+each target and fit in the two appended fields reason and reference_reason.
+Keep the point if available. Leave unavailable limits and standard errors
+blank. Record the inference status for withheld inference, the refusal for a
+data or capability error, or nonfinite for a nonfinite result. A refused fit
+affects all its targets. A refused derived ratio affects only that ratio.
+Never substitute a diagnostic interval, drop a draw or replace its key.
+
+Report both withheld counts beside coverage. Coverage is actual hits divided
+by all draws, including unavailable intervals. Count neither tail for an
+unavailable interval. Use available observations for widths and other
+summaries, requiring both widths for a pair. For a minimum gate use actual
+hits. For a strict upper gate add every unavailable study interval to hits
+before testing. Thus neither gate can benefit from withholding. The paired
+reference never determines a gate. The power calculation uses probabilities
+of the events counted at the respective gates.
+
+Require the lower
 two-sided 99% exact coverage limit to reach .925 in each ordinary output (14,886 hits)
 and .92 in every output of 1 through 4 and 8 (14,809 hits). Require fewer than 14,809
 hits for RR, OR, treated risk and difference in 5 and natural ratios in 6 and 7.
@@ -54,12 +72,23 @@ Report bias, both tails, mean and median widths, paired median relative widths,
 standard errors against spread, statuses, warnings and available caution subsets.
 Widths and spread for ratios use logs. No silent parity check applies.
 
-Cells 11 and 15 change a step that runs only when some group of rows qualifies.
-Require that step to run in exactly the draws with such a group. The first run
-of this declaration, at b97d6ed5, required it in every draw and stopped in cell 11,
-where 10 of 800 draws had no such group. It reached no verdict and no cell was
-read. Only this check changed. All cells run again with the same keys, and the
-1,764 blocks saved by the first run must equal the new ones byte for byte.
+Check each MAR bound separately. In 11 require one slope-floor call per
+qualifying block of each RR bound, including the later natural ratio. In 15
+require one reach call per qualifying block of each level or difference bound.
+Zero blocks require zero calls. Ignore cuts in other bounds and other variance
+calculations. Check the disabled supplement on fits with missing outcomes.
+A complete sample needs no supplement.
+
+The first run at b97d6ed5 required the patched step on every draw. It stopped
+in 11 without a verdict. Ten of 800 draws had no qualifying group. The first
+repair at e47af24e counted cuts across the whole fit. Smoke testing and
+hand-made examples then exposed unrelated cuts and unavailable intervals.
+These rules were made after that stop and those checks, without reading
+registered results. Unlike X424 and X399, which require complete intervals,
+this revision records withholding. Laws, keys, fits and gate thresholds stay
+fixed. Restart every cell from the beginning in fresh directories. For all
+1,764 saved blocks compare the original 16 fields byte for byte, in order,
+before accepting a verdict. The two appended fields must be empty there.
 
 Stop on any failure. Preserve all outputs, diagnose defects and use a fresh declaration
 after a repair. Confirm a shortfall on at least 3,000 independent draws before interpreting

@@ -1,4 +1,6 @@
-"""Synthetic counts only. No study keys."""
+"""Synthetic counts and hand-made samples only."""
+
+from unittest.mock import Mock, patch
 
 import numpy as np
 import pandas as pd
@@ -17,12 +19,17 @@ def test_mar_cutoffs():
     v.loc[9:13] = 0
     v.loc[[14, 15], :4] = 0
     v.loc[15, 5] = b - 1
-    study.verdict(v)
+    missing = v * 0
+    study.verdict(v, missing)
+    missing.loc[15, 5] = 1
+    with pytest.raises(AssertionError):
+        study.verdict(v, missing)
+    missing.loc[15, 5] = 0
     for j, k in [(0, 1), (3, 0), (8, 3), (5, 2), (6, 1), (7, 1), (14, 5), (15, 5)]:
         wrong = v.copy()
         wrong.loc[j, k] += 1 if j in (5, 6, 7, 15) else -1
         with pytest.raises(AssertionError):
-            study.verdict(wrong)
+            study.verdict(wrong, missing)
 
 
 def test_mar_synthetic_shards(monkeypatch, tmp_path):
@@ -39,30 +46,126 @@ def test_mar_synthetic_shards(monkeypatch, tmp_path):
             for i in range(100):
                 for k in range(6):
                     lo = 1.1 if j in (5, 6, 7, 15) else 0.75
+                    held = (j, i, k) == (12, 0, 0)
+                    ref = (j, i, k) == (12, 1, 0)
                     writer.writerow(
                         [
                             j,
                             i,
                             k,
                             1.0 + i / 1000,
-                            0.1,
-                            lo,
-                            1.25,
+                            *([None] * 3 if held else [0.1, lo, 1.25]),
                             1.0,
                             2,
                             i % 3,
                             "synthetic",
                             "",
                             "",
-                            0.8,
-                            1.2,
+                            *([None] * 2 if ref else [0.8, 1.2]),
                             None,
+                            "constant" if held else "",
+                            "separated" if ref else "",
                         ]
                     )
     study.merge(tmp_path)
     assert len(pd.read_parquet(tmp_path / "rows.parquet")) == 9600
+    summary = pd.read_csv(tmp_path / "width.csv").set_index(["j", "k"]).loc[12, 0]
+    assert summary.withheld == summary.reference_withheld == 1
+    assert summary.coverage == summary.old == 0.99
     table = pd.read_csv(tmp_path / "response.csv")
     assert set(table.loc[table.j == 13, "seen"]) == {"zeros", "ones", "mixed"}
     (folder / f"{j}-0.csv").unlink()
     with pytest.raises(AssertionError):
         study.merge(tmp_path)
+
+
+def sample(monkeypatch, j, case, dead=None):
+    def group(w, a, n, seen, events):
+        return (
+            [[w, a, 1, 1]] * events + [[w, a, 1, 0]] * (seen - events) + [[w, a, 0, 0]] * (n - seen)
+        )
+
+    if case == "natural":
+        rows = (
+            group(0, 0, 1190, 1050, 30)
+            + group(0, 1, 800, 720, 1)
+            + group(1, 0, 4, 4, 3)
+            + group(1, 1, 6, 5, 0)
+        )
+    else:
+        rows = []
+        for w in (0, 1):
+            for a in (0, 1):
+                rows.extend(
+                    group(
+                        w,
+                        a,
+                        500,
+                        500 if case == "complete" else 450,
+                        0 if a and (case == "constant" or (case == "cut" and w)) else 25,
+                    )
+                )
+    rng = np.random.default_rng
+    rng(761).shuffle(rows)
+    draw = Mock()
+    draw.binomial.side_effect = np.array(rows).T
+    monkeypatch.setattr(
+        np.random, "default_rng", lambda seed=None: draw if isinstance(seed, list) else rng(seed)
+    )
+    h = study.H
+    bound = h._mar_bound
+    original = h._mar_floor if j == 11 else h._mar_nonratio_reach
+    cuts = set()
+
+    def probe(first, second, kind, alpha, pooled, scale):
+        find = h._qualifying_cuts
+
+        def watch(*args, **kw):
+            result = find(*args, **kw)
+            if len(result[1]):
+                cuts.add((kind, pooled))
+            return result
+
+        with patch.object(h, "_qualifying_cuts", watch):
+            if dead == "all" or kind == dead:
+                with patch.object(h, original.__name__, original):
+                    return bound(first, second, kind, alpha, pooled, scale)
+            return bound(first, second, kind, alpha, pooled, scale)
+
+    monkeypatch.setattr(h, "_mar_bound", probe)
+    results = study.one(j, 0, True)
+    assert len(results) == 6
+    for row in results:
+        held = case == "constant" and row[2] in (0, 2, 4, 5)
+        assert row[-2:] == ["constant_arm_cell_plugin" if held else ""] * 2
+        if held:
+            assert np.isnan(row[4:7] + row[13:15]).all()
+    return cuts
+
+
+def test_constant_arm(monkeypatch):
+    sample(monkeypatch, 11, "constant")
+
+
+def test_natural_only(monkeypatch):
+    assert sample(monkeypatch, 15, "natural") == {("rr", True)}
+
+
+@pytest.mark.parametrize("j", [11, 15])
+def test_no_cut(monkeypatch, j):
+    assert not sample(monkeypatch, j, "none")
+
+
+def test_complete(monkeypatch):
+    assert not sample(monkeypatch, 11, "complete")
+
+
+@pytest.mark.parametrize(("j", "kind"), [(11, "rr"), (15, "difference")])
+def test_cut(monkeypatch, j, kind):
+    assert (kind, False) in sample(monkeypatch, j, "cut")
+
+
+@pytest.mark.parametrize(("j", "dead"), [(15, "all"), (11, "rr")])
+def test_dead(monkeypatch, j, dead):
+    with pytest.raises(AssertionError, match="_mar_"):
+        sample(monkeypatch, j, "cut", dead)

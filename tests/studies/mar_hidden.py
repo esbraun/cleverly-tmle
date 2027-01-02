@@ -6,7 +6,7 @@ import subprocess
 import sys
 import time
 import warnings
-from contextlib import ExitStack
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -20,6 +20,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import PolynomialFeatures
 
 from cleverly.estimators import TMLE
+from cleverly.exceptions import CapabilityError, DataError
 from cleverly.inference import _hidden as H
 
 # j=5..7 disable X426, 8 stacked, 9/10 smooth, 11 slope, 12 copied, 13 misspecified response.
@@ -73,6 +74,69 @@ def integrate(bad, N):
 truths = [integrate(k, 40) for k in (False, True)]
 for k in (0, 1):
     np.testing.assert_allclose(truths[k], integrate(k, 60), rtol=0, atol=1e-11)
+
+
+@contextmanager
+def control(mode, missing):
+    if mode == "off":
+        with patch.object(H, "_mar_mode", return_value="off") as mock:
+            yield
+            assert mock.called == missing
+        return
+    if mode == "all":
+        yield
+        return
+    bound, find = H._mar_bound, H._qualifying_cuts
+
+    def checked(first, second, kind, *args, **kw):
+        if mode == "floor" and kind == "rr":
+            step, change = "_mar_floor", lambda k: True
+        elif mode == "no_cross" and kind in ("level", "difference"):
+            step, change = "_mar_nonratio_reach", lambda responder, *_: responder**2
+        else:
+            return bound(first, second, kind, *args, **kw)
+        expected = 0
+
+        def watch(*a, **kwargs):
+            nonlocal expected
+            found = find(*a, **kwargs)
+            expected += len(range(0, len(found[1]), H._CUT_BLOCK))
+            return found
+
+        with (
+            patch.object(H, "_qualifying_cuts", watch),
+            patch.object(H, step, side_effect=change) as mock,
+        ):
+            result = bound(first, second, kind, *args, **kw)
+            assert mock.call_count == expected, (step, kind, expected, mock.call_count)
+            return result
+
+    with patch.object(H, "_mar_bound", checked):
+        yield
+
+
+def refused(exc):
+    # Native log contrasts and the derived ratio report domain errors as ValueError.
+    return isinstance(exc, (CapabilityError, DataError)) or str(exc).startswith(
+        (
+            "the risk ratio needs both counterfactual means strictly positive",
+            "the odds ratio needs both counterfactual means strictly inside",
+            "the risk ratio needs both inputs strictly positive",
+        )
+    )
+
+
+def interval(e):
+    if isinstance(e, Exception):
+        return np.nan, np.nan, np.nan, np.nan, f"{type(e).__name__}: {e}"
+    if not e.supplies_inference:
+        return e.psi, np.nan, np.nan, np.nan, str(e.inference)
+    with np.errstate(over="ignore"):
+        se, (lo, hi) = e.std_error, e.ci
+    if not np.isfinite([e.psi, se, lo, hi]).all():
+        return e.psi if np.isfinite(e.psi) else np.nan, np.nan, np.nan, np.nan, "nonfinite"
+    assert se > 0 and lo <= hi
+    return e.psi, se, lo, hi, ""
 
 
 def one(j, i, smoke):
@@ -133,57 +197,42 @@ def one(j, i, smoke):
     truth = [u / b, b / o, u * (1 - b) / (b * (1 - u)), b, u, u - b]
 
     def fit(mode):
-        with warnings.catch_warnings(record=True) as ws, ExitStack() as stack:
-            mock = None
-            if mode == "off":
-                mock = stack.enter_context(patch.object(H, "_mar_mode", return_value="off"))
-            if mode == "no_cross":
-                mock = stack.enter_context(
-                    patch.object(
-                        H, "_mar_nonratio_reach", side_effect=lambda responder, *_: responder**2
-                    )
-                )
-            if mode == "floor":
-                original = H._mar_floor
-                mock = stack.enter_context(
-                    patch.object(H, "_mar_floor", side_effect=lambda k: k == "rr" or original(k))
-                )
-            cuts = []
-            if mode in ("floor", "no_cross"):
-                find = H._qualifying_cuts
-
-                def watch(*args, **kw):
-                    found = find(*args, **kw)
-                    cuts.append(len(found[1]) > 0)
-                    return found
-
-                stack.enter_context(patch.object(H, "_qualifying_cuts", watch))
+        with warnings.catch_warnings(record=True) as ws:
             warnings.simplefilter("always")
-            f = (
-                TMLE(
-                    outcome_learner=ix(),
-                    treatment_learner=lr(),
-                    missingness_learner=lr() if j == 13 else ix(),
-                    cross_fit=j == 8,
-                    n_folds=5,
-                    random_state=71,
-                    simultaneous=False,
-                    estimands=("ey0", "ey1", "ey_obs", "ate", "rr", "or"),
-                )
-                .fit(
-                    d,
-                    outcome="Y",
-                    treatment="A",
-                    delta="R",
-                    covariates=cov,
-                    **({"id": "Z"} if cl else {}),
-                )
-                .single()
-            )
-            es = [f.ratio("ey0", "ey_obs", kind="rr") if k == "natural" else f[k] for k in keys]
-            if mock is not None:
-                # These two act inside a qualifying cut. Without one the shipped rule is unchanged.
-                assert mock.called == (mode == "off" or any(cuts))
+            try:
+                with control(mode, bool((r == 0).any())):
+                    f = (
+                        TMLE(
+                            outcome_learner=ix(),
+                            treatment_learner=lr(),
+                            missingness_learner=lr() if j == 13 else ix(),
+                            cross_fit=j == 8,
+                            n_folds=5,
+                            random_state=71,
+                            simultaneous=False,
+                            estimands=("ey0", "ey1", "ey_obs", "ate", "rr", "or"),
+                        )
+                        .fit(
+                            d,
+                            outcome="Y",
+                            treatment="A",
+                            delta="R",
+                            covariates=cov,
+                            **({"id": "Z"} if cl else {}),
+                        )
+                        .single()
+                    )
+                    try:
+                        natural = f.ratio("ey0", "ey_obs", kind="rr")
+                    except ValueError as exc:
+                        if not refused(exc):
+                            raise
+                        natural = exc
+                    es = [natural if k == "natural" else f[k] for k in keys]
+            except ValueError as exc:
+                if not refused(exc):
+                    raise
+                es = [exc] * len(keys)
             return es, "|".join(sorted({v.category.__name__ for v in ws}))
 
     ref, _ = fit("off")
@@ -193,25 +242,30 @@ def one(j, i, smoke):
     for k, (e, old) in enumerate(zip(es, ref, strict=True)):
         marks = {c.code for c in getattr(e, "cautions", ())}
         silent = not marks if hasattr(e, "cautions") else None
-        assert np.isfinite([e.psi, e.std_error, *e.ci, *old.ci]).all()
-        assert e.std_error > 0 and e.ci[0] <= e.ci[1]
-        assert e.psi == old.psi
+        psi, se, lo, hi, why = interval(e)
+        base, _, l0, h0, why0 = interval(old)
+        if np.isfinite([psi, base]).all():
+            assert psi == base
         out.append(
             [
                 j,
                 i,
                 k,
-                e.psi,
-                e.std_error,
-                *e.ci,
+                psi,
+                se,
+                lo,
+                hi,
                 truth[k],
                 r[focal].sum(),
                 (r * y)[focal].sum(),
-                str(e.inference),
+                str(getattr(e, "inference", "refused")),
                 notes,
                 "|".join(sorted(marks)),
-                *old.ci,
+                l0,
+                h0,
                 silent,
+                why,
+                why0,
             ]
         )
     return out
@@ -230,7 +284,11 @@ def declared(o):
     return outside(o, "declared")
 
 
-def verdict(v):
+def verdict(v, withheld):
+    # Missing intervals cannot establish undercoverage.
+    v = v.copy()
+    controls = [5, 6, 7, 15]
+    v.loc[controls] += withheld.loc[controls]
     a, b = design()
     assert (v.loc[0] >= a).all() and (v.loc[[1, 2, 3, 4, 8]] >= b).all().all()
     assert (v.loc[5, [0, 2, 4, 5]] < b).all() and (v.loc[[6, 7], 1] < b).all()
@@ -242,8 +300,7 @@ def merge(root):
     root = declared(root)
     files = sorted(root.glob("*/*.csv"))
     assert len(files) == len(cells) * R // 100
-    d = pd.concat((pd.read_csv(f, header=None) for f in files), ignore_index=True)
-    d.columns = [
+    columns = [
         "j",
         "i",
         "k",
@@ -260,14 +317,33 @@ def merge(root):
         "l0",
         "h0",
         "silent",
+        "reason",
+        "reference_reason",
     ]
+
+    def read(path):
+        block = pd.read_csv(path, header=None)
+        assert block.shape == (600, len(columns))
+        block.columns = columns
+        return block
+
+    d = pd.concat(map(read, files), ignore_index=True)
     d = d.sort_values(["j", "i", "k"])
     assert np.array_equal(
         d[["j", "i", "k"]].values, np.indices((len(cells), R, 6)).reshape(3, -1).T
     )
-    assert np.isfinite(d.iloc[:, :10]).all().all() and (d.lo <= d.hi).all() and (d.se > 0).all()
+    assert np.isfinite(d[["truth", "m", "y"]]).all().all()
+    d["withheld"] = d.reason.notna()
+    d["reference_withheld"] = d.reference_reason.notna()
+    for absent, fields in [
+        (d.withheld, ["se", "lo", "hi"]),
+        (d.reference_withheld, ["l0", "h0"]),
+    ]:
+        assert d.loc[absent, fields].isna().all().all()
+        given = d.loc[~absent, fields]
+        assert np.isfinite(given).all().all() and (given.iloc[:, -2] <= given.iloc[:, -1]).all()
+    assert np.isfinite(d.loc[~d.withheld, "psi"]).all() and (d.loc[~d.withheld, "se"] > 0).all()
     d["hit"] = d.truth.between(d.lo, d.hi)
-    assert np.isfinite(d[["l0", "h0"]]).all().all() and (d.l0 <= d.h0).all()
     d["basehit"] = d.truth.between(d.l0, d.h0)
     for name, l, h in [("width", d.lo, d.hi), ("base", d.l0, d.h0)]:
         d[name] = h - l
@@ -284,6 +360,8 @@ def merge(root):
         tab = d.groupby(["j", "k", *groups], dropna=False).agg(
             count=("hit", "size"),
             coverage=("hit", "mean"),
+            withheld=("withheld", "sum"),
+            reference_withheld=("reference_withheld", "sum"),
             below=("below", "mean"),
             above=("above", "mean"),
             old=("basehit", "mean"),
@@ -297,9 +375,9 @@ def merge(root):
         )
         tab["ratio"] = tab.std_error / tab.sd
         tab.to_csv(root / f"{filename}.csv")
-    d.groupby(["j", "k", "status", "notes", "marks"], dropna=False).size().to_csv(
-        root / "status.csv"
-    )
+    d.groupby(
+        ["j", "k", "status", "notes", "marks", "reason", "reference_reason"], dropna=False
+    ).size().to_csv(root / "status.csv")
     d.to_parquet(root / "rows.parquet", index=False)
     v = d.groupby(["j", "k"]).hit.sum().unstack()
     v.to_csv(root / "hits.csv")
@@ -334,7 +412,7 @@ def merge(root):
         },
     }
     (root / "manifest.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
-    verdict(v)
+    verdict(v, d.groupby(["j", "k"]).withheld.sum().unstack())
 
 
 if __name__ == "__main__":
