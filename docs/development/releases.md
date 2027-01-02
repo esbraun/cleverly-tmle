@@ -27,6 +27,14 @@ so you can check the predictions and refit. Estimates and intervals stay the sam
 Ratios of policies that share rows can now have wider, asymmetric intervals.
 Attributable risks and fractions, indirect mediation effects and incremental
 mediation effects also account for outcomes that few rows decide.
+
+The interval of a binary population attributable fraction now widens for independent rows
+when nobody in a [group has an observed outcome](../technical-reference/policy-ratio-interval.md#what-changed-for-the-population-attributable-fraction),
+or when all its observed outcomes agree. Limits can become several times wider, and the
+point estimate stays the same. Refit saved analyses to obtain them. A small group that shows
+both outcomes among very few responders gets no extra width, so its interval can be far too
+short.
+
 For binary outcomes, [missingness tilts](../technical-reference/validation-methods.md#targeted-missingness-tilt)
 now give limits for attributable risk and fraction where the table used to say
 “Missing limits”. Points stay fixed. Existing intervals can widen by more than
