@@ -885,7 +885,7 @@ AREAS: tuple[Area, ...] = (
             UG + "capabilities.md",
             TR + "evidence.md",
         ),
-        guards=("tests/unit/test_method_evidence.py",),
+        guards=("tests/unit/test_method_evidence.py", "tests/unit/test_property_runner_smoke.py"),
     ),
     # ---- contributor tooling ----------------------------------------------------------------
     _area(

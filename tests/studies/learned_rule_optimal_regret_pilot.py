@@ -187,7 +187,10 @@ def summarize(directory: Path) -> pd.DataFrame:
     missing = [part for part in parts() if not part_path(directory, *part).exists()]
     if missing:
         raise FileNotFoundError(f"{len(missing)} parts are missing, the first {missing[0]}")
-    rows = pd.concat([pd.read_parquet(part_path(directory, *part)) for part in parts()])
+    batches = [pd.read_parquet(part_path(directory, *part)) for part in parts()]
+    if len({"withheld" in batch for batch in batches}) > 1:
+        raise ValueError("mixed pilot schemas")
+    rows = pd.concat(batches)
     if rows["code"].nunique() != 1:
         raise ValueError(f"the parts ran different code: {sorted(rows['code'].unique())}")
     return pd.DataFrame(

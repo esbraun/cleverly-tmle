@@ -33,7 +33,7 @@ from cleverly.learners import ParametricMechanism, ParametricOutcome
 from cleverly.learners.parametric import OutcomeFeatures
 from cleverly.utils.bounds import OutcomeFloor
 from tests.studies import oat_per_arm_laws as laws
-from tests.studies.oat_parametric_quadrature import _solve_fluctuation
+from tests.studies.oat_parametric_quadrature import _coordinates, _solve_fluctuation
 
 ALPHA = 0.9995
 """cleverly's default shrinkage bound."""
@@ -383,16 +383,17 @@ def population_fit(
         level = logit(np.clip(q, 1.0 - alpha, alpha))
         eps = _solve_fluctuation(indicator, cells.outcome, level, clever, share, alpha)
         targeted = np.clip(expit(level + eps * clever), 1.0 - alpha, alpha)
+        basis, derivative, gamma = _coordinates(template, mechanism)
         designs.append(
             ArmDesign(
                 features=x_arm,
                 indicator=indicator,
-                basis=template.design_matrix,
-                basis_derivative=template.derivative,
+                basis=basis,
+                basis_derivative=derivative,
                 bounds=bounds,
             )
         )
-        gammas.append(mechanism.coef_)
+        gammas.append(gamma)
         epsilons.append(eps)
         psis.append(float(share @ targeted))
         clipped.append(float(share @ ((g <= bounds[0]) | (g >= bounds[1]))))
