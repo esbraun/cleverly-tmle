@@ -2087,6 +2087,16 @@ def _resolve_mtp_node(
             regimen=regimen.label,
             atoms=data.component_atoms(time),
         )
+        from ..interventions.policy import check_excluded_cells
+
+        check_excluded_cells(
+            data.node_components(time),
+            data.node_values(time),
+            joint,
+            reachable,
+            data.weights,
+            where,
+        )
         weights = np.array([probability for probability, _ in joint])
         carry = np.where(reachable[:, None], np.tile(weights, (data.n, 1)), 0.0)
         return carry, tuple(values for _, values in joint), None

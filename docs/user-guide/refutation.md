@@ -582,9 +582,12 @@ their rows. The report prints the full-data estimate beside the sampled one for 
 A sampled result answers a narrower question: did the same analysis, run on these units, pass? It is
 a test of the analysis at the smaller size, so it can miss a problem that only shows with more data,
 and another seed draws other units. The pass or fail rules are the ones for a fit of the sampled
-size, so a sample below the size a rule was checked at prints no verdict. A sample that loses a
-treatment level or a subgroup (stratum) is refused, and one where a covariate becomes constant
-prints its numbers without a verdict. A limit of at least the fit's unit count changes nothing.
+size, so a sample below the size a rule was checked at prints no verdict.
+
+Only rows with positive weight count when checking what the sample contains. If it loses a
+treatment group, a subgroup (stratum), or a combination of categories that a policy needs,
+increase `sample_limit` or use all the data. If a predictor becomes constant, the report
+shows the numbers without a verdict. A limit of at least the fit's unit count changes nothing.
 `planned_refits(sample_limit=...)` counts the one extra refit of the sample. [The technical
 reference](../technical-reference/validation-methods.md#refutation-operations) gives the exact
 statement.

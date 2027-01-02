@@ -642,6 +642,15 @@ gives the stacked update and the whole-sample plug-in. The
 
 ### Weights, strata, and clusters
 
+A stratum estimate embedded in the full fit shares the fit's positive row count with
+other estimates, including rows outside the stratum. A separate subset fit counts its
+own rows. Each bootstrap refit counts positive-weight occurrences, including repeats.
+A saved estimate retains the count for [covariances and contrasts](inference.md#influence-curve-variance).
+
+Deleting zero-weight rows before fitting can change folds, penalty strength, tree sizes
+or internal cross-validation. For an analysis on the reduced data, remove those rows
+before generating splits. Check that the learners handle the weights as intended.
+
 For a discrete point treatment, an arm held only by rows of weight zero cannot identify
 its counterfactual mean. The fit raises `DataError` before fitting a learner. The check
 uses the original arm labels and covers references, requested strata, training sets in

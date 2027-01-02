@@ -974,6 +974,7 @@ def stratum_mixture(
         folds=record,
         n=data.n,
         n_clusters=data.n,
+        positive_count=int(np.count_nonzero(weights)),
         scale=parts[0].scale,
         alpha=alpha,
         # The variance is the raw second moment of the mixed curve, the fold-evaluated rule's

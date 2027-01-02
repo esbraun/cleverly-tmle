@@ -1762,8 +1762,12 @@ Each outer fold checks its own training rows. The pooled check reads the regress
 stitched across held-out rows, so one constant training fold need not make the node constant.
 An intercept fluctuation skips the solve only if the initial predictions also equal the
 endpoint on the positive-weight rows of that solve. A replicate refit uses its own weights.
-Rows of weight zero stay in the panel, so deleting them can change the split and the
-finite-sample variance correction.
+Rows of weight zero stay in the panel, so deleting them can change the split.
+The [variance correction](inference.md#influence-curve-variance), follower counts,
+overlap shares, SDR target ranges and bounds check on declared chances use positive
+observation weights. A mixed policy that declares an identity on every active branch
+has treatment ratio exactly one where supported, before bounding the categorical
+factor and accounting for censoring. A computed ratio close to one can still be trimmed.
 
 | case | result |
 | --- | --- |

@@ -326,6 +326,8 @@ def _degenerate(blocks: list[Block], rows: np.ndarray | None) -> list[str]:
     """
     found: list[str] = []
     for columns, present in blocks:
+        if not columns:
+            continue
         keep = np.ones(columns[0][1].size, dtype=bool) if present is None else present.copy()
         if rows is not None:
             chosen = np.zeros(keep.size, dtype=bool)
@@ -367,12 +369,7 @@ def _discrete_columns(data: Any) -> list[tuple[str, np.ndarray]]:
     if kind == "continuous":
         return []
     if kind == "vector":
-        components = np.asarray(data.treatment_components, dtype=float)
-        return [
-            (f" at component {index + 1}", components[:, index])
-            for index, levels in enumerate(data.component_levels)
-            if levels
-        ]
+        return []
     if not hasattr(data, "node_kind"):
         return [("", np.asarray(data.treatment, dtype=float))]
     treatment = np.asarray(data.treatment, dtype=float).reshape(data.n, -1)
@@ -381,17 +378,92 @@ def _discrete_columns(data: Any) -> list[tuple[str, np.ndarray]]:
         node = data.node_kind(time)
         if node == "categorical":
             columns.append((f" at node {time}", treatment[:, time - 1]))
-        elif node == "mixed":
-            values = np.asarray(data.node_values(time), dtype=float)
-            columns += [
-                (f" at node {time}, component {index + 1}", values[:, index])
-                for index, levels in enumerate(data.component_levels[time - 1])
-                if levels
-            ]
     return columns
 
 
-def check_sample(data: Any, rows: np.ndarray) -> tuple[str, ...]:
+def _requests(result: Any, rows: np.ndarray, time: int | None) -> Any:
+    """Yield each policy's assignments at sampled histories it owns."""
+    from ..interventions.policy import joint_branches
+
+    for draw in result.repeats:
+        if time is None:
+            policies = draw.nuisance.policies
+            if policies is None:
+                continue
+            for index, name in enumerate(policies.names):
+                active = (
+                    [index]
+                    if policies.mixing is None
+                    else np.flatnonzero(policies.mixing[index] > 0)
+                )
+                for branch in active:
+                    own = (
+                        rows
+                        if policies.component_rows is None
+                        else rows[policies.component_rows[rows, branch]]
+                    )
+                    yield name, policies.shifted[own, branch]
+        else:
+            for plan in draw.replay_recipe.plans:
+                sources = enumerate(plan.fold_plans) if plan.fold_average else [(None, plan)]
+                for fold, source in sources:
+                    targets = source.carry_targets(time)
+                    if not targets:
+                        continue
+                    own = (
+                        rows
+                        if fold is None
+                        else rows[np.asarray(plan.folds.assignment)[rows] == fold]
+                    )
+                    node = source.regimen.plan[time - 1]
+                    for (probability, _), values in zip(joint_branches(node), targets, strict=True):
+                        if probability > 0:
+                            yield plan.label, values[own]
+
+
+def _check_tuples(result: Any, full: np.ndarray, rows: np.ndarray) -> None:
+    """Compare categorical cells at each mixed node separately."""
+    data = result.data
+    times: list[int | None] = []
+    if getattr(data, "treatment_kind", None) == "vector":
+        times.append(None)
+    elif hasattr(data, "node_kind"):
+        times.extend(t for t in range(1, data.n_times + 1) if data.node_kind(t) == "mixed")
+    for time in times:
+        if time is None:
+            names, levels = data.component_names, data.component_levels
+            values = data.treatment_components
+            eligible = np.ones(data.n, dtype=bool)
+        else:
+            names, levels = data.component_names(time), data.component_levels[time - 1]
+            values = data.node_values(time)
+            eligible = data.uncensored_through(time - 1) & data.event_free_through(time - 1)
+        columns = [i for i, labels in enumerate(levels) if labels]
+        if not columns:
+            continue
+        cells = np.asarray(values)[:, columns]
+        eligible = eligible & np.isfinite(cells).all(axis=1)
+        sample = rows[eligible[rows]]
+        lost = set(map(tuple, cells[full[eligible[full]]])) - set(map(tuple, cells[sample]))
+        if not lost:
+            continue
+        required: dict[tuple[Any, ...], str] = {}
+        for name, assignments in _requests(result, sample, time):
+            for cell in lost.intersection(map(tuple, assignments[:, columns])):
+                required.setdefault(cell, name)
+        if required:
+            cell = min(required)
+            labels = ", ".join(
+                f"{names[j]}={levels[j][int(code)]}" for j, code in zip(columns, cell, strict=True)
+            )
+            suffix = "" if time is None else f" at node {time}"
+            raise DataError(
+                f"The sample lacks treatment combination ({labels}) required by "
+                f"policy {required[cell]!r}{suffix}. Ask for a larger sample_limit."
+            )
+
+
+def check_sample(result: Any, rows: np.ndarray) -> tuple[str, ...]:
     """Refuse a sample that loses a treatment level or stratum; list softer departures.
 
     A sample that loses an arm or a stratum is a sample on which the fit's estimand is not
@@ -402,8 +474,8 @@ def check_sample(data: Any, rows: np.ndarray) -> tuple[str, ...]:
 
     Parameters
     ----------
-    data : Any
-        The fit's data.
+    result : Any
+        The original fit.
     rows : numpy.ndarray
         The sampled rows.
 
@@ -417,8 +489,16 @@ def check_sample(data: Any, rows: np.ndarray) -> tuple[str, ...]:
     DataError
         When the sample holds no unit of a treatment level or stratum the fit holds.
     """
+    data = result.data
+    weights = getattr(data, "weights", None)
+    positive = np.ones(data.n, dtype=bool) if weights is None else np.asarray(weights) > 0
+    retained = np.flatnonzero(positive)
+    rows = rows[positive[rows]]
+    if not rows.size:
+        raise DataError("weights sum to zero, so there is no effective sample size")
+    _check_tuples(result, retained, rows)
     for where, column in _discrete_columns(data):
-        (full,), (part,) = _levels(column, None), _levels(column, rows)
+        (full,), (part,) = _levels(column, retained), _levels(column, rows)
         lost = sorted(full - part)
         if lost:
             raise DataError(
@@ -428,14 +508,14 @@ def check_sample(data: Any, rows: np.ndarray) -> tuple[str, ...]:
             )
     strata = getattr(data, "strata", None)
     if strata is not None:
-        for full, part in zip(_levels(strata, None), _levels(strata, rows), strict=True):
+        for full, part in zip(_levels(strata, retained), _levels(strata, rows), strict=True):
             if full - part:
                 raise DataError(
                     "the sample holds no unit of a stratum the fit holds, so that stratum's "
                     "estimate is not defined on it. Raise sample_limit, or refute the full data."
                 )
     blocks = _blocks(data)
-    before = set(_degenerate(blocks, None))
+    before = set(_degenerate(blocks, retained))
     return tuple(item for item in _degenerate(blocks, rows) if item not in before)
 
 

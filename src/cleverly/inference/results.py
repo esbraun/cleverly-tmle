@@ -912,6 +912,12 @@ def leverage_scaled(
     return np.asarray(covariance * np.outer(scale, scale), dtype=float)
 
 
+def _joint_count(inputs: Iterable[ParameterEstimate]) -> int | None:
+    """Use the common count of a joint fit. Keep the stored-length rule for mixed counts."""
+    counts = {item.positive_count if item.positive_count is not None else item.n for item in inputs}
+    return counts.pop() if len(counts) == 1 else None
+
+
 def _rule_covariance(
     estimates: Mapping[str, ParameterEstimate],
     chosen: Sequence[str],
@@ -988,7 +994,10 @@ def _rule_covariance(
         terms = [_estimate_terms(estimates[name], cluster).variance for name in chosen]
         return terms_covariance(np.column_stack(terms), curves.shape[0])
     return influence_covariance(
-        curves, cluster=cluster, centring=_centrings(estimates, chosen, curves.shape[0])
+        curves,
+        positive_count=_joint_count(estimates[name] for name in chosen),
+        cluster=cluster,
+        centring=_centrings(estimates, chosen, curves.shape[0]),
     )
 
 
@@ -1398,6 +1407,7 @@ def smooth_contrast(
         **omission,
         folds=folds,
         n=n,
+        positive_count=_joint_count(inputs),
         cluster=cluster,
         scale=scale,
         alpha=alpha,
@@ -1526,7 +1536,7 @@ def _derived_omission(
         if item.omitted_curve is not None and slope * item.reported_slope != 0.0
     ]
     omitted = combined_omission(parts)
-    ratio = omitted_ratio(curve, omitted, cluster, centring)
+    ratio = omitted_ratio(curve, omitted, cluster, centring, _joint_count(inputs))
     # The errors of the inputs add with the absolute slopes, and the sum is then read in the
     # result's own standard error: a difference can have a smaller one than either level.  An
     # input without a reach leaves the result without one, unless its slope is 0.
@@ -1535,7 +1545,7 @@ def _derived_omission(
         for slope, item in zip(slopes, inputs, strict=True)
         if item.omission_error and slope * item.reported_slope != 0.0
     )
-    reach = omission_reach(error, curve, cluster, centring)
+    reach = omission_reach(error, curve, cluster, centring, _joint_count(inputs))
     if bound_hides(ratio, reach):
         status = precedent_status((status, TRUNCATED_CUMULATIVE_STATUS))
     return {
@@ -1760,6 +1770,7 @@ def transform_estimate(
         folds=None if estimate.folds is None else estimate.folds.scaled(slope),
         **carried,
         n=estimate.n,
+        positive_count=estimate.positive_count,
         cluster=cluster,
         scale=estimate.scale,
         alpha=estimate.alpha,
@@ -2524,6 +2535,7 @@ def ratio_contrast(
         **omission,
         folds=combine_folds(list(zip(curve_slopes, (top, bottom), strict=True)), chosen),
         n=n,
+        positive_count=_joint_count((top, bottom)),
         cluster=cluster,
         scale="ratio",
         alpha=alpha,

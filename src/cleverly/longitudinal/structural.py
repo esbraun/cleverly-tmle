@@ -3359,6 +3359,7 @@ class StructuralNestedMean:
                 value,
                 curve,
                 n=data.n,
+                positive_count=int(np.count_nonzero(data.weights)),
                 cluster=data.cluster,
                 scale=scale,
                 alpha=self.alpha_sig,

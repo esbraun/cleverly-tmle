@@ -5652,6 +5652,28 @@ def plan_vector_density(
     )
 
 
+def check_excluded_cells(
+    components: Sequence[JointComponent],
+    natural: FloatArray,
+    assigned: Sequence[tuple[float, FloatArray]],
+    rows: BoolArray,
+    weights: FloatArray,
+    where: str,
+) -> None:
+    """Refuse required categorical tuples held exclusively at zero weight."""
+    columns = [j for j, item in enumerate(components) if not item.continuous]
+    if not columns or not np.any(rows & (weights == 0)):
+        return
+    keep = rows & (weights > 0)
+    cells = natural[:, columns]
+    excluded = set(map(tuple, cells[rows])) - set(map(tuple, cells[keep]))
+    for probability, values in assigned:
+        if probability > 0 and excluded.intersection(map(tuple, values[keep][:, columns])):
+            raise DataError(
+                f"{where} requires a treatment combination held only by rows of weight zero"
+            )
+
+
 def _vector_setup(declared: tuple[object, ...], data: CausalData) -> _VectorSetup:
     """Apply each joint policy to a point vector treatment, with the observed-frame checks."""
     assert data.treatment_components is not None
@@ -5686,6 +5708,7 @@ def _vector_setup(declared: tuple[object, ...], data: CausalData) -> _VectorSetu
             supports=data.component_supports,
             atoms=data.component_atoms,
         )
+        check_excluded_cells(components, natural, evaluated, everyone, data.weights, where)
         for (probability, values), (_, mapping) in zip(
             evaluated, joint_branches(policy), strict=True
         ):

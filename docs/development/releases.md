@@ -6,6 +6,12 @@ standards behind this process.
 
 ## Next release
 
+Weighted fits now count positive weights for the finite-sample correction to standard
+errors. Longitudinal fits also exclude zero weights from follower and overlap summaries
+and checks on declared probabilities. A mixed policy that leaves treatment unchanged
+by declaration avoids spurious ratio trimming. [Sampled refutation](../user-guide/refutation.md#refute-a-sample-of-a-large-fit)
+checks the combinations of categories a policy needs on the sample.
+
 A weighted point-treatment fit now stops before training if a requested treatment group
 has only rows of weight zero. Previously it could report a mean and interval based on
 extrapolation alone. The error names the group and, where relevant, its stratum or training

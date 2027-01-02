@@ -662,6 +662,10 @@ Sampling weights change the population represented by the empirical distribution
 weights change the definition of the projection. Clever covariates weight observations inside an
 estimating equation. These three roles are deliberately separate.
 
+The standard error counts only rows with positive weight for its small-sample correction.
+If zero weights mark people outside a survey subgroup, check whether your analysis needs
+[replicate weights](../technical-reference/replicate-weights.md) for the full survey design.
+
 For a point treatment, check that each treatment group you want to compare has at least
 one row with positive weight. Include the reference group. If you request separate results
 by stratum, check each stratum too. For example, if every patient who received treatment B

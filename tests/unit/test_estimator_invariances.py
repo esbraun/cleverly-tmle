@@ -30,12 +30,6 @@ from cleverly import msm
 from cleverly.bases import Additive, Cosine, Linear, Modifiers, Sieve
 from cleverly.estimators.dose_response import DoseResponse
 from cleverly.exceptions import CapabilityError, ConvergenceWarning, DataError
-from cleverly.inference.influence import (
-    _range_logit_limits,
-    implied_correlation,
-    make_estimate,
-    mover_ci,
-)
 from cleverly.learners import GLM, random_partition
 from cleverly.learners.crossfit import Folds
 from cleverly.methods import CollaborativeTMLEMethod, DRTMLEMethod, EPMethod
@@ -925,58 +919,6 @@ def values(e):
     return np.array([e.psi]), tuple(reasons)
 
 
-def mover(e, multiplier):
-    one, zero = e.components
-
-    def limits(arm):
-        return _range_logit_limits(
-            arm.psi, e._arm_std_error(arm) * multiplier, e.alpha, df=e._mover_arm_df(arm)
-        )
-
-    rho = implied_correlation(e._default_variance(), e._arm_variance(one), e._arm_variance(zero))
-    return mover_ci(one.psi, limits(one), zero.psi, limits(zero), correlation=rho)
-
-
-def padded(name, key, e, raw, k):
-    """Predict uncertainty at the padded size from the original influence curve and arms."""
-    n = k + 60
-    psi, se, lo, hi = raw
-    factor = np.sqrt(n * (k - 1) / (k * (n - 1)))
-    # These curves may have nonzero means. Center after padding.
-    if name in ("snmm", "blip_projection", "curve_projection", "dose_response"):
-        curve = np.r_[e.influence_curve * (n / k), np.zeros(60)]
-        assert curve.shape == (n,)
-        if name == "dose_response":
-            prediction = make_estimate(
-                key,
-                psi,
-                curve,
-                n=n,
-                scale="level",
-                alpha=e.alpha,
-                inference=e.inference,
-                support=e.support,
-                rule_widened=False,
-                skew_interval=True,
-            )
-            return values(prediction)[0]
-        predicted = curve.std(ddof=1) / np.sqrt(n)
-        if se == 0:
-            assert predicted == 0
-        else:
-            factor = predicted / se
-    limits = np.array([lo, hi])
-    if e.interval_scale in ("identity", "skew_t"):
-        limits = psi + factor * (limits - psi)
-    elif e.interval_scale == "range_logit":
-        limits = expit(logit(psi) + factor * (logit(limits) - logit(psi)))
-    else:
-        assert e.interval_scale == "mover"
-        np.testing.assert_allclose(mover(e, 1.0), limits, atol=1e-12, rtol=0)
-        limits = mover(e, factor)
-    return np.array([psi, se * factor, *limits])
-
-
 @dataclass
 class Comparison:
     key: str
@@ -1070,8 +1012,14 @@ def compare(name, ch, a, b, inverse, factor=4):
         x, reason = values(e)
         y, other = values(f)
         assert reason == other
-        if ch.startswith("Z") and e.supplies_inference:
-            x = padded(name, key, e, x, len(inverse))
+        if ch.startswith("Z") and f.influence_curve is not None:
+            curve = f.influence_curve
+            excluded = np.setdiff1d(np.arange(len(curve)), inverse)
+            assert len(excluded) == 60
+            np.testing.assert_array_equal(curve[excluded], 0)
+            np.testing.assert_allclose(
+                curve[inverse] / len(curve), e.influence_curve / len(inverse), atol=1e-9, rtol=1e-7
+            )
         if ch in ("Y", "scale"):
             if key.startswith("ey") and ch == "Y":
                 y[0] -= 7
@@ -1113,6 +1061,8 @@ def finish(name, ch, checks):
             ("clustered", "S"),
             ("clustered", "C"),
             ("multi_arm", "A"),
+            ("multi_arm", "Z"),
+            ("clustered", "Z"),
         ]
     ],
 )
@@ -1313,10 +1263,7 @@ def test_X382_deletion(model):
         return expit(logit(psi) + np.array([-1, 1]) * ndtri(0.975) * error / (psi * (1 - psi)))
 
     np.testing.assert_allclose([lo, hi], ci(se), rtol=0, atol=1e-11)
-    corrected = np.sqrt(
-        e.node.node_variance + e.node.influence_variance * (584 / 585) * (468 / 467)
-    )
-    check.expected[1:] = [corrected, *ci(corrected)]
+    assert e.positive_count == f.positive_count == 468
     finish("X382", model, [check])
 
 
