@@ -243,7 +243,7 @@ def test_report():
     assert (estimate_interval(e).lower, estimate_interval(e).upper) == e.ci
     for limit in e.ci:
         assert e.wald_test(null=limit).pvalue == pytest.approx(e.alpha)
-    again = _refit_bound(r, r.repeats[0], (0.05, 1.0)).estimates[KEY]
+    again = _refit_bound(r, r._repeats[0], (0.05, 1.0)).estimates[KEY]
     assert again.ci == e.ci
     names = [KEY, "ey_regimen[never]"]
     pair = r["ate_regimen[rule vs never]"]
@@ -307,7 +307,7 @@ def test_retarget_from_repeats():
     result = est.fit(example(), outcome="Y", treatment="A", covariates=["W"]).single()
     key = "ey_regime[rule]"
     assert not result[key].supplies_inference
-    for draw in result.repeats:
+    for draw in result._repeats:
         replay, _ = est.retarget(result.data, draw.nuisance, estimands=["ey_regime"])
         assert replay[key].inference == result[key].inference == "constant_arm_cell_plugin"
 
@@ -316,8 +316,8 @@ def test_invalid_saved_mean():
     r = fit(example())
     e = r[KEY]
     object.__setattr__(e, "_added", 99.0)
-    object.__setattr__(r.repeats[0].estimates[KEY], "_added", 99.0)
-    assert loads(dumps(r)).repeats[0].estimates[KEY]._added < 1
+    object.__setattr__(r._repeats[0].estimates[KEY], "_added", 99.0)
+    assert loads(dumps(r))._repeats[0].estimates[KEY]._added < 1
     assert loads(dumps(r))[KEY].ci == pytest.approx((0.368968, 0.466183), abs=1e-6)
     object.__setattr__(e, "_record", None)
     assert loads(dumps(r))[KEY].inference == "constant_node_plugin"
@@ -363,7 +363,7 @@ def test_uncorrected_rule_mean():
 
     result = loads(dumps(point(example()).single()))
     e = result["ey_regime[rule]"]
-    draw = result.repeats[0]
+    draw = result._repeats[0]
     replay, _ = result.estimator.retarget(result.data, draw.nuisance, estimands=["ey_regime"])
     raw, record = without_leverage(e)
     # A direct retarget applies the correction once, as the fit does.

@@ -253,7 +253,7 @@ def _read(source: IO[bytes], *, operation: str) -> Any:
         from .base import TMLEResult
 
         if isinstance(result, TMLEResult | LongitudinalResult):
-            for report in (result, *result.repeats):
+            for report in (result, *result._repeats):
                 if report.estimates is None:
                     continue
                 for name, item in report.estimates.items():
