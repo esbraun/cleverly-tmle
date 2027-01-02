@@ -236,7 +236,7 @@ def _exact(value: Any, seen: frozenset[int]) -> Any:
     if value is None or isinstance(value, (str, int, float, bool)):
         # ``bool`` and ``int`` are written apart by JSON; a float keeps its round-trip repr.
         return value
-    if isinstance(value, bytes):
+    if type(value) is bytes:
         return {"bytes": hashlib.sha256(value).hexdigest()}
     if isinstance(value, np.generic):
         return _generic_key(value)

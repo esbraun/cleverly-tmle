@@ -8,6 +8,7 @@ import pytest
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly.interventions import Incremental
+from cleverly.learners._sklearn_logistic import logistic_regression
 from cleverly.longitudinal import IPSI, LTMLE, SDR, DynamicRegimen
 from cleverly.msm import MSM
 
@@ -606,7 +607,7 @@ def test_jackknife_keeps_level_withheld(projected):
         n_folds=1,
         random_state=0,
         outcome_learner=LinearRegression(),
-        treatment_learner=LogisticRegression(C=np.inf),
+        treatment_learner=logistic_regression(C=np.inf),
         q_bounds=(-1.0, 12.0),
         cluster_variance="jackknife",
         **kwargs,
