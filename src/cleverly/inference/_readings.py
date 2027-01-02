@@ -130,9 +130,15 @@ def read_record(
     prior = pop.weights
     visits = []
     if record.representer is not None or any(node.continuous for node in pop.nodes):
-        return [], [f"poor_overlap not checked for {where}. No expected count exists."]
+        return [], [
+            f"poor_overlap not checked for {where}. No expected count exists.",
+            f"limits_bind not checked for {where}.",
+        ]
     if not record.chances:
-        return [], [f"poor_overlap not checked for {where}."]
+        return [], [
+            f"poor_overlap not checked for {where}.",
+            f"limits_bind not checked for {where}.",
+        ]
     for k, (node, chance) in enumerate(zip(pop.nodes, record.chances, strict=False)):
         place = f"{where} up to visit {k + 1}" if longitudinal else where
         live = node.active & (prior > 0)

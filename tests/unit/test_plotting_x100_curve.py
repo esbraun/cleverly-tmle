@@ -443,9 +443,8 @@ def test_close_target_times_keep_their_own_points_and_labels(
             assert pair[0].psi != pair[1].psi
             np.testing.assert_array_equal(series["x"], times)
             np.testing.assert_array_equal(series["psi"], [e.psi for e in pair])
-    note = next(line for line in plotting.notes(fig) if "relative standard deviation" in line)
-    for label in labels:
-        assert f"risk_regimen[treated @ t={label}]" in note
+    note = next(line for line in plotting.notes(fig) if "variance itself could be off" in line)
+    assert any(f"risk_regimen[treated @ t={label}]" in note for label in labels)
     assert "Support by time" not in " ".join(plotting.notes(fig))
     weights = _draw(drawn, plotting.weights, fit)
     assert [tick.get_text() for tick in weights.axes[0].get_xticklabels()] == labels

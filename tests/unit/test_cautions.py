@@ -2223,7 +2223,10 @@ def test_actual_fit_summaries_cover_the_vocabulary():
         for item in fit.estimates.values():
             for c in item.cautions:
                 seen.add(c.code)
-                assert c.advice() in text
+                # The width warning carries the advice of an estimate that it names.
+                assert c.advice() in text or (
+                    c.code == "same_rows" and "too many columns for the rows" in text
+                )
         note = fit.summary().note("interval_assumptions").text
         for sentence in note.splitlines():
             if ":" not in sentence or sentence.startswith("Assumptions:"):

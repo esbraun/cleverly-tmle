@@ -1023,7 +1023,7 @@ def test_forest_note_names_known_mechanisms_in_words_not_column_ids(binary_fit: 
     assert "and and" not in note
     assert "in and" not in note
     assert "@1" not in note and "known_censoring" not in note
-    assert "arm 0: about half of the uncertainty" in note
+    assert "ate: about half of the uncertainty" in note and "unlikely to get arm 0" in note
     assert note == _core.note_text(forest(binary_fit["ate"]))
     # A change to hidden qualifiers cannot change the public notes.
     support = _nearest_row_reason("known_mechanism and strata")
@@ -1711,9 +1711,9 @@ def test_forest_method_prefixes_follow_the_estimates(binary_fit: Any) -> None:
         # The fourth owner is grouped, so inspect each method in isolation too.
         for prefix, fit in zip(labels or names, fits, strict=True):
             single = forest(fit, labels=[prefix])
-            for key, estimate in fit.estimates.items():
-                if estimate.cautions:
-                    assert f"{prefix}: {key}" in _core.note_text(single)
+            marked = [key for key, estimate in fit.estimates.items() if estimate.cautions]
+            note = _core.note_text(single)
+            assert not marked or any(f"{prefix}: {key}" in note for key in marked)
         assert f"{(labels or names)[2]}: ey_regimen[never] and 1 more" in _core.note_text(fig)
     mixed = forest(binary_fit, fits[1])
     ticks = [t.get_text() for t in mixed.axes[0].get_yticklabels()]

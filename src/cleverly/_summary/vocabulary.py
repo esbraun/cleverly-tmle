@@ -480,7 +480,6 @@ NOTE_CODES: Mapping[str, NoteKind] = MappingProxyType(
         "fold_covariance": "note",
         "repeated_splits": "note",
         "simultaneous_bands": "note",
-        "dose_few_rows": "note",
         "dose_past_band": "note",
         "bootstrap_diagnostic": "note",
         "score_unsolved": "warning",
@@ -893,10 +892,6 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "targets. A fixed rule's value has the same target in every split. Its {spread} "
             "starts from each observation's contribution to the estimate, averaged over the "
             "splits."
-        ),
-        "dose_few_rows": (
-            "Fewer than {floor} effective rows contribute to the dose window for {names}. "
-            "More observations near the dose can help."
         ),
         "dose_past_band": (
             "At {names} the row's own interval reaches past the simultaneous band on at least "
@@ -5369,28 +5364,6 @@ EFFECT_CURVE_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
     }
 )
 NOTE_TEXTS = MappingProxyType({**NOTE_TEXTS, **EFFECT_CURVE_NOTE_TEXTS})
-
-#: The ``{coverage}`` sentence of the ``curve_band`` note when the band reads ``supported``: a
-#: registered study measured its joint coverage in this configuration.
-CURVE_BAND_MEASURED: Final = (
-    "A registered study measures its joint coverage in this kind of fit, with {kind} "
-    "multipliers and {draws} draws."
-)
-
-#: The clause both readings of an unmeasured band open with, naming its configuration.
-_CURVE_BAND_UNMEASURED_CLAUSE: Final = (
-    "No registered study measures its joint coverage in this kind of fit with {kind} "
-    "multipliers and {draws} draws"
-)
-
-#: The ``{coverage}`` sentence when it does not, naming the band's configuration.
-CURVE_BAND_UNMEASURED: Final = (
-    f"{_CURVE_BAND_UNMEASURED_CLAUSE}, so the status above covers the coefficients and not "
-    "the band."
-)
-
-#: The same sentence in the band note of ``curve.plot()``, which prints no status line.
-CURVE_BAND_UNMEASURED_FIGURE: Final = f"{_CURVE_BAND_UNMEASURED_CLAUSE}, so check its assumptions."
 
 # ------------------------------------------------------------ targeting curves (X92 PR-5)
 

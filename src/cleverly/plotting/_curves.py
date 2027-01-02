@@ -2458,9 +2458,8 @@ def _effect_curve(
     rug_limit: int | None = None,
 ) -> Figure:
     from .._inference_status import supplies_inference
-    from .._summary import vocabulary
     from .._summary._effect_curve import (
-        band_coverage,
+        band_draws,
         coefficient_count_notes,
         few_units_text,
     )
@@ -2649,7 +2648,7 @@ def _effect_curve(
                 f"The band holds jointly at {_core.level_text(1.0 - float(band.alpha))} over the "
                 f"{int(np.asarray(band.estimate).size)} declared grid points, with critical value "
                 f"{band.critical_value:.3f}. "
-                + band_coverage(band, unmeasured=vocabulary.CURVE_BAND_UNMEASURED_FIGURE)
+                + band_draws(band)
                 + " Brackets mark it at those points only; nothing is drawn between them."
             )
     if not projection:

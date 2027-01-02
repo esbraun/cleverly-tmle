@@ -18,7 +18,6 @@ import pytest
 
 from cleverly import CausalStudy
 from cleverly import _support as support_module
-from cleverly._summary import vocabulary
 from tests.studies import conditional_projection as projection
 
 GRID = {"W1": np.linspace(-0.8, 0.8, 5), "W3": np.zeros(5)}
@@ -110,13 +109,7 @@ def _band_note(curve: Any) -> str:
     return next(note.text for note in curve.summary().notes if note.code == "curve_band")
 
 
-def test_the_note_names_the_configuration_of_an_unmeasured_band() -> None:
-    text = _band_note(_pooled().effect_curve(grid=GRID, random_state=0))
-    assert text.endswith(vocabulary.CURVE_BAND_UNMEASURED.format(kind="rademacher", draws="1,000"))
-    assert "No registered study measures its joint coverage" in text
-
-
-def test_the_note_of_a_measured_band_says_so() -> None:
-    text = _band_note(_fit().effect_curve(grid=GRID, random_state=0))
-    assert "No registered study" not in text
-    assert text.endswith(vocabulary.CURVE_BAND_MEASURED.format(kind="rademacher", draws="1,000"))
+@pytest.mark.parametrize("build", [_fit, _pooled])
+def test_the_note_states_the_draws_and_no_study(build: Any) -> None:
+    text = _band_note(build().effect_curve(grid=GRID, random_state=0))
+    assert text.endswith("The band uses 1,000 rademacher draws.")

@@ -14657,7 +14657,7 @@ def _point_findings(
                     se = 0.0
                     overlap_se = None
                     if conditioning is not None and code is not None:
-                        where += f", for the people of {arm_name(data.arm_label(conditioning))}"
+                        where += f" among the people of {arm_name(data.arm_label(conditioning))}"
                         own = ctx.treatment == conditioning
                         mass = np.average(own, weights=ctx.weights)
                         score = nuisance.propensity.values[

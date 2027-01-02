@@ -429,9 +429,9 @@ def _description(c: Caution, place: str, n: int | None = None) -> str:
         return f"{place or 'this group'} has {count:,.0f} {unit}{below}."
     if c.code == "poor_overlap":
         plan = place.startswith("plan ") or place == "the learned rule"
-        action = (
-            f"follow {place.removeprefix('plan ')}" if plan else f"get {place or 'the treatment'}"
-        )
+        place, _, group = place.partition(" among the people of ")
+        action = f"follow {place}" if plan else f"get {place or 'the treatment'}"
+        whose = f"people of {group}" if group else "people"
         repeat = "follow it" if plan else "get it"
         if line == 1:
             people = (
@@ -441,6 +441,8 @@ def _description(c: Caution, place: str, n: int | None = None) -> str:
             )
             if n and c.share is not None:
                 people = f"About {n * c.share:,.0f} people ({c.share:.1%})"
+            if group:
+                people += f", all in {group},"
             return (
                 f"{people} were so unlikely to {action} that only one person is "
                 f"expected to {repeat} among them. If the effect differs there, this "
@@ -451,7 +453,7 @@ def _description(c: Caution, place: str, n: int | None = None) -> str:
             number = "fewer than 1" if count < 1 else f"only about {count:,.0f}"
             return (
                 "about half of the uncertainty of this estimate comes from "
-                f"people so unlikely to {action} that {number} of "
+                f"{whose} so unlikely to {action} that {number} of "
                 f"them {verb} expected to {repeat}."
             )
     if c.code == "limits_bind" and count is not None:
@@ -524,11 +526,14 @@ def _place(c: Caution, name: str) -> str:
         "boundary node",
     ):
         return ""
+    # A stratum's estimate carries the finding of its coefficient.
+    if "[" in c.where and name.startswith(c.where + "["):
+        return ""
     if c.where.endswith(" arm"):
         return "the smaller arm"
     if c.where.endswith(" leverage"):
         return "the treatment group"
-    return _public(c.where)
+    return _public(c.where).replace(", on the rows of ", " on the rows of ")
 
 
 def _phrase(c: Caution, place: str, n: int | None = None) -> str:
@@ -550,20 +555,20 @@ _SUBJECT: Final = {
 
 
 def _assumption(text: str) -> str:
-    if (
-        text.startswith(("poor_overlap and limits_bind not checked", "poor_overlap not checked"))
-        and "mediator ratio" not in text
-        and "for a score" not in text
-    ):
-        return (
-            "Overlap and the effect of the limits could not be checked for this kind of treatment."
-        )
+    if "mediator ratio" not in text and "for a score" not in text:
+        if text.startswith("poor_overlap and limits_bind not checked"):
+            return "Overlap and the effect of the limits could not be checked."
+        if text.startswith("poor_overlap not checked in full"):
+            return "Overlap could not be checked in full."
+        if text.startswith("poor_overlap not checked"):
+            return "Overlap could not be checked."
     if text.startswith("No outcome bounds were declared."):
         return "No outcome bounds were declared. Unseen extreme values can make the interval miss."
     text = _public(text)
     for code, subject in _SUBJECT.items():
         text = text.replace(code, "the " + subject)
-    return text.replace(" not checked", " could not be checked").replace(" measured ", " had ")
+    text = text.replace(" not checked", " could not be checked").replace(" measured ", " had ")
+    return "The" + text[3:] if text.startswith("the ") else text
 
 
 def export(item: object, prefix: str = "", *, source: str = "") -> dict[str, list]:
@@ -740,22 +745,26 @@ def lines(
         if c.where.startswith("plan ") and code in ("few_events", "poor_overlap", "limits_bind"):
             plans = list(
                 dict.fromkeys(
-                    item.where[5:].rsplit(" up to visit ", 1)[0]
+                    item.where.rsplit(" up to visit ", 1)[0]
                     if code == "poor_overlap"
-                    else item.where[5:]
+                    else item.where
                     for _, item in rows
                     if item.where.startswith("plan ")
                 )
             )
-            if plans and len(by_name) > 1:
+            # A figure's rows start with the method, which a plan's name would drop.
+            if plans and len(by_name) > 1 and not any(": " in owner for owner in by_name):
                 names = plans
         plural = len(by_name) > 1
         if len(names) > 1 and sum(map(len, names[:3])) > 72:
             names = [f"{name if name in names else names[0]} and {len(names) - 1} more"]
         if plural:
-            consequence = consequence.replace("Its interval", "Their intervals").replace(
-                "the interval can", "the intervals can"
-            )
+            for one, many in (
+                ("Its interval", "Their intervals"),
+                ("The interval can", "The intervals can"),
+                ("the interval can", "the intervals can"),
+            ):
+                consequence = consequence.replace(one, many)
         text = " ".join(filter(None, (_names(names) + ":", phrase, consequence, advice)))
         if result is not None and not call and code in _CALLS:
             from .validation.interval_check import interval_check_call, interval_check_refusal

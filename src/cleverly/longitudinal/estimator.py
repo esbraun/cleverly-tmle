@@ -18483,7 +18483,13 @@ def _level_findings(
     if record is None:
         record = _regimen_record(data, fit, scaler, mechanism, bounds, populations, plans)
     if record is None:
-        return annotate(estimate, notes=(f"poor_overlap not checked for {where}.",))
+        return annotate(
+            estimate,
+            notes=(
+                f"poor_overlap not checked for {where}.",
+                f"limits_bind not checked for {where}.",
+            ),
+        )
     plan = next((p for p in plans if p.label == fit.regimen.label), None)
     clipped = None
     if plan is not None and mechanism is not None and bounds is not None:
@@ -18502,7 +18508,13 @@ def _level_findings(
     binary = data.family == "binomial" or data.is_survival
     error = unseen_error(scaler.unscale_levels(y[np.isfinite(y)]), binary=binary)
     if error is None:
-        return annotate(estimate, notes=(f"poor_overlap not checked for {where}.",))
+        return annotate(
+            estimate,
+            notes=(
+                f"poor_overlap not checked for {where}.",
+                f"limits_bind not checked for {where}.",
+            ),
+        )
     retained: list[_Reading] = []
     items, notes = read_record(
         record,

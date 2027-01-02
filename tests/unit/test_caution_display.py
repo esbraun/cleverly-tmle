@@ -115,3 +115,40 @@ def test_groups_preserve_measurements():
         assert all(line.count("this note appears") <= 1 for line in lines)
     with pytest.raises(TypeError):
         ca.lines([("row", object())])
+
+
+def test_places_read_as_sentences():
+    from types import SimpleNamespace
+
+    def line(name, *args, **kwargs):
+        item = SimpleNamespace(
+            cautions=[ca.Caution("thin_data", *args, **kwargs)], assumptions=(), n=400
+        )
+        return ca.lines([(name, item)])[0]
+
+    att = ("arm high among the people of arm low",)
+    assert "people of arm low so unlikely to get arm high that" in line(
+        "att", "poor_overlap", 5, 12, *att
+    )
+    assert "(3.5%), all in arm low, were so unlikely to get arm high that" in line(
+        "att", "poor_overlap", 2, 1, *att, share=0.035
+    )
+    assert "unlikely to follow plan never up to visit 2 that" in line(
+        "ey_regimen[never]", "poor_overlap", 5, 12, "plan never up to visit 2"
+    )
+    name = "cate_projection[W1]"
+    assert line(name + "[V=0]", "few_rows", 25, 40, name).startswith(
+        name + "[V=0]: about 25 effective rows decide this estimate"
+    )
+
+
+def test_unchecked_limits_are_not_claimed():
+    from types import SimpleNamespace
+
+    def text(*notes):
+        return ca.lines([("ate", SimpleNamespace(cautions=(), assumptions=notes))])[0]
+
+    overlap = "poor_overlap not checked for plan a. No expected count exists."
+    assert "limits" not in text(overlap)
+    assert "limits" in text(overlap, "limits_bind not checked for plan a.")
+    assert "limits" in text("poor_overlap and limits_bind not checked for iie.")

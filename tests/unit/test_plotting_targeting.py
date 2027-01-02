@@ -219,7 +219,7 @@ def test_withheld_rows_draw_hollow_points_and_say_why(small: Any) -> None:
     assert "Hollow points have no interval: fewer than 50 rows" in text
     assert "assumptions column" in small.summary().note("targeting_withheld").text
     assert "fewer than 50 rows" in small.rows("toc")[0]["assumptions"][0]
-    assert "S, top 0.2 has about 60 effective rows (this note appears below 200)" in text
+    assert "S, top 0.2 has as few as 60 effective rows (this note appears below 200)" in text
     assert not _band_marks(ax)
     assert_no_note_text(ax.figure)
 
