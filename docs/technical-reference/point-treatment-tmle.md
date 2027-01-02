@@ -97,6 +97,22 @@ influence curves include the randomness of that conditioning event. They are not
 different summary label. Positivity is needed at the counterfactual reference arm *within* the
 conditioning population.
 
+**A fitted arm probability of zero.** A `PositivityWarning` names an arm when its fitted
+probability before truncation is exactly zero for every positive-weight row in a group.
+The check uses all rows together unless folds have separate updates or evaluations.
+It checks each baseline stratum separately and uses only phase-two participants in a
+two-phase sample. If the arm has zero probability throughout every repeat, the warning
+gives the total number of rows used once. Otherwise it identifies the affected groups.
+
+A zero on either side of an ATT or ATC comparison can matter, even when both arms have
+observed members. Arm means and other contrasts can also depend heavily on the outcome
+regression because truncation cannot recover variation in treatment probabilities.
+A requested estimate may use none of the predictions for the named arm.
+Even a constant positive prediction can miss confounding without triggering this warning.
+You choose and validate the learners. Check the [held-out treatment predictions](../user-guide/assessment.md#run-one-check-at-a-time)
+with `result.diagnostics.nuisance_models()` on a cross-fitted analysis and refit with a
+different treatment model.
+
 With a declared mechanism, `conditional_form="known_score"` reports the known-score efficient form
 ([known treatment mechanism](#known-treatment-mechanism)).
 
