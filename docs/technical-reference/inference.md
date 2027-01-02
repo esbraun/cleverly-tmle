@@ -2226,12 +2226,13 @@ status on an ordinary row has the same meaning. The [cautions](../user-guide/rea
 When an interval is withheld, the export keeps the reason and the estimate keeps its point value.
 Reading its standard error, interval or p-value raises `CapabilityError`.
 
-A dagger (†) points to a caution. Each line starts with the estimate name followed by a colon.
-Each caution gets one line per estimate. That line names all affected arms or visits together.
-It explains the finding in words and gives each number a subject and a unit.
+A dagger (†) points to a caution. Each sentence is printed once, after the names of all estimates it
+concerns and a colon. It names at most three estimates and counts the rest. Where only the number
+differs between estimates, the line gives the worst one. Each number has a subject and a unit. For
+counts of rows, events and clusters the line also says below which count the note appears.
 
 Look in the export for the code. The summary rounds counts of people, rows, events and clusters to
-whole numbers. The export keeps the exact counts.
+whole numbers. The export keeps the exact count of every estimate.
 
 An asterisk marks withheld inference. A single assumptions note includes any checks that
 could not run. A missing check alone does not add a dagger.

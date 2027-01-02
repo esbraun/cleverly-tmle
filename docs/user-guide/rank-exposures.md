@@ -136,7 +136,8 @@ times the level in every design
 
 Compare your fit with the [method reference](../technical-reference/validation-methods.md#exposure-ranking).
 The cross-fitted study used five folds (`n_folds=5`). Below 4,000 rows, take care
-when reporting the chance of at least one false positive. Max-T family-wise error was 0.08 at 2,000 rows.
+when reporting the chance of at least one false positive. In a study
+with 2,000 rows, these adjusted p-values gave a family-wise error of 0.08 in place of 0.05.
 
 `adjustment="bh"` applies the Benjamini-Hochberg adjustment instead, which aims at the false
 discovery rate. The dagger (†) marks the adjusted p-values as exploratory. The proof needs tests that are independent or

@@ -6730,7 +6730,8 @@ Correlated two-sided Gaussian tests can exceed its rate (Dobriban 2026).
 
 **How to read the adjustment.** `result.error_rate` is `"fwer"` for `"max_t"` and
 `"fdr"` for `"bh"`. The Benjamini-Hochberg adjusted p-value carries †. Below 4,000 rows
-the Max-T note says “Max-T family-wise error was 0.08 at 2,000 rows.”
+the Max-T note says “In a study with 2,000 rows, these adjusted p-values gave a family-wise
+error of 0.08 in place of 0.05.”
 Read `adjusted_cautions`, `adjusted_caution_counts` and `adjusted_assumptions` separately
 from the estimate.
 

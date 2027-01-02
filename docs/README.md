@@ -57,7 +57,7 @@ These are the documents no reader path introduces on its own.
 | document | what is in it |
 | --- | --- |
 | [Sensitivity and validation methods](technical-reference/validation-methods.md) | every instrument for reviewing an implemented method: why you use it, what it tells you, and how it tells you |
-| [Scope and refusals](technical-reference/scope-and-refusals.md) | how to read a refusal, and where a multi-valued treatment is supported |
+| [Scope and refusals](technical-reference/scope-and-refusals.md) | how to read a refusal, and which estimators accept a multi-valued treatment |
 | [Roadmap](roadmap.md) | the queued fixes, then open work by topic with a tier for each item, then hard-stopped future investigations, with implementation contracts, refusals, and evidence gates |
 | [Delivered roadmap items](roadmap-delivered.md) | where the record of each item that left the roadmap is kept |
 | [Architecture invariants](architecture-invariants.md) | cross-module constraints and standing decisions, each with the condition that would reopen it |
@@ -73,5 +73,5 @@ These are the documents no reader path introduces on its own.
 | [Releases](development/releases.md) | the version rule, package gates, tag process, and Trusted Publishing setup |
 | [Release notes template](development/release-notes-template.md) | the reviewed GitHub release structure, writing rules, and source precedents |
 | [Nuisance learners](technical-reference/nuisance-learners.md) | how the Super Learner, the default library, the parametric learners and the density learners built from classifiers fit the nuisances, the checks that exist for each, and what none of them establishes |
-| [DR-TMLE](technical-reference/dr-tmle/index.md) | the doubly-robust variant's production contract: the supported estimands and refusals, what Theorem 1 covers, the targeting and cross-fitting choices, the nuisance conditions the interval is conditional on, and the diagnostics to inspect |
+| [DR-TMLE](technical-reference/dr-tmle/index.md) | the doubly-robust variant's production contract: the estimands it accepts and the requests it refuses, what Theorem 1 covers, the targeting and cross-fitting choices, the nuisance conditions the interval is conditional on, and the diagnostics to inspect |
 | [References](references.md) | every paper a derivation is read off, with the locators the prose cites |

@@ -261,9 +261,11 @@ Look for a dagger (†) beside an interval. A caution leaves the numbers in plac
 An asterisk (`*`) indicates withheld uncertainty. Report the reason instead of
 calculating limits yourself.
 
-Before quoting the limits, find the estimate's name followed by a colon below the
-table. Each caution gets one line for that estimate. If both treatment groups have
-few events, the same line gives the event count for each group.
+Before quoting the limits, find the estimate's name below the table. Each line starts
+with the names of the estimates it concerns. It names up to three and counts the
+rest, as in “and 7 more”. If the number differs between them, the line gives the worst
+one, and the export keeps each. For rows, events and clusters, the line also says what
+would have been enough, such as “this note appears below 20”.
 
 Suppose two dose windows on a curve have different numbers of effective rows. This count
 tells you how many equally weighted observations would carry as much information as the
@@ -287,10 +289,13 @@ Here is how to act on each kind of caution.
   If a group of 240 people makes up 4% of the population and you expect only
   one treated person in that group, a different effect there can make the interval miss.
   Compare with an estimate for people who could receive either option.
+  For rare treatment levels, merge them or choose a population with more of them, if
+  that still answers your question. For a dose window, try a wider one. For a plan that
+  few people follow, compare with a plan that more people follow.
 - **Fit setting**. When the models predict their own training rows,
   try cross-fitting. If the limits on treatment chances could shift the estimate by
   1.1 standard errors, refit with different limits and compare. If the fit treats
-  estimated weights as known, use `CoverageStudy` to examine the effect of estimating them.
+  estimated weights as known, the interval can be too narrow or too wide. Use `CoverageStudy` to examine the effect of estimating them.
 - **Unfinished calculation**. A step stopped short, had no finite
   solution or left numerical error out of the interval. A remaining score of 0.02
   standard errors tells you how far the calculation fell short. Check the named

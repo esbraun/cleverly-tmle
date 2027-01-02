@@ -124,7 +124,7 @@ column says the same thing accurately in plain words. The API name may follow in
 | benchmark | for the omitted-variable bound: "a confounder as strong as `discharge_risk` could move the estimate at most this far, under the bound's assumptions". For a refit that drops a covariate: "dropping this variable moves the estimate this far; that is a comparison, not a bound" |
 | E-value | "how strongly a missing confounder would need to be linked to both the treatment and the outcome, if the two links were equally strong, to explain the effect away" |
 | registered study, review probe, method evidence | "a simulation study that checks this method"; "a simulation we ran for this page (script ...)" |
-| caution | Start with the estimate name and a colon. Put all affected arms or visits on one line for that caution. Say what happened, how it affects the interval and what to try. Give each number a subject and a unit. Keep codes in the export. |
+| caution | Start with the names of the estimates it concerns and a colon, one line per sentence and not one per estimate. Give the worst number where only the number differs, and say what would be enough for a count of rows, events or clusters. Say what happened, how it affects the interval and what to try. Give each number a subject and a unit. Keep codes in the export. |
 | ATE, ATT, ATC | "the average effect if everyone got the offer compared with no one" (ATE); "the effect among those who actually got it" (ATT). Keep the acronym after the first definition |
 | MSM, LTMLE, C-TMLE, OAT, MTP, IPSI | spell each out once in plain words, such as "a trend line across the three schedules" or "a method for treatments that repeat over time". Keep the acronym only where the API name needs it |
 
