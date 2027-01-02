@@ -1556,7 +1556,7 @@ def blip_calibration_reports(result: Any) -> tuple[list[Any], list[str], list[st
 
     tested: list[Any] = []
     names: list[str] = []
-    for index, fit in enumerate(result.node_fits):
+    for index, fit in enumerate(result._node_fits):
         models, labels = longitudinal.calibration_reports(fit)
         tested.extend(models)
         names.extend(f"{_node_label(result, index)}: {label}" for label in labels)
@@ -1568,7 +1568,7 @@ def blip_history_applies(result: Any) -> bool:
     """Whether any node fit's history test applies."""
     from . import _learner_longitudinal as longitudinal
 
-    return any(longitudinal.history_applies(fit) for fit in result.node_fits)
+    return any(longitudinal.history_applies(fit) for fit in result._node_fits)
 
 
 def blip_history_check(
@@ -1586,7 +1586,7 @@ def blip_history_check(
     from ._learner_longitudinal import in_sample, node_models
 
     # The fold count is on the record; reading it rebuilds no sub-panel.
-    if all(in_sample(fit) for fit in result.node_fits.slim):
+    if all(in_sample(fit) for fit in result._node_fits.slim):
         return LearnerCheck(
             name="history",
             status="refused",
@@ -1596,7 +1596,7 @@ def blip_history_check(
             cannot_show=cannot_show,
         )
     models: list[NodeModel] = []
-    for index, fit in enumerate(result.node_fits):
+    for index, fit in enumerate(result._node_fits):
         label = _node_label(result, index)
         for model in node_models(fit, basis):
             models.append(replace(model, name=f"{label}: {model.name}"))

@@ -709,7 +709,7 @@ def _refit_folds(
     result: Any, frozen: list[int | None] | None
 ) -> Literal["original", "redrawn", "none"]:
     """Whether the refits reuse the original split, redraw it, or the fit has none."""
-    repeats = getattr(result, "repeats", None) or ()
+    repeats = getattr(result, "_repeats", None) or ()
     if all(item.seed is None for item in repeats):
         return "none"
     return "redrawn" if frozen is None else "original"
@@ -724,7 +724,7 @@ def _frozen_seeds(result: Any, root_seed: int) -> list[int | None] | None:
     split itself (:func:`~cleverly.learners.crossfit.given_splits`), and where every draw is in
     sample no seed redraws anything.
     """
-    repeats = getattr(result, "repeats", None) or ()
+    repeats = getattr(result, "_repeats", None) or ()
     seeds = [item.seed for item in repeats]
     if given_splits(result) is None:
         if not seeds or any(seed is None for seed in seeds):
@@ -860,7 +860,7 @@ def longitudinal_surface(
                 )
             )
     declared = data.known_mechanisms
-    repeats = getattr(result, "repeats", None) or ()
+    repeats = getattr(result, "_repeats", None) or ()
     return SimulatedConfoundingResult(
         estimand=estimand,
         original_estimate=original,

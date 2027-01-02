@@ -233,7 +233,7 @@ def test_flag_repeated_contrast():
         **h.learners(),
     ).fit(d, **h.law.LAW.columns())
     k = h.contrast_name("policy", 3)
-    assert sum(bool(draw.estimates[k]._flag) for draw in r.repeats) == 1
+    assert sum(bool(draw.estimates[k]._flag) for draw in r._repeats) == 1
     for factor in (1.2, 1.4):
         draws = tuple(
             replace(
@@ -245,11 +245,11 @@ def test_flag_repeated_contrast():
                     ),
                 },
             )
-            for draw in r.repeats
+            for draw in r._repeats
         )
         m = _median(*(draw.estimates[k] for draw in draws))
-        for split in (draws, r.repeats):
-            fit = replace(r, repeats=split, estimates={**r.estimates, k: m})
+        for split in (draws, r._repeats):
+            fit = replace(r, _repeats=split, estimates={**r.estimates, k: m})
             double = fit.contrast(lambda v: 2 * v[0], [k], name="double")
             assert double.psi == pytest.approx(2 * m.psi)
             assert not double._added and bool(double._flag) == bool(m._flag)

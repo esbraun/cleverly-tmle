@@ -101,7 +101,7 @@ def test_shared_rows(form: str, repeats: int) -> None:
         assert not fit["ate_regime[some vs never]"]._added
         return
     row = f"AI.known_regimes.{form}" + (".repeated" if repeats > 1 else "")
-    for report in (fit, *fit.repeats):
+    for report in (fit, *fit._repeats):
         assert {k for k, e in report.estimates.items() if e.support.label == "experimental"} == {
             "ate_regime[some vs never]"
         }

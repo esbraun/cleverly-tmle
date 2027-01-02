@@ -2140,7 +2140,7 @@ def refit_plan(result: Any) -> PlannedFits:
     data = result.data
     if family == "continuous_survival":
         return cast("PlannedFits", planned_refit(data, random_state=estimator.random_state))
-    repeats = getattr(result, "repeats", None) or ()
+    repeats = getattr(result, "_repeats", None) or ()
     seeds = [item.seed for item in repeats]
     options: dict[str, Any] = {}
     if hasattr(result, "intermediate_value"):

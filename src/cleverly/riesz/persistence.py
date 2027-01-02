@@ -96,7 +96,7 @@ def _fail(label: str, text: str) -> CleverlyError:
 def _riesz_regimen_fits(result: Any) -> Iterator[tuple[str, Any]]:
     from .longitudinal import RieszRegimenFit
 
-    for draw, repeat in enumerate(getattr(result, "repeats", ()) or ()):
+    for draw, repeat in enumerate(getattr(result, "_repeats", ()) or ()):
         for regimen, fit in (getattr(repeat, "fits", None) or {}).items():
             if isinstance(fit, RieszRegimenFit):
                 yield f"draw {draw}, regimen {regimen!r}", fit
@@ -308,8 +308,8 @@ def _check_point_estimates(result: RieszResult) -> None:
     if estimator is None or not hasattr(estimator, "_estimates_for"):
         raise _fail("result", "the result holds no estimator to rebuild its estimates with")
     data, config = result.data, result.config
-    single = len(result.repeats) == 1
-    for draw, (repeat, stack) in enumerate(zip(result.repeats, result.stacks, strict=True)):
+    single = len(result._repeats) == 1
+    for draw, (repeat, stack) in enumerate(zip(result._repeats, result.stacks, strict=True)):
         nuisance = repeat.nuisance
         reference = estimator._reference_arm(data, nuisance.regimes, nuisance.policies)
         rebuilt: dict[str, Any] = {}

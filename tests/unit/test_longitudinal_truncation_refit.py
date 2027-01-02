@@ -121,7 +121,7 @@ def _assert_active_curve(result: Any, bound: float = 0.3, cells: Any = None) -> 
     active = replace(
         result,
         estimates=estimates,
-        repeats=(replace(result.repeats[0], estimates=estimates, fits=fits, msm_fits=msm_fits),),
+        _repeats=(replace(result._repeats[0], estimates=estimates, fits=fits, msm_fits=msm_fits),),
     )
     rows = _longitudinal_scores(active, tolerance=recipe.tol).rows
     score_rows = [row for row in rows if row.kind == "solver"]
@@ -538,7 +538,7 @@ def test_a_replay_takes_the_sparse_history_label_of_its_own_bound(repeats) -> No
 
     def point(fitted, bounds):  # type: ignore[no-untyped-def]
         replays = [
-            longitudinal_estimator._refit_bound(fitted, draw, bounds) for draw in fitted.repeats
+            longitudinal_estimator._refit_bound(fitted, draw, bounds) for draw in fitted._repeats
         ]
         count = min(fit.effective_n for replay in replays for fit in replay.contributors[name])
         return longitudinal_estimator._curve_estimates(fitted, replays)[name], count
@@ -566,7 +566,7 @@ def test_a_replay_takes_the_sparse_history_label_of_its_own_bound(repeats) -> No
             for bound in (wide_fit.config.g_bounds, narrow):
                 draws = [
                     longitudinal_estimator._refit_bound(result, draw, bound)
-                    for draw in result.repeats
+                    for draw in result._repeats
                 ]
                 report = longitudinal_estimator._curve_estimates(result, draws)
                 minimum = min(f.effective_n for draw in draws for f in draw.contributors[name])
@@ -634,7 +634,7 @@ def test_a_replayed_restricted_mean_drops_the_sparse_reason_of_the_fit(  # type:
         sparse = fit()
     names = [name for name in sparse.estimates if name.startswith("rmst")]
     assert names
-    for draw in sparse.repeats:
+    for draw in sparse._repeats:
         # Under the shipped floor every count is large, so the replay carries no sparse label.
         replay = longitudinal_estimator._refit_bound(sparse, draw, sparse.config.g_bounds)
         for name in names:
@@ -673,7 +673,7 @@ def test_the_levels_in_a_restricted_difference_follow_their_own_report(
                 assert part.support == fitted.estimates[part.name].support
         else:
             assert parts is None
-        for draw in fitted.repeats:
+        for draw in fitted._repeats:
             replays = [
                 longitudinal_estimator._refit_bound(fitted, draw, bound).estimates
                 for bound in (fitted.config.g_bounds, (0.4, 1.0))
@@ -690,11 +690,11 @@ def test_the_levels_in_a_restricted_difference_follow_their_own_report(
                     assert part.support == estimates[part.name].support
             seen.update(code in e[contrast].components[0].support.evidence for e in replays)
     # A report of this contrast alone: only its levels name the row whose bound was studied.
-    draw = result.repeats[0]
+    draw = result._repeats[0]
     alone = replace(
         result,
         estimates={contrast: result.estimates[contrast]},
-        repeats=(
+        _repeats=(
             replace(
                 draw,
                 estimates={contrast: draw.estimates[contrast]},
@@ -1291,10 +1291,10 @@ def test_serial_and_parallel_replays_are_bit_identical(result, monkeypatch) -> N
     recipe = result.replay_recipe
     assert recipe is not None
     serial = replace(
-        result, repeats=(replace(result.repeats[0], replay_recipe=replace(recipe, n_jobs=1)),)
+        result, _repeats=(replace(result._repeats[0], replay_recipe=replace(recipe, n_jobs=1)),)
     )
     parallel = replace(
-        result, repeats=(replace(result.repeats[0], replay_recipe=replace(recipe, n_jobs=2)),)
+        result, _repeats=(replace(result._repeats[0], replay_recipe=replace(recipe, n_jobs=2)),)
     )
     serial.assessment_cache.clear()
     parallel.assessment_cache.clear()
@@ -1634,9 +1634,9 @@ def test_an_unclonable_learner_omission_refuses_the_curve_on_a_real_result(resul
     assert recipe is not None
     blocked = replace(
         result,
-        repeats=(
+        _repeats=(
             replace(
-                result.repeats[0],
+                result._repeats[0],
                 replay_recipe=replace(
                     recipe,
                     outcome_learner=None,
@@ -1703,7 +1703,7 @@ def test_draw_components_follow_and_release_the_report(monkeypatch: Any, lift: b
     assert len(before) == 3
     for fitted in (result, loads(dumps(result))):
         assert fitted[contrast].components is None
-        for draw, own in zip(fitted.repeats, before, strict=True):
+        for draw, own in zip(fitted._repeats, before, strict=True):
             left, right = records(draw.estimates)
             assert left == own[0]
             assert own[1].label == "supported"

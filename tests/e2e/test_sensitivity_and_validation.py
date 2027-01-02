@@ -1358,7 +1358,7 @@ class TestValidation:
         fluctuation = good_overlap.repeats[0].fluctuations["mean"]
         broken = dataclasses.replace(
             good_overlap,
-            repeats=(
+            _repeats=(
                 dataclasses.replace(
                     good_overlap.repeats[0],
                     fluctuations={

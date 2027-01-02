@@ -156,6 +156,6 @@ def test_the_stored_draws_stay_uncorrected() -> None:
     _difference(fit)
     assert all(
         estimate.leverage is None
-        for repeat in fit.repeats
+        for repeat in fit._repeats
         for estimate in repeat.estimates.values()
     )
