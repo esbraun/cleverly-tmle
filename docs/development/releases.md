@@ -10,6 +10,7 @@ Corrected the whole-node diagnostic spread for very few independent units.
 
 A binary rule mean can now have a wider interval when followers at one final treatment
 level all had the same outcome. Check [the assumptions](../technical-reference/inference.md#a-binary-rule-mean-with-a-constant-final-level).
+The interval is withheld if a saved or edited point estimate loses its arm correction.
 
 [`ParametricMechanism`](../technical-reference/nuisance-learners.md#parametric-learners-with-a-stacked-score)
 can now fit tightly grouped predictions by centering and scaling their logits. Use `predict`

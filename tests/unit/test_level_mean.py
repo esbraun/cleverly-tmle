@@ -323,6 +323,66 @@ def test_invalid_saved_mean():
     assert loads(dumps(r))[KEY].inference == "constant_node_plugin"
 
 
+@pytest.mark.parametrize("loaded", [False, True])
+@pytest.mark.parametrize("fault", ["removed", "unscaled", "different", "variance"])
+def test_restored_correction(fault, loaded):
+    result = point(example()).single()
+    if loaded:
+        result = loads(dumps(result))
+    e = result["ey_regime[rule]"]
+    raw = e._before_level.variance
+    assert e.leverage.scales_variance and e.variance > raw
+    assert result.covariance([e.name])[0, 0] == pytest.approx(e.variance)
+    if fault == "removed":
+        changes = {"leverage": None, "variance": raw}
+    elif fault == "unscaled":
+        changes = {"leverage": replace(e.leverage, scales_variance=False)}
+    elif fault == "different":
+        other = replace(e.leverage, label_count=e.leverage.label_count + 1)
+        changes = {"leverage": other, "variance": raw * other.multiplier}
+    else:
+        changes = {"variance": raw}
+    invalid = replace(e, **changes)
+    assert invalid.inference == "constant_arm_cell_plugin"
+    assert not invalid.supplies_inference
+    # Bypass construction to exercise the loader's own validation.
+    for name, value in changes.items():
+        object.__setattr__(e, name, value)
+    assert not loads(dumps(result))[e.name].supplies_inference
+
+
+def test_unscaled_saved_correction():
+    result = point(example()).single()
+    e = result["ey_regime[rule]"]
+    object.__setattr__(e.leverage, "scales_variance", False)
+    assert not loads(dumps(result))[e.name].supplies_inference
+
+
+def test_uncorrected_rule_mean():
+    from cleverly.inference.influence import apply_leverage, without_leverage
+
+    result = loads(dumps(point(example()).single()))
+    e = result["ey_regime[rule]"]
+    draw = result.repeats[0]
+    replay, _ = result.estimator.retarget(result.data, draw.nuisance, estimands=["ey_regime"])
+    raw, record = without_leverage(e)
+    for uncorrected in (draw.estimates[e.name], replay[e.name], raw):
+        assert uncorrected.leverage is None
+        assert uncorrected.variance == e._before_level.variance
+        assert uncorrected.supplies_inference and uncorrected._added > 0
+        assert not replace(uncorrected, leverage=record, variance=e.variance).supplies_inference
+    assert apply_leverage(raw, record).ci == e.ci
+
+
+def test_private_mean_leverage():
+    e = point(example()).single()["ey_regime[rule]"]
+    assert e.leverage is not None
+    private = replace(e._before_level, leverage=e.leverage)
+    held = replace(e._as_input(), _before_level=private)
+    assert private.supplies_inference
+    assert not held._restore_mean().supplies_inference
+
+
 def test_diagnostics_keep_original_spread():
     from cleverly.inference.influence import _refutation_input
     from cleverly.sensitivity.missingness import _plugin_spread
@@ -377,6 +437,10 @@ def test_point_keeps_arm_correction(case, monkeypatch):
     assert e.variance == ordinary.variance
     assert e.inference == ordinary.inference == "sparse_arm_plugin"
     assert e.support.label == ordinary.support.label == "experimental"
+    held = e._as_input()
+    assert held.leverage is None
+    assert held.support == e._level_source.support
+    assert held.support != e.support
     # The ordinary error is already corrected, so the whole gap is the allowance.
     share = f.H[1 - q < f.W].sum() / f.H.sum()
     count = ((1 - q < f.W) & (f.A == 1)).sum()

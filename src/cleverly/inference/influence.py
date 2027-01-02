@@ -2890,6 +2890,10 @@ class ParameterEstimate:
     _level_source: ParameterEstimate | None = field(
         default=None, compare=False, repr=False, kw_only=True
     )
+    # Draws and retargets start uncorrected. Only apply_leverage records a correction.
+    _level_leverage: LeverageCorrection | None = field(
+        default=None, compare=False, repr=False, kw_only=True
+    )
     _level_prefix: bytes = field(default=b"", compare=False, repr=False, kw_only=True)
     _level_loss: InferenceStatus | None = field(default=None, repr=False, kw_only=True)
     _level_records: tuple[PolicyRecord | AdaptiveRecord | None, ...] = field(
@@ -3270,6 +3274,7 @@ class ParameterEstimate:
             support=self._level_source.support,
             _level_loss=None,
             _level_source=None,
+            _level_leverage=None,
             _level_prefix=b"",
         )
 
@@ -3302,6 +3307,8 @@ class ParameterEstimate:
             or self.alpha != a.alpha
             or not 0 < self.alpha < 1
             or a.leverage is not None
+            or self.leverage is not self._level_leverage
+            or (self.leverage is not None and not self.leverage.scales_variance)
             # The arm correction scales the sampling variance. The allowance comes after it.
             or self.variance
             != a.variance * (self.leverage.multiplier if self.leverage is not None else 1.0)
@@ -5086,7 +5093,8 @@ def without_leverage(
     record = estimate.leverage
     if record is None:
         return estimate, None
-    return replace(estimate, leverage=None, variance=record.total_variance), record
+    raw = replace(estimate, leverage=None, _level_leverage=None, variance=record.total_variance)
+    return raw, record
 
 
 def combined_leverage(records: Sequence[LeverageCorrection]) -> LeverageCorrection:
@@ -5536,6 +5544,8 @@ def apply_leverage(estimate: ParameterEstimate, record: LeverageCorrection) -> P
     if estimate.jackknife is not None or estimate.replicate is not None:
         record = replace(record, scales_variance=False)
     changes: dict[str, Any] = {"leverage": record}
+    if estimate._level_source is not None:
+        changes["_level_leverage"] = record
     if record.scales_variance:
         factor = record.multiplier
         changes["variance"] = float(estimate.variance) * factor

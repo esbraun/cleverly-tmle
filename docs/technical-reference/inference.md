@@ -413,7 +413,12 @@ no conditional guarantee after selection. The standard error uses the **fit alph
 Other confidence levels reuse it and change only the critical value, as does test
 inversion. Refit at the desired alpha to recalculate the follower allowance.
 
-The allowance does not change the curve or $V$. The frame shows the additional spread in
+The allowance does not change the curve or $V$. A fitted point mean records its arm
+correction. When you replace fields on the estimate or load a saved result, the
+interval is withheld if the correction is missing, differs from the recorded one,
+or fails to scale the variance as recorded.
+
+The frame shows the additional spread in
 `hidden_std_err`. A bootstrap range remains diagnostic. Bands and later functions of
 the mean use the original refusal, including the separate checks for differences and
 ratios. See the [study design and width cost](method-evidence/level-means.md).
