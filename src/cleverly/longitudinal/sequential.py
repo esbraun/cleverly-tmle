@@ -138,7 +138,7 @@ from ..data.known_mechanism import (
     tilted_treatment_at,
 )
 from ..data.validate import arm_indicators, component_dose_layout
-from ..data.weighting import effective_sample_size
+from ..data.weighting import effective_sample_size, positive_rows
 from ..estimators._nuisance import ConstantFit, Design, cross_fit_predictions, fit_mixed_density
 from ..exceptions import (
     CapabilityError,
@@ -1589,6 +1589,8 @@ def preflight_mechanism_support(
             # there.  A declaration read in the sample fits its tilt classifier.
             continue
         at_risk = fit_masks.uncensored[:, time - 1] & fit_masks.event_free[:, time - 1]
+        if ratio == "density" and data.node_kind(time) != "categorical":
+            at_risk = positive_rows(data.weights, at_risk)
         if data.node_kind(time) == "mixed":
             if ratio == "density":
                 _check_mixed_cell_support(data, time, at_risk, folds)
@@ -1673,6 +1675,8 @@ def preflight_declared_doses(
             # row at risk.
             values = np.nan_to_num(data.node_values(time), nan=0.0)
             reachable = data.uncensored_through(time - 1) & data.event_free_through(time - 1)
+            if ratio == "density":
+                reachable = positive_rows(data.weights, reachable)
             if undeclared_atoms:
                 refuse_component_atoms(
                     values,
@@ -1714,6 +1718,8 @@ def preflight_declared_doses(
             for regimen in regimens
             if isinstance(regimen, DynamicRegimen) and regimen.is_mtp(time)
         )
+        if ratio == "density":
+            reachable = positive_rows(data.weights, reachable)
         at_risk = dose[reachable]
         bins: int | None = None
         if ratio == "density":
@@ -2413,6 +2419,14 @@ def plan_mechanism(
         at_risk = fit_masks.uncensored[:, time - 1] & fit_masks.event_free[:, time - 1]
         fit_at = at_risk if fit_rows is None else at_risk & fit_rows
         kind = data.node_kind(time)
+        retention_rows = fit_at
+        if (
+            kind in ("continuous", "mixed")
+            and ratio == "density"
+            and tilted_treatment_at(data, time) is None
+        ):
+            at_risk = positive_rows(data.weights, at_risk)
+            fit_at = positive_rows(data.weights, fit_at)
         if data.is_held_node(time) or (
             tilted_treatment_at(data, time) is None and divided_treatment_at(data, time) is not None
         ):
@@ -2485,6 +2499,9 @@ def plan_mechanism(
                                 None if nominal is not None else folds,
                                 n_bins=density_bins,
                                 edges=edges,
+                                occupied=None
+                                if edges is None
+                                else bin_occupancy(source, np.asarray(edges)),
                                 groups=data.cluster,
                                 fit_mask=none,
                                 seed_fixed=seed_fixed,
@@ -2512,6 +2529,9 @@ def plan_mechanism(
                             None if nominal is not None else folds,
                             n_bins=density_bins,
                             edges=edges,
+                            occupied=None
+                            if edges is None
+                            else bin_occupancy(source, np.asarray(edges)),
                             groups=data.cluster,
                             fit_mask=fit_at,
                             seed_fixed=seed_fixed,
@@ -2521,6 +2541,7 @@ def plan_mechanism(
                         ),
                     )
                 )
+        fit_at = retention_rows
         if not data.censoring_names:
             continue
         declared = divided_censoring_at(data, time) is not None
@@ -3265,6 +3286,10 @@ def _continuous_node_ratios(
     steps_support = (
         None if declared is None or ratio == "density" else declared.bounds(frame, data.n)
     )
+    if ratio == "density":
+        at_risk = positive_rows(data.weights, at_risk)
+        fit_at = positive_rows(data.weights, fit_at)
+    active = positive_rows(data.weights) if ratio == "density" else None
     if ratio == "density" and atoms:
         # A dose with declared atoms: the multinomial "which atom, or none" and the binned
         # density of the rows with no atom, on the same folds.  A
@@ -3324,9 +3349,10 @@ def _continuous_node_ratios(
             targets = plan.carry_targets(time)
             assert targets is not None
             if density is not None:
-                numerator = _density_numerator(plan, time, dose, frame, density)
+                numerator = _density_numerator(plan, time, dose, frame, density, active)
                 moved = [
-                    _density_numerator(plan, time, target, frame, density) for _, target in sources
+                    _density_numerator(plan, time, target, frame, density, active)
+                    for _, target in sources
                 ]
             else:
                 with kept_as(nuisance="ratio", regimen=plan.label):
@@ -3357,7 +3383,7 @@ def _continuous_node_ratios(
         targets = plan.carry_targets(time)
         assert targets is not None
         if density is not None:
-            numerator = _density_numerator(plan, time, dose, frame, density)
+            numerator = _density_numerator(plan, time, dose, frame, density, active)
         else:
             with kept_as(nuisance="ratio", regimen=plan.label):
                 numerator = _classifier_numerator(
@@ -3391,6 +3417,7 @@ def _density_numerator(
     dose: FloatArray,
     frame: Any,
     density: ConditionalDensity | MixedDensity,
+    active: BoolArray | None = None,
 ) -> FloatArray:
     """The density-route ratio of one plan at a continuous node, at the observed doses.
 
@@ -3403,7 +3430,7 @@ def _density_numerator(
     def ratio(source: Plan) -> FloatArray:
         numerator = np.zeros(dose.size)
         for probability, branch in _node_branches(source, time):
-            numerator = numerator + probability * branch_ratio(branch, dose, frame, density)
+            numerator = numerator + probability * branch_ratio(branch, dose, frame, density, active)
         return numerator
 
     if not plan.fold_average:
@@ -3635,6 +3662,8 @@ def _mixed_node_density(
     :math:`g^d / g` with the categorical factor bounded.  Each branch's assigned value is
     also evaluated, for the positivity warning of :func:`warn_unsupported_values`.
     """
+    at_risk = positive_rows(data.weights, at_risk)
+    fit_at = positive_rows(data.weights, fit_at)
     layout, branches, owners, targets, evaluations = _mixed_node_inputs(data, plans, time, at_risk)
     parts = evaluate_joint_density(
         layout,

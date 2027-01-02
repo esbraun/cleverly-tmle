@@ -106,6 +106,11 @@ interval under the `experimental` label.
 [Parametric per-arm intervals](../technical-reference/collaborative-tmle.md#parametric-per-arm-intervals)
 gives each condition and the support table.
 
+When outcome predictions are close together, `ParametricMechanism` can retry the fit after
+centering and scaling their log odds. If you use the learner directly, call `predict` or
+`predict_proba`. Multiplying by the printed coefficients can lose precision. See
+[how the retry works](../technical-reference/nuisance-learners.md#parametric-learners-with-a-stacked-score).
+
 #### C-TMLE0: a derivative covariate with an interval
 
 `strategy="derivative"` fits one TMLE with an extra covariate for each arm. That covariate is the
@@ -1358,7 +1363,7 @@ summarized. Each default runs the shipped step. The [settings reference](setting
 | --- | --- |
 | `stopping="scaled_var"` or `"sample_size"` | the `tmle3` rule that decides the score equation is solved. The adjustment can stop with a small error left over, so each interval and band built from the fit's estimates is widened by the leftover amount it carries, to account for that error. The bootstrap is refused under these rules, because nothing bounds what the leftover does to it. The result prints the leftover in standard errors |
 | `step_bound=` and `step_search=` | the longest step of one iteration, and whether a line search sets its length |
-| `iterate="best"` | the iterate of smallest score norm, in place of the last |
+| `iterate="best"` | report the round with the smallest score norm. With `step_bound=` on a working model or a conditional contrast, keep the round that meets the stopping rule if one does |
 | `conditional_form="known_score"` | on a design that declares `treatment_probabilities=`, the ATT and ATC average every unit's effect weighted by its declared chance of the conditioning arm, which is the efficient form when those chances are known ([declare the design](data-design.md)) |
 
 `ModelSpec(outcome_by_arm=True)` fits one outcome regression for each treatment arm.

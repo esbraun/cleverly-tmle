@@ -10,6 +10,11 @@ The run also predates the interval for attributable risk or fraction that accoun
 observations. This interval change leaves point estimates unchanged. Other changes also affected
 the refits. The verdicts recomputed from the refits agree with the recorded verdicts.
 
+The run predates [polynomial recovery](../nuisance-learners.md#parametric-learners-with-a-stacked-score)
+(X379). Every primary cell reached its count and no property replicate failed. Each refusal
+would have cost a replicate. The study uses neither candidate selection nor a bootstrap,
+and successful solves keep their arithmetic.
+
 The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
 that targeting resolves from the outcome (X337). A paired screen of the first five draws of each
 cell at both versions moves each estimate by less than 0.0001 standard errors and a cell's average

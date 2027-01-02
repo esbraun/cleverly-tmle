@@ -13,7 +13,7 @@ from typing import Any
 
 import numpy as np
 import pytest
-from scipy.special import expit
+from scipy.special import expit, logit
 
 from cleverly.estimators import CTMLE
 from cleverly.estimators import ctmle as ctmle_module
@@ -539,3 +539,154 @@ class TestCW5FoldRecord:
             theta[problem.slices[problem.beta_name(k)]] = coef
         assert _block_means(problem, theta)[problem.beta_name(2)] > 1e-4
         assert len(mechanism) == 5
+
+
+@pytest.mark.parametrize("clipped", [False, True])
+def test_polynomial_stack(monkeypatch: pytest.MonkeyPatch, clipped: bool) -> None:
+    from cleverly.learners import parametric
+
+    frame = quad.sample(CLIP_LAW, 2000, 7) if clipped else laws.BINARY_ACTIVE.sample(1503, 61)[0]
+    settings: dict[str, Any] = (
+        {"features": "arm_interactions_no_intercept", "g_bounds": (0.3, 0.7), "alpha": 0.9995}
+        if clipped
+        else {}
+    )
+    reference = _fit(frame, **settings)
+    solve = parametric.logistic_newton
+    calls = 0
+
+    def force(*args: Any, **kwargs: Any) -> Any:
+        nonlocal calls
+        if kwargs["label"] == "ParametricMechanism":
+            calls += 1
+            if calls % 2:
+                raise np.linalg.LinAlgError
+        return solve(*args, **kwargs)
+
+    monkeypatch.setattr(parametric, "logistic_newton", force)
+    recovered = _fit(frame, **settings)
+    stack = fitted_stack(recovered)
+    problem, theta = stack.problem, stack.theta
+    assert problem.retry is not None and stack.targeted_mismatch <= 1e-10
+    actual = corrected_curves(problem, theta).curves
+    raw = fitted_stack(reference)
+    expected = corrected_curves(raw.problem, raw.theta).curves
+    np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-8)
+    np.testing.assert_allclose(np.cov(actual.T), np.cov(expected.T), rtol=0, atol=1e-8)
+    for name in ESTIMANDS:
+        np.testing.assert_allclose(recovered[name].ci, reference[name].ci, rtol=0, atol=1e-8)
+
+    def equations(point: np.ndarray) -> np.ndarray:
+        # Work directly in log odds. Differencing logit(expit(x)) close to
+        # the upper clip loses precision even when x is well resolved.
+        assert problem.retry is not None
+        rows = np.zeros((problem.n, len(point)))
+        floor = problem.floor
+        for k in range(problem.n_folds):
+            held = problem.labels == k
+            ib = problem.slices[problem.beta_name(k)]
+            beta = point[ib]
+            residual = problem.outcome - expit(problem.features @ beta)
+            rows[~held, ib] = problem.features[~held] * residual[~held, None]
+            for j, arm in enumerate(problem.arms):
+                ig = problem.slices[problem.gamma_name(j, k)]
+                ie = problem.slices[f"eps[{j}]"]
+                ip = problem.slices[f"psi[{j}]"]
+                record = problem.retry[j][k]
+                assert record is not None
+                m, s, b = record
+                level = arm.features @ beta
+                v = np.clip(level, *logit([1e-6, 1 - 1e-6]))
+                basis = np.vander((v - m) / s, len(b), increasing=True)
+                g = expit(basis @ point[ig])
+                rows[~held, ig] = basis[~held] * (arm.indicator - g)[~held, None]
+                clever = 1 / np.clip(g, *arm.bounds)
+                start = np.clip(level, *logit([floor.lower, floor.upper]))
+                target = floor.step(expit(start + point[ie] * clever))
+                score = arm.indicator * clever * (problem.outcome - target)
+                rows[held, ie] = score[held, None]
+                rows[held, ip] = target[held, None] - point[ip]
+        return rows
+
+    np.testing.assert_allclose(equations(theta), problem.rows(theta), atol=1e-8, rtol=0)
+    step = 1e-6
+    diff = np.array(
+        [
+            problem.mass @ (equations(theta + h) - equations(theta - h)) / (2 * step)
+            for h in step * np.eye(len(theta))
+        ]
+    ).T
+    numeric = -np.linalg.solve(diff, equations(theta).T).T
+    psi = [problem.slices[f"psi[{j}]"].start for j in range(2)]
+    np.testing.assert_allclose(actual, numeric[:, psi], rtol=0, atol=1e-7)
+
+
+def test_polynomial_invalid_record(unequal: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from dataclasses import replace
+
+    from cleverly.estimators._oat_stack import StackRecordError
+
+    diagnostics = unequal.nuisance.diagnostics
+    record = diagnostics["stack"]
+    raw = (None,) * 5
+    for invalid in (
+        (),
+        (raw,),
+        (raw, ()),
+        *[
+            ((bad, *raw[1:]), raw)
+            for bad in (
+                (0.0, 0.0, (0.0,) * 4),
+                (np.nan, 1.0, (0.0,) * 4),
+                (0.0, 1.0, (np.inf,) * 4),
+                (0.0, 1.0, (1.0,)),
+                (1.0,),
+            )
+        ],
+    ):
+        monkeypatch.setitem(diagnostics, "stack", replace(record, retry=invalid))
+        with pytest.raises(StackRecordError, match="invalid polynomial retry record"):
+            fitted_stack(unequal)
+
+
+@pytest.mark.parametrize("arms", [2, 3])
+def test_polynomial_quadrature(monkeypatch: pytest.MonkeyPatch, arms: int) -> None:
+    from cleverly.learners import parametric as p
+    from tests.studies import oat_multi_arm_quadrature as multi
+
+    module: Any = quad if arms == 2 else multi
+
+    def population() -> Any:
+        if arms == 2:
+            return quad.population_fit(quad.BINARY_ACTIVE, nodes=8)
+        return multi.population_fit(multi.THREE_ARM_ACTIVE, *multi.hermite_nodes(8))
+
+    reference = population()
+    solve = p.logistic_newton
+    fit = ParametricMechanism.fit
+    fitted = []
+
+    def poison(self: Any, *args: Any, **kw: Any) -> Any:
+        with monkeypatch.context() as mp:
+
+            def first(*args: Any, **kw: Any) -> Any:
+                mp.setattr(p, "logistic_newton", solve)
+                raise np.linalg.LinAlgError
+
+            mp.setattr(p, "logistic_newton", first)
+            result = fit(self, *args, **kw)
+        result.coef_[:] = np.nan
+        fitted.append(result)
+        return result
+
+    monkeypatch.setattr(ParametricMechanism, "fit", poison)
+    actual = population()
+    for j, arm in enumerate(actual.problem.arms):
+        q = expit(arm.features @ actual.theta[actual.problem.slices["beta"]])
+        b = actual.theta[actual.problem.slices[f"gamma[{j}]"]]
+        for x in (q, q[::-1]):
+            np.testing.assert_allclose(
+                expit(arm.basis(x) @ b), fitted[j].predict(x), rtol=0, atol=1e-10
+            )
+    for fn in (module.arm_curves, module.shipped_curves, module.kappa, module.closed_form_curves):
+        np.testing.assert_allclose(fn(actual), fn(reference), rtol=0, atol=1e-8)

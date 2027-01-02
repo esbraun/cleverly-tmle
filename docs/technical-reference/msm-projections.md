@@ -132,8 +132,9 @@ density errors $o_P(n^{-1/2})$.
 reimplementation, solves the efficient score with a control that drops the $1/g$ weights, and
 compares the node shift with the old covariate's on a toy with small node densities.
 
-The integral asks more of the data than the grid did. The density must be positive on all of
-$[d_1, d_K]$ wherever $h > 0$, so a range past the observed doses, or one that crosses an empty
+Rows with positive observation weight determine the density grid and the quadrature breaks.
+The fit uses these same breaks for the projection in every stratum. The density must be positive on all of
+$[d_1, d_K]$ wherever $h > 0$, so a range past these observed doses, or one that crosses an empty
 bin, refuses with a `DataError` that names the dose range. $1/g$ at the range's ends is larger.
 
 The rule converges at its order when the outcome regression is smooth in the dose on each piece;
@@ -157,6 +158,8 @@ simulated fit with linear learners (n 4,000 and 6,000) it took 1.2 to 1.3 times 
 the iterative fluctuation, at the same peak memory. Its steps, `step_bound=` and the declared
 stopping rules are read in the scale of the design, so none of them depends on how the terms are
 coded ([columns the user codes](point-treatment-tmle.md#columns-the-user-codes)).
+With `step_bound=` and `iterate="best"`, the fit keeps the step that meets the stopping rule,
+or the first minimum of the information norm if no step passes.
 
 At the `K` nodes of both rules the fit holds two `(n, K)` arrays: the initial node predictions,
 kept per fold as the outcome regression returned them, and their targeted copy, formed once after

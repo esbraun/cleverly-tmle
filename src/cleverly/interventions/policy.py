@@ -119,7 +119,7 @@ from .._summary import Detail, Summary, check_detail
 from .._typing import BoolArray, FloatArray, IntArray
 from .._warnings import warn as _warn
 from ..data.causal_data import CausalData
-from ..data.weighting import effective_sample_size
+from ..data.weighting import effective_sample_size, positive_rows
 from ..exceptions import (
     CapabilityError,
     DataError,
@@ -1785,8 +1785,19 @@ def _row_call(
     return evaluated
 
 
+def _active_density(density: ConditionalDensity, active: BoolArray | None) -> DensityAt:
+    """Use the zero-denominator convention on inactive rows before taking a ratio."""
+    if active is None:
+        return density.density_at
+    return lambda values: np.where(active, density.density_at(values), 0.0)
+
+
 def mixed_ratio(
-    branch: _Branch, values: FloatArray, frame: FrameSource, density: MixedDensity
+    branch: _Branch,
+    values: FloatArray,
+    frame: FrameSource,
+    density: MixedDensity,
+    active: BoolArray | None = None,
 ) -> FloatArray:
     r"""The density ratio of one branch at a node with declared atoms, at one value per row.
 
@@ -1815,6 +1826,9 @@ def mixed_ratio(
     density : MixedDensity
         The fitted law of the dose.
 
+    active : ndarray or None
+        Rows on which the density ratio is needed.
+
     Returns
     -------
     ndarray
@@ -1827,7 +1841,7 @@ def mixed_ratio(
     if density.continuous is None:
         out = np.zeros(n)
     else:
-        out = lowered_ratio(lowered, a, density.continuous.density_at)
+        out = lowered_ratio(lowered, a, _active_density(density.continuous, active))
     if not atoms:
         return out
     p = np.asarray(density.atom_probabilities, dtype=float)
@@ -1847,6 +1861,8 @@ def mixed_ratio(
     at = which >= 0
     safe = np.maximum(which, 0)
     denominator = p[rows, safe]
+    if active is not None:
+        denominator = np.where(active, denominator, 0.0)
     atom_ratio = np.where(
         denominator > 0.0,
         induced[rows, safe] / np.where(denominator > 0.0, denominator, 1.0),
@@ -1860,6 +1876,7 @@ def branch_ratio(
     values: FloatArray,
     frame: FrameSource,
     density: ConditionalDensity | MixedDensity,
+    active: BoolArray | None = None,
 ) -> FloatArray:
     """A branch's density ratio: the closed form, or the mixed ratio at a node with atoms.
 
@@ -1875,14 +1892,25 @@ def branch_ratio(
         The fitted density of the dose.  A :class:`~cleverly.learners.density.MixedDensity`
         reads the mixed ratio; a binned density reads the branch's own closed form.
 
+    active : ndarray or None
+        Rows on which the density ratio is needed.
+
     Returns
     -------
     ndarray
         ``(n,)`` ratio.
     """
     if isinstance(density, MixedDensity):
-        return mixed_ratio(branch, values, frame, density)
-    return np.asarray(branch.ratio(values, frame, density.density_at), dtype=float)
+        ratio = (
+            mixed_ratio(branch, values, frame, density)
+            if active is None
+            else mixed_ratio(branch, values, frame, density, active)
+        )
+    else:
+        ratio = np.asarray(
+            branch.ratio(values, frame, _active_density(density, active)), dtype=float
+        )
+    return ratio if active is None else np.where(active, ratio, 0.0)
 
 
 class _Branch:
@@ -3253,6 +3281,7 @@ def preflight_point_policies(
         check_observed_support(a, frame, everyone, data.treatment_support, node=node)
     bins: int | None = None
     if ratio == "density":
+        everyone = positive_rows(data.weights, everyone)
         recorded = a[everyone]
         continuous = int(np.sum(_atom_index(recorded, atoms) < 0)) if atoms else recorded.size
         bins = density_bins if density_bins is not None else default_density_bins(continuous)
@@ -4586,6 +4615,8 @@ class PolicySet:
         if data.is_continuous_treatment:
             if density is None and mechanism:
                 raise ValueError("a continuous treatment's policies need its density")
+            if density is not None:
+                everyone = positive_rows(data.weights, everyone)
             built = _continuous_components(declared, data, density, frame, everyone)
         else:
             if propensity is None:
@@ -4959,7 +4990,7 @@ class PolicySet:
             n_jobs=n_jobs,
         )
         full = parts.ratio()
-        moved = np.any(shifted != setup.natural[:, None, :], axis=2)
+        moved = np.any(shifted != setup.natural[:, None, :], axis=2) & layout.rows[:, None]
         for c, (_, policy, mapping) in enumerate(setup.owners):
             if not moved[:, c].any():
                 continue
@@ -4978,7 +5009,7 @@ class PolicySet:
                         continue
                     warn_if_flat(
                         parts.densities[component.name],
-                        shifted[:, c, index],
+                        np.where(layout.rows, shifted[:, c, index], setup.natural[:, index]),
                         setup.natural[:, index],
                         component=component.name,
                     )
@@ -5284,7 +5315,7 @@ def preflight_vector_policies(
         for name, levels in zip(data.component_names, data.component_levels, strict=True)
     )
     natural = np.asarray(data.treatment_components, dtype=float)
-    everyone = np.ones(data.n, dtype=bool)
+    everyone = data.weights > 0 if ratio == "density" else np.ones(data.n, dtype=bool)
     if all(isinstance(policy, JointPolicy) for policy in policies):
         refuse_component_atoms(
             natural,
@@ -5520,7 +5551,7 @@ def _vector_density_setup(policies: Sequence[object], data: CausalData) -> tuple
     layout = NodeLayout(
         setup.components,
         setup.natural,
-        np.ones(data.n, dtype=bool),
+        data.weights > 0,
         setup.frame_with,
         np.asarray(data.mechanism_covariates, dtype=float),
         setup.where,
@@ -5694,11 +5725,17 @@ def _continuous_components(
         ratio = np.full((a.shape[0], count), np.nan)
         ratio_at = np.full((a.shape[0], count, count), np.nan)
     else:
-        ratio = np.column_stack([branch_ratio(branch, a, frame, density) for branch in branches])
+        active = positive_rows(data.weights)
+        ratio = np.column_stack(
+            [branch_ratio(branch, a, frame, density, active) for branch in branches]
+        )
         ratio_at = np.stack(
             [
                 np.column_stack(
-                    [branch_ratio(branch, shifted[:, s], frame, density) for branch in branches]
+                    [
+                        branch_ratio(branch, shifted[:, s], frame, density, active)
+                        for branch in branches
+                    ]
                 )
                 for s in range(count)
             ],
@@ -6354,6 +6391,7 @@ def refuse_unsupported_doses(
     for label, low, high in intervals:
         with np.errstate(invalid="ignore"):
             rows = ~((lower <= float(low)) & (upper >= float(high)))
+        rows = positive_rows(data.weights, rows)
         if rows.any():
             labels.append(label)
             cut |= rows

@@ -362,7 +362,6 @@ ENGINES = {
 ISSUES = {
     ("drtmle", "Z"): "X423 stopping",
     ("direct_ate", "Zdefault"): "X423 empirical dictionary",
-    ("dose_response", "Z"): "X421 dose edges",
     (
         "node",
         "shuffle",
@@ -1094,19 +1093,7 @@ def finish(name, ch, checks):
         return
     issue = ISSUES.get((name, ch))
     assert issue, (name, ch, bad)
-    if name == "dose_response":
-        signs = {
-            "dose_response[h=0.75,a=1]": -1,
-            "dose_response[h=0.75,a=2.5]": -1,
-            "dose_response[h=0.75,a=4]": 1,
-        }
-        assert {x.key for x in checks} == signs.keys()
-        for x in checks:
-            se = x.allowance[0] * 1e6
-            assert 10 * x.allowance[0] < signs[x.key] * x.delta[0] < 0.07 * se, bad
-            assert abs(x.delta[1]) < 0.012 * x.expected[1], bad
-            assert max(abs(x.delta[2:])) < 0.2 * se, bad
-    elif name == "node":
+    if name == "node":
         for x in checks:
             if x.failures():
                 assert abs(x.delta[0]) <= x.allowance[0]
