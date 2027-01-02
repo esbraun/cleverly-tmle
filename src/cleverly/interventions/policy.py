@@ -5660,17 +5660,17 @@ def check_excluded_cells(
     weights: FloatArray,
     where: str,
 ) -> None:
-    """Refuse required categorical tuples held exclusively at zero weight."""
+    """Refuse a policy that assigns a categorical tuple no row of positive weight holds."""
     columns = [j for j, item in enumerate(components) if not item.continuous]
-    if not columns or not np.any(rows & (weights == 0)):
+    if not columns:
         return
     keep = rows & (weights > 0)
     cells = natural[:, columns]
-    excluded = set(map(tuple, cells[rows])) - set(map(tuple, cells[keep]))
+    held = set(map(tuple, cells[keep]))
     for probability, values in assigned:
-        if probability > 0 and excluded.intersection(map(tuple, values[keep][:, columns])):
+        if probability > 0 and not held.issuperset(map(tuple, values[keep][:, columns])):
             raise DataError(
-                f"{where} requires a treatment combination held only by rows of weight zero"
+                f"{where} requires a treatment combination that no row of positive weight holds"
             )
 
 

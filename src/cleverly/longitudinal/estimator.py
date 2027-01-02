@@ -7043,7 +7043,7 @@ def _estimates(
     positive_count = int(np.count_nonzero(data.weights))
     # Available estimates are restamped below. Only the withheld diagnostic
     # with excluded rows needs the mass at initial construction.
-    excluded_mass = data.weights if positive_count < data.n else None
+    excluded_mass = data.weights if data.is_weighted else None
     for fit in fits.values():
         name = level_name[id(fit)]
         index[name] = (fit.regimen.label, fit.cause, fit.horizon)
