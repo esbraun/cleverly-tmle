@@ -1926,8 +1926,9 @@ def transform_estimate(
 ) -> ParameterEstimate:
     """``estimate`` carried to the inference scale of ``transform``.
 
-    Transform each split before combining to retain its added variance. A median
-    transformed later uses the delta rule on its single variance.
+    Apply the transform once to each split before combining the estimates with
+    ``median_estimates``. A pooled median lacks the individual slopes and displacements
+    needed to compute the variance on the new scale.
 
     The arithmetic of :func:`smooth_contrast` with ``transform=``: the curve is multiplied
     by the transform's slope at the value, and the variance is read off that curve under the
@@ -1955,9 +1956,19 @@ def transform_estimate(
     Raises
     ------
     ValueError
-        When the value has no finite value or slope under ``transform``, or when an estimate
-        that records fewer clusters than rows or carries cluster terms gets no ``cluster``.
+        If the estimate is a pooled median or already has a transform, if the transform
+        has no finite value or slope at the estimate, or if an estimate that records
+        fewer clusters than rows or carries cluster terms gets no ``cluster``.
     """
+    if estimate._pooled:
+        raise ValueError(
+            "For a pooled median, call transform_estimate on each split before median_estimates."
+        )
+    if estimate.transform is not None:
+        raise ValueError(
+            "This estimate already has a transform, so call transform_estimate on the original "
+            "untransformed estimate."
+        )
     estimate = estimate._as_input()
     if estimate.cluster_terms is not None and cluster is None:
         raise ValueError(
@@ -2038,9 +2049,6 @@ def transform_estimate(
     mapped = with_leverage(
         mapped, scaled_leverage(estimate.leverage, slope, float(mapped.variance))
     )
-    if estimate._split_added is not None:
-        # The median's diagnostic curve need not have its reported variance.
-        mapped = replace(mapped, variance=estimate.variance * slope**2)
     return replace(
         mapped,
         transform=transform,
