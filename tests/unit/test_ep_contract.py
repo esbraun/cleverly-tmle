@@ -336,7 +336,7 @@ class TestTheRecords:
         text = " ".join(str(cv_fit.summary()).split())
         assert "EP learner" in text
         assert "interval" in text
-        assert "not a limit law for the curve" in text
+        assert "source proves rates, not a limit law for the curve" in text
 
     def test_persistence(self, cv_fit: EffectCurveResult, tmp_path: Any) -> None:
         path = tmp_path / "curve.joblib"

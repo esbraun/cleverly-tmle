@@ -178,7 +178,7 @@ def estimate_summary(estimate: ParameterEstimate, detail: Detail) -> Summary:
     ]
     if estimate.n_clusters != estimate.n:
         header.append((vocabulary.CLUSTERS, count_text(estimate.n_clusters)))
-    if estimate.bootstrap is not None:
+    if estimate.bootstrap is not None and estimate.supplies_inference:
         notes.extend(
             ca.display_notes(
                 {estimate.name + " bootstrap": estimate.bootstrap},

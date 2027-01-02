@@ -633,7 +633,7 @@ def _bootstrap(result: TMLEResult, decimals: int, level: str) -> tuple[SummaryTa
     attached = {
         n + " bootstrap": e.bootstrap
         for n, e in result.estimates.items()
-        if e.bootstrap is not None
+        if e.bootstrap is not None and e.supplies_inference
     }
     notes.extend(
         ca.display_notes(

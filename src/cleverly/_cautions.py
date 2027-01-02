@@ -740,6 +740,14 @@ def lines(
         code, advice, consequence = c.code, _advice(c), _consequence(c)
         place = _place(c, name)
         phrase = _description(c, place)
+        # The largest shift in standard errors need not have the largest share.
+        if (
+            code == "poor_overlap"
+            and c.line == 1
+            and len(names) > 1
+            and any(c not in records for records in by_name.values())
+        ):
+            phrase = f"for {name}, {phrase}"
         if code == "limits_bind" and _kind(c)[1] == "shift":
             # A limit over follow-up and an arm probability limit have different subjects.
             subjects: dict[str, str] = {}

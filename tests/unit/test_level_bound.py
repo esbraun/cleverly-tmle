@@ -944,3 +944,29 @@ def test_survival_and_time_lost_are_mirrors(spaced, d):
         gain = r.rmst(a, horizon, versus=b)
         assert gain.ci == (-loss.ci[1], -loss.ci[0])
         assert gain._added == loss._added > 0
+
+
+def test_transformed_pair_keeps_records_without_printing_bootstrap_cautions(spaced):
+    from cleverly import _cautions as ca
+    from cleverly.inference import Transform
+    from cleverly.inference.results import transform_estimate
+
+    result, _ = spaced
+    names = [f"risk_regimen[{plan} @ t=1]" for plan in ("mix", "fixed")]
+    risk = result[names[0]]
+    mark = ca.Caution("thin_data", "few_rows", 8, 10, "arm 1")
+    marked = replace(risk, cautions=(*risk.cautions, mark))
+    result = replace(result, estimates={**result.estimates, names[0]: marked})
+    transform = Transform.range_logit(-1, 1)
+
+    def difference(x):
+        return x[0] - x[1]
+
+    plain = result.contrast(difference, names)
+    assert plain._restored and any(c.level_outcome for c in plain.cautions)
+    direct = result.contrast(difference, names, transform=transform)
+    assert direct.bootstrap is not None and mark in direct.bootstrap.cautions
+    for held in (direct, transform_estimate(plain, transform)):
+        assert not held.supplies_inference
+        assert "8 effective rows" not in " ".join(str(held.summary()).split())
+        assert set(plain.cautions) <= set(held.cautions)
