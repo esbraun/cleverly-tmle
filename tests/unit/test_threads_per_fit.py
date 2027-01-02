@@ -713,32 +713,6 @@ def test_a_block_thread_takes_a_share_when_nothing_is_set() -> None:
     assert set(seen.values()) == {_count()}
 
 
-def test_overlapping_torch_fits_restore_torchs_count_once() -> None:
-    """torch's count is process-wide: a fit that leaves first must not put back the
-    count the other fit is still running at."""
-    from cleverly.learners.torch._core import fit_threads
-
-    class Torch:
-        threads = 8
-
-        def get_num_threads(self) -> int:
-            return self.threads
-
-        def set_num_threads(self, count: int) -> None:
-            self.threads = count
-
-    torch = Torch()
-    with thread_limit(2):
-        first = fit_threads(torch)
-        first.__enter__()
-        with fit_threads(torch):
-            assert torch.threads == 2
-        first_count = torch.threads
-        first.__exit__(None, None, None)
-    assert first_count == 2
-    assert torch.threads == 8
-
-
 @pytest.mark.parametrize("prediction", [None, 1])
 def test_catboost_prediction_example(
     monkeypatch: pytest.MonkeyPatch, prediction: int | None
@@ -802,3 +776,189 @@ def test_catboost_prediction_example(
         )
         np.testing.assert_array_equal(fitted.classes_, [1, 0])
     assert [kw for _, _, kw in calls[3:]] == [{}, {"thread_count": 1}]
+
+
+def test_overlapping_torch_fits_restore_torchs_count_once(monkeypatch):
+    import sys
+
+    from cleverly.learners.torch._core import fit_threads
+    from tests.unit.test_thread_limit import Torch, fresh
+
+    torch = Torch()
+    torch.set_num_threads(4)
+    monkeypatch.setitem(sys.modules, "torch", torch)
+    with thread_limit(2):
+        with fit_threads(torch), fit_threads(torch):
+            assert torch.pair() == (2, 2)
+        assert torch.pair() == (2, 2)
+    assert torch.pair() == fresh(torch.pair) == (4, 4)
+
+
+def test_late_pool_oracle(monkeypatch, tmp_path):
+    import sys
+    import warnings
+
+    from tests.unit.test_thread_limit import Pool, Torch
+
+    early, late = Pool("libgomp", 6), Pool("libgomp", 4)
+    pools = [early]
+
+    class Controller(threadpoolctl.ThreadpoolController):
+        def __init__(self):
+            self.lib_controllers = pools.copy()
+
+    monkeypatch.setattr(_threads, "_ThreadpoolController", Controller)
+    monkeypatch.delitem(sys.modules, "torch", raising=False)
+    _threads.refresh_thread_pools()
+    _threads._controller()
+    pools.append(late)
+
+    def run(read):
+        monkeypatch.setattr(sys.modules[__name__], "_openmp", read)
+        est = _tmle(tmp_path / "log", 0.04, threads_per_fit=2, n_jobs=1)
+        est.n_folds = 5
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            r = _fit(est).single()
+        e = r.estimates["ate"]
+        assert not caught and not r.fit_warnings and e.support.label == "supported"
+        assert (early.num_threads, late.num_threads) == (6, 4)
+        return np.r_[e.psi, e.variance, e.ci, e.influence_curve]
+
+    stale = run(late.get_num_threads)
+    truth = run(lambda: 2)
+    assert abs(stale[0] - truth[0]) > 0.01
+    monkeypatch.setitem(sys.modules, "torch", Torch())
+    np.testing.assert_allclose(run(late.get_num_threads), truth, rtol=1e-10, atol=1e-12)
+    _threads.refresh_thread_pools()
+    np.testing.assert_allclose(run(late.get_num_threads), truth, rtol=1e-10, atol=1e-12)
+
+
+def test_all_native_handles(monkeypatch, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    def counts():
+        return {
+            p["filepath"]: p["num_threads"]
+            for p in threadpoolctl.threadpool_info()
+            if isinstance(p["num_threads"], int) and p["num_threads"] > 0
+        }
+
+    before = counts()
+    seen = set()
+
+    def note(_, step):
+        assert counts() == dict.fromkeys(before, 2)
+        seen.add(step)
+
+    monkeypatch.setattr(_Logged, "_note", note)
+    _threads.refresh_thread_pools()
+    est = _tmle(tmp_path / "log", threads_per_fit=2, n_jobs=1)
+    est.n_folds = 5
+    _fit(est)
+    assert seen == {"fit", "predict"} and counts() == before
+
+    def worker(n):
+        original = counts()
+        with thread_limit(n):
+            assert counts() == dict.fromkeys(original, n)
+        assert counts() == original
+
+    with ThreadPoolExecutor(1) as executor:
+        list(executor.map(worker, [2, 3]))
+    assert counts() == before
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_fit_overlap(monkeypatch, tmp_path, fails):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from tests.unit.test_thread_limit import Pool, StubController
+
+    first, second, done = [threading.Event() for _ in range(3)]
+    state = threading.local()
+    pools = [Pool("libgomp", 6), Pool("libomp", 4)]
+    monkeypatch.setattr(_threads, "_ThreadpoolController", lambda: StubController(pools))
+    _threads.refresh_thread_pools()
+
+    def fit(n):
+        est = _tmle(tmp_path / "log", threads_per_fit=n, n_jobs=1)
+        est.n_folds = 5
+        return _fit(est).single().estimates["ate"].psi
+
+    def note(_, step):
+        assert all(p.num_threads == state.n for p in pools)
+        if state.started:
+            return
+        state.started = True
+        if state.n == 2:
+            first.set()
+            assert second.wait(20)
+            if fails:
+                raise ArithmeticError("fit failure")
+            state.n = 1
+            try:
+                fit(1)
+            finally:
+                state.n = 2
+            assert all(p.num_threads == 2 for p in pools)
+        else:
+            second.set()
+            assert done.wait(20)
+
+    monkeypatch.setattr(_Logged, "_note", note)
+
+    def worker(n):
+        if n == 3:
+            assert first.wait(20)
+        state.started = False
+        state.n = n
+        pools[0].set_num_threads(n + 5)
+        pools[1].set_num_threads(n + 7)
+        try:
+            if fails and n == 2:
+                with pytest.raises(ArithmeticError, match="fit failure"):
+                    fit(n)
+            else:
+                assert np.isfinite(fit(n))
+        finally:
+            if n == 2:
+                done.set()
+        assert [p.num_threads for p in pools] == [n + 5, n + 7]
+
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(worker, [2, 3]))
+
+
+@pytest.mark.parametrize("mode", ["late", "early", "writer"])
+def test_torch_in_learner(monkeypatch, tmp_path, mode):
+    import sys
+
+    from tests.unit.test_thread_limit import Torch
+
+    m = Torch()
+    m.set_num_threads(4)
+    monkeypatch.delitem(sys.modules, "torch", raising=False)
+    if mode != "late":
+        monkeypatch.setitem(sys.modules, "torch", m)
+    seen = []
+
+    def note(self, step):
+        if isinstance(self, SpyRegressor):
+            if step == "fit":
+                monkeypatch.setitem(sys.modules, "torch", m)
+                seen.append(m.pair())
+                if mode == "writer":
+                    m.set_num_threads(4)
+            else:
+                assert m.pair() == (1, 1)
+
+    monkeypatch.setattr(_Logged, "_note", note)
+    est = _tmle(tmp_path / "log", threads_per_fit=1, n_jobs=1)
+    est.n_folds = 5
+    for i in range(2):
+        seen.clear()
+        _fit(est)
+        first = 4 if mode == "late" and i == 0 else 1
+        assert seen == [(first, first)] + [(1, 1)] * 4
+        assert m.pair() == (4, 4)
