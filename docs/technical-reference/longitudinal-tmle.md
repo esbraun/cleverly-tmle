@@ -1305,7 +1305,13 @@ $$r_t = \frac{g^d_t(A_t \mid H_t)}{g_t(A_t \mid H_t)} \cdot \frac{1\{C_t = 1\}}{
 with the retention evaluated at the **observed** treatment. The policy ratio sits in the numerator
 of the cumulative product and the learned retention in the bounded denominator, so `g_bounds`
 reaches the retention and not the policy ratio. The classifier trains on the units uncensored
-through $t - 1$. The exact-law witnesses and their four mutation controls are in
+through $t - 1$.
+
+At a scalar dose without declared support, each fold learns the edges
+from its own training rows at risk with positive weight, excluding declared atoms.
+Each declared atom needs positive mass in each training set, including at a vector node.
+
+The exact-law witnesses and their four mutation controls are in
 `tests/unit/test_longitudinal_mtp_censored.py`. The
 [censored continuous-policy study](method-evidence/mtp-pricing-censored.md) supports `LTMLE` and
 `SDR` at three cross-fitted nodes on the classifier route (`G39.<engine>.tau3_cross_fitted_censored`).

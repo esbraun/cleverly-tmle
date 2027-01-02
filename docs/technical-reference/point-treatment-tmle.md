@@ -3626,7 +3626,8 @@ two identities. One unmeasured policy or comparison makes every estimate in the 
 `experimental`, including otherwise eligible means. The fit keeps its row and explains the
 gap without changing estimates, intervals, inference status or diagnostics
 (`tests/unit/test_policy_map_label.py`). Independently, `PositivityWarning` flags doses
-assigned outside the observed range. A supported shift can trigger it, and a shift outside
+assigned outside the observed range. The range and the fraction outside it use recorded
+rows with positive observation weight. A supported shift can trigger it, and a shift outside
 the study can stay within that range.
 
 When retargeting, both rows check the original density, splitting scheme and actual folds
@@ -3696,13 +3697,16 @@ classifier cannot place those jumps from $a$ alone, so they are appended as colu
 with `policy_steps = "omit"` gets none).
 
 $[L, U]$ is the declared support. Without one, each fold
-reads a side of its fitted training rows' observed range, off the declared atoms and at risk at a
-longitudinal node, only when some training row's image $b_k(a)$ passes it, and reads the other
-side as infinite. The heuristic keeps the step one shift inside a bounded dose's edge, which the
+uses training rows with positive observation weight, off the declared atoms and at risk at a
+longitudinal node. Each side of their observed range stands in for the support only if
+some such row's image $b_k(a)$ passes it. Otherwise that side is infinite.
+
+The heuristic keeps the step one shift inside a bounded dose's edge, which the
 sample's extreme approaches, and leaves a held-out row beyond a side no training row reaches
-without a spurious zero; the columns are features, so the estimand does not change. A column
-constant on a fold's training rows, or equal there to an atom indicator, is dropped. A vector
-dose takes no step columns. Witnesses W11a to W11e are in `tests/unit/test_classifier_policy_steps.py`.
+without a spurious zero. The columns are features, so the estimand does not change. A column
+constant on the stacked training rows with positive observation weight, or equal there to an
+atom indicator, is dropped. A vector dose takes no step columns.
+Witnesses W11a to W11e are in `tests/unit/test_classifier_policy_steps.py`.
 
 The study that will gate this default, `mtp-density-tails`, is declared and has not run yet. It
 gates the classifier route's interval calibration on two laws: G, a Gaussian dose with an

@@ -51,7 +51,8 @@ from `up, fold average` and `up [fold 1]`.
 
 A shifted dose above the cap holds the row at its own dose. The example cap of 4.0 lies inside
 the observed doses. The fit issues a `PositivityWarning` when a declared cap lies above the largest
-observed dose and the policy assigns a dose above that maximum.
+observed dose and the policy assigns a dose above that maximum. The warning counts only
+rows with positive weight when it finds that maximum and reports the share above it.
 
 The correction step needs, for each row, how much more or less common the policy dose is than
 the dose the row received: a ratio of two densities of the dose given the covariates. By default
@@ -60,9 +61,12 @@ treatment learner learns to tell the two apart, and the ratio comes from its pre
 
 The learner also sees, for each row, whether the policy moved its dose, so a cap or a piecewise
 policy is learned where it holds the dose. When you declare the dose's range, the learner also
-sees whether the dose the policy moves from lies inside it. Without a declared range the fit
-treats the smallest or largest dose it trains on as an edge, but only on the side where some moved
-dose would have come from beyond it, as with a shift up and the smallest dose. That edge is a guess
+sees whether the dose the policy moves from lies inside it.
+
+Without a declared range the fit
+uses only training rows with positive weight and leaves out doses listed in `dose_atoms=`.
+For a shift up, for example, the smallest remaining dose serves as the lower edge if a dose
+would have to start below it to reach an observed value. That edge is a guess
 of where the doses stop. Declare the range with `treatment_support=` (below) when you know it, such
 as a dose that cannot fall below zero. A declaration always wins, so a dose with no limit can pass
 `Support(-np.inf, np.inf)` to turn the edge off.

@@ -98,7 +98,7 @@ These arguments take a value instead of a column name.
 | --- | --- |
 | `continuous_treatment=` | `True` when the treatment column holds a dose at every time point. The band goes in `treatment_support=`, where the wide example in [Shift a continuous dose over time](longitudinal-plans.md#shift-a-continuous-dose-over-time) maps each dose column to its band |
 | `treatment_support=` | the band each dose lies in, as a `Support` |
-| `dose_atoms=` | doses that many rows share exactly, such as a price of 0 |
+| `dose_atoms=` | doses that many rows share exactly, such as a price of 0. Each needs at least one person still at risk with positive weight in each training set |
 | `weights_estimated=` | `True` when a model fitted to these same data produced the `weights=` column. It changes no number and marks the fit experimental |
 | `outcome_family=` | the outcome's type: `"gaussian"` for a measured outcome or `"binomial"` for a yes-or-no one. The default `"auto"` reads it from the data |
 | `eliminate=` | the competing events to prevent, with the mapping form of `event=`, as in [Ask what the risk would be had the other event been prevented](survival-competing-events.md#ask-what-the-risk-would-be-had-the-other-event-been-prevented) |

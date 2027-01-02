@@ -6,6 +6,21 @@ standards behind this process.
 
 ## Next release
 
+For a [shift policy](../user-guide/policies.md), the default classifier now learns the
+dose range from training rows with positive observation weight. This can change estimates
+and intervals when a row with weight zero extends the range. The point fit also uses
+positive weights for its warning about doses outside the range. A declared point mass
+now needs a row with positive weight in every training set, including for vector treatments.
+
+The comparison used four samples of 600 with logistic learners and no cross-fitting.
+The lowest and highest 2% of first doses received zero weight.
+The fix moved estimates by up to 0.115 standard errors for
+`TMLE`, 0.204 for `LTMLE` and 0.207 for `SDR`. Adding 70 rows with zero weight and doses
+between −9 and 14 moved them by up to 0.118, 0.052 and 0.053 standard errors, respectively.
+These comparisons use the standard error after deleting the excluded rows. With all
+weights positive, the estimates, intervals and influence curves matched the previous
+fits bit for bit, both in sample and with five folds.
+
 [`ParametricMechanism`](../technical-reference/nuisance-learners.md#parametric-learners-with-a-stacked-score)
 can now fit tightly grouped predictions by centering and scaling their logits. Use `predict`
 or `predict_proba` to avoid cancellation in the expanded coefficients. A Super Learner may

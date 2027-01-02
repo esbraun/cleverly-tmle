@@ -189,6 +189,10 @@ Implementation:
 and
 [`learners/_fitting.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/learners/_fitting.py).
 
+For a continuous treatment, every outer training set needs a row with positive weight
+at each declared atom. This applies separately to each dose in a vector. The classifier
+also uses only training rows with positive weight when it infers an edge of the dose range.
+
 ## Variations
 
 | option | what it changes | is it a different estimator? |

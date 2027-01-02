@@ -413,6 +413,10 @@ summary calls the policy ratio. By default the fit learns it with a classifier: 
 learner learns to tell the plan's prices from the observed ones, and the summary's `Policy ratio`
 line names this route.
 
+When you leave the price range unspecified, the classifier estimates its edges separately
+at each visit. It uses training customers still under observation with positive weight and
+leaves out prices listed in `dose_atoms=`.
+
 The classifier must follow how the plan changes prices. A 10% rise held at 8 moves high and low
 prices by different amounts, so the example gives the classifier squares and products of the
 history and the price. With a plain logistic regression the same fit warns with

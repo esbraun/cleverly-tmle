@@ -298,6 +298,10 @@ passes the positivity checks reports. Second, the outer folds split
 units, never stacked rows, and the Super Learner's inner folds are grouped by unit, because a
 unit's two copies share its covariates.
 
+For a single dose, the classifier uses the positive-weight training rows to decide which
+step columns vary and which duplicate a declared atom indicator. Without a declared support,
+the doses on those rows outside the declared atoms also determine the observed range.
+
 ### The table-free hazard learner
 
 The long expansion holds about $n K / 2$ records of $p + K$ columns for $K$ hazards. At a wide

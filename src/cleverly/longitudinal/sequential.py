@@ -1589,7 +1589,7 @@ def preflight_mechanism_support(
             # there.  A declaration read in the sample fits its tilt classifier.
             continue
         at_risk = fit_masks.uncensored[:, time - 1] & fit_masks.event_free[:, time - 1]
-        if ratio == "density" and data.node_kind(time) != "categorical":
+        if data.node_kind(time) != "categorical":
             at_risk = positive_rows(data.weights, at_risk)
         if data.node_kind(time) == "mixed":
             if ratio == "density":
@@ -1675,8 +1675,7 @@ def preflight_declared_doses(
             # row at risk.
             values = np.nan_to_num(data.node_values(time), nan=0.0)
             reachable = data.uncensored_through(time - 1) & data.event_free_through(time - 1)
-            if ratio == "density":
-                reachable = positive_rows(data.weights, reachable)
+            reachable = positive_rows(data.weights, reachable)
             if undeclared_atoms:
                 refuse_component_atoms(
                     values,
@@ -1718,8 +1717,7 @@ def preflight_declared_doses(
             for regimen in regimens
             if isinstance(regimen, DynamicRegimen) and regimen.is_mtp(time)
         )
-        if ratio == "density":
-            reachable = positive_rows(data.weights, reachable)
+        reachable = positive_rows(data.weights, reachable)
         at_risk = dose[reachable]
         bins: int | None = None
         if ratio == "density":
@@ -3457,7 +3455,7 @@ def _node_steps(
     Every branch of the plan's policy at the node lowers on the node's policy frame.  A plan
     with fold plans on several folds lowers each fold's own map.  The bounds are the node's
     declared support, or else the one-sided observed bound of the fold's fitted training
-    rows, which are at risk, off the node's declared atoms.
+    rows with positive weight, at risk and off the node's declared atoms.
     """
     if frame is None:
         return None

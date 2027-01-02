@@ -3318,7 +3318,7 @@ def fit_nuisances(
                 JointComponent(name, levels)
                 for name, levels in zip(data.component_names, data.component_levels, strict=True)
             ),
-            positive_rows(data.weights, rows_all) if policy_ratio == "density" else rows_all,
+            positive_rows(data.weights, rows_all),
             data.component_atoms,
             folds,
             ratio=policy_ratio,
@@ -3352,7 +3352,7 @@ def fit_nuisances(
         if data.dose_atoms and not vector:
             check_declared_atoms(
                 data.treatment,
-                rows_all,
+                positive_rows(data.weights, rows_all),
                 data.dose_atoms,
                 folds,
                 node=data.treatment_name,
@@ -4165,7 +4165,7 @@ def plan_nuisances(
                 JointComponent(name, levels)
                 for name, levels in zip(data.component_names, data.component_levels, strict=True)
             ),
-            data.weights > 0 if policy_ratio == "density" else np.ones(data.n, dtype=bool),
+            data.weights > 0,
             data.component_atoms,
             folds,
             ratio=policy_ratio,
@@ -4198,7 +4198,7 @@ def plan_nuisances(
         if data.dose_atoms and folds is not None and not vector:
             check_declared_atoms(
                 data.treatment,
-                np.ones(data.n, dtype=bool),
+                data.weights > 0,
                 data.dose_atoms,
                 folds,
                 node=data.treatment_name,

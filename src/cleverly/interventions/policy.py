@@ -1678,7 +1678,7 @@ def _policy_steps(
         return out
 
     def observed_bounds(fold: int, train: IntArray) -> tuple[FloatArray, FloatArray]:
-        """The one-sided observed bound of a fold's fitted training rows (``bounds=None``)."""
+        """The one-sided observed bound of a fold's positive-weight training rows."""
         rows = np.asarray(train, dtype=np.int64).reshape(-1)
         key = (fold, rows.size, hash(rows.tobytes()))
         if key not in observed_by_fold:
@@ -3280,13 +3280,14 @@ def preflight_point_policies(
     if data.treatment_support is not None:
         check_observed_support(a, frame, everyone, data.treatment_support, node=node)
     bins: int | None = None
+    contributing = positive_rows(data.weights, everyone)
     if ratio == "density":
-        everyone = positive_rows(data.weights, everyone)
+        everyone = contributing
         recorded = a[everyone]
         continuous = int(np.sum(_atom_index(recorded, atoms) < 0)) if atoms else recorded.size
         bins = density_bins if density_bins is not None else default_density_bins(continuous)
     _refuse_undeclared_atoms(
-        a[everyone],
+        a[contributing],
         atoms=atoms,
         moved=any(policy_moves_dose(policy) for policy in policies),
         bins=bins,
@@ -3294,7 +3295,7 @@ def preflight_point_policies(
         remedy="dose_atoms=({values})",
     )
     if atoms:
-        check_declared_atoms(a, everyone, atoms, None, node=node)
+        check_declared_atoms(a, contributing, atoms, None, node=node)
     for policy in policies:
         check_continuous_policy(
             policy,
@@ -4724,6 +4725,7 @@ class PolicySet:
         held: list[BoolArray] | None = None
         if data.is_continuous_treatment:
             held = []
+            contributing = positive_rows(data.weights, everyone)
             for index, policy in enumerate(declared):
                 check_continuous_policy(
                     policy,
@@ -4742,10 +4744,12 @@ class PolicySet:
                     # that moves nobody, and a dose assigned outside the observed range.
                     # The natural course is meant to move nobody.
                     if not branch.identity:
-                        if not np.any(columns[-1][everyone] != a[everyone]):
+                        if not np.any(columns[-1][contributing] != a[contributing]):
                             _warn(UNMOVED_WARNING, UserWarning, stacklevel=3)
                         label = str(getattr(policy, "name", ""))
-                        _warn_outside_support(label, branch.cap, columns[-1][everyone], a[everyone])
+                        _warn_outside_support(
+                            label, branch.cap, columns[-1][contributing], a[contributing]
+                        )
         else:
             levels = tuple(data.arm_label(code) for code in data.arm_codes)
             observed_codes = a.astype(np.int64)
@@ -5315,7 +5319,7 @@ def preflight_vector_policies(
         for name, levels in zip(data.component_names, data.component_levels, strict=True)
     )
     natural = np.asarray(data.treatment_components, dtype=float)
-    everyone = data.weights > 0 if ratio == "density" else np.ones(data.n, dtype=bool)
+    everyone = data.weights > 0
     if all(isinstance(policy, JointPolicy) for policy in policies):
         refuse_component_atoms(
             natural,
