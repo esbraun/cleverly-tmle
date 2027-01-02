@@ -227,7 +227,7 @@ def test_owned_cells():
         mixing=np.array([[1.0, 0.0]]),
         component_rows=np.ones((5, 2), bool),
     )
-    fit_result = Box(data=data, repeats=[Box(nuisance=Box(policies=policy))])
+    fit_result = Box(data=data, _repeats=[Box(nuisance=Box(policies=policy))])
     sample = np.array([0, 1, 2, 4])
     assert check_sample(fit_result, sample) == ()
     policy.mixing[:] = 0.5

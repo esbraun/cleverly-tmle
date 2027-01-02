@@ -385,7 +385,7 @@ def _requests(result: Any, rows: np.ndarray, time: int | None) -> Any:
     """Yield each policy's assignments at sampled histories it owns."""
     from ..interventions.policy import joint_branches
 
-    for draw in result.repeats:
+    for draw in result._repeats:
         if time is None:
             policies = draw.nuisance.policies
             if policies is None:

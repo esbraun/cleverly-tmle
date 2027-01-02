@@ -30,7 +30,7 @@ def sample(count):
     return f
 
 
-def evaluate(f, policy, panel, ratio, **kw):
+def evaluate(f, policy, panel, ratio, n_folds=1, **kw):
     lr = LogisticRegression(max_iter=500)
     settings = dict(
         outcome_learner=lr,
@@ -43,7 +43,7 @@ def evaluate(f, policy, panel, ratio, **kw):
     cols = {"weights": "wt", "outcome": "Y", "continuous_treatment": ["D"]}
     node = ["A", "B", "D"]
     if panel:
-        return LTMLE({"p": DynamicRegimen("p", (policy,))}, n_folds=1, **settings).fit(
+        return LTMLE({"p": DynamicRegimen("p", (policy,))}, n_folds=n_folds, **settings).fit(
             f, baseline=["W"], time_varying=[[]], treatment=[node], **cols
         )
     return (
@@ -148,3 +148,14 @@ def test_several_cell_labels():
     text = str(exc.value)
     assert "group=low, day=Tue" in text and "group=low, day=Thu" in text
     assert "4 more" in text and "dose=" not in text
+
+
+def test_sampled_cells_every_split():
+    """A fit of two splits keeps the recipe that the sample check reads."""
+    from cleverly.validation._sampled_refute import check_sample
+
+    f = sample(30)
+    z = evaluate(f, both(), True, "classifier", n_folds=2, repeats=2)
+    assert check_sample(z, np.arange(len(f))) == ()
+    with pytest.raises(DataError, match="A=1, B=1"):
+        check_sample(z, np.flatnonzero((f.A == 0) | (f.B == 0)))
