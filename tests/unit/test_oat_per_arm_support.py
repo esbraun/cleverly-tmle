@@ -507,8 +507,7 @@ class TestRecomputation:
             other, _ = estimator.retarget(
                 data, fit.nuisance, estimands=("ate",), g_bounds=(0.2, 0.8)
             )
-        # A retarget reports the curve's SE, before the arm leverage multiplier (X151-F5).
-        expected = np.sqrt(uncorrected_variance(fit["ate"]))
+        expected = fit["ate"].std_error
         assert same["ate"].std_error == pytest.approx(expected, rel=1e-9)
         assert other["ate"].inference == "stack_failure_plugin"
 
@@ -545,5 +544,5 @@ class TestRecomputation:
             fit = estimator.fit(data).single()
             out, _ = estimator.retarget(data, fit.nuisance, estimands=("ate", "ey_obs", "par"))
         assert {estimate.inference for estimate in out.values()} == {"influence_curve"}
-        expected = np.sqrt(uncorrected_variance(fit["ate"]))
+        expected = fit["ate"].std_error
         assert out["ate"].std_error == pytest.approx(expected, rel=1e-9)

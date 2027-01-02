@@ -6,6 +6,10 @@ standards behind this process.
 
 ## Next release
 
+`TMLE.retarget` now applies the [arm leverage correction](../technical-reference/inference.md#arm-leverage-correction)
+to one split. Its interval and support label can change. The point estimate stays the same.
+If you applied the correction yourself, remove that step.
+
 [`ParametricMechanism`](../technical-reference/nuisance-learners.md#parametric-learners-with-a-stacked-score)
 can now fit tightly grouped predictions by centering and scaling their logits. Use `predict`
 or `predict_proba` to avoid cancellation in the expanded coefficients. A Super Learner may
