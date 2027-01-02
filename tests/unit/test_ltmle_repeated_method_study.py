@@ -1262,7 +1262,7 @@ def test_one_replication_of_each_fit_set_emits_exactly_the_declared_cells(
     assert recorded.failures is None
     pd.testing.assert_frame_equal(
         looped,
-        rows.loc[:, list(properties.REPLICATE_COLUMNS)].sort_values(
+        rows.loc[:, [*properties.REPLICATE_COLUMNS, "withheld"]].sort_values(
             ["property", "cell", "replicate"], ignore_index=True
         ),
     )

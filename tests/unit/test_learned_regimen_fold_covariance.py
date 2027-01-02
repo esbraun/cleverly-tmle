@@ -291,7 +291,7 @@ def test_identity():
     assert raw == pytest.approx(0.209375362, abs=5e-10)
 
 
-def test_readers():
+def test_readers(monkeypatch):
     frame = two.panel(503, 10)
     result = two.fit(frame)
     base = two.fit(frame, OFF)
@@ -333,6 +333,10 @@ def test_readers():
     np.testing.assert_allclose(
         z, fitted.influence_curve_scaled + fitted.psi_scaled, atol=1e-12, rtol=0
     )
+    current = two.fit(frame, n_folds=2)
+    assert current[NAME].inference == "constant_node_plugin"
+    assert current[NAME].folds is None
+    monkeypatch.setattr(LTMLE, "_check_levels", False)
     short = two.fit(frame, n_folds=2)
     assert short[NAME].folds is None and short[NAME].support.label == "experimental"
     assert "no_fold_covariance" in short.config.support_key.qualifiers

@@ -409,6 +409,18 @@ def two_visits(cost):
     return d
 
 
+def test_t14_rounding():
+    from cleverly.longitudinal import LTMLE
+
+    # Rounding noise in one arm is judged against the outcomes of the whole sample.
+    d = frame(0.0)
+    d.loc[d.A == 0, "Y"] = 1e-15 * (1 + (d.W > 0))
+    fit = LTMLE({"always": 1, "never": 0}, reference="never", **settings()).fit(
+        d, outcome="Y", treatment=["A"], baseline=["W", "V"]
+    )
+    assert [k for k, e in fit.estimates.items() if e.supplies_inference] == ["ey_regimen[always]"]
+
+
 def test_t14b_separation():
     from types import SimpleNamespace
 
@@ -544,7 +556,7 @@ def test_t14a_mixed(cost):
             d, outcome="Y", treatment=["A"], baseline=["W", "V"]
         )
 
-    assert not held(run(d))
+    assert held(run(d)) == {"ey_regimen[by V]"}
     d.loc[d.A == d.V, "Y"] = cost
     assert len(held(run(d))) == 1
 

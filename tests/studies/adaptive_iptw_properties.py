@@ -186,6 +186,7 @@ def _estimate_row(
     estimate = result[reader.key]
     target = float(truth[reader.key])
     row = replicate_row(
+        diagnostic=True,
         property_name=reader.family,
         cell=reader.cell,
         role=reader.role,

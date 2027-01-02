@@ -110,6 +110,7 @@ from tests.studies import _learned_rule_optimal_law as optimal
 from tests.studies import _learned_rule_split_mean_law as split_mean
 from tests.studies import _learned_rule_stacked_law as stacked
 from tests.studies import _learned_rule_strata_law as strata
+from tests.studies.evidence.schema import CONSTANT_LEVELS, reported_inference
 
 HarnessMismatch = base.HarnessMismatch
 
@@ -1035,6 +1036,11 @@ def end_reading(
     added = 0.0 if estimate.folds is None else float(estimate.folds.added)
     std_error = float(np.sqrt(end_variance(scenario, result, curve) + added))
 
+    if not np.isfinite([center, std_error]).all():
+        raise RuntimeError("non-finite bound end or standard error (rule L4)")
+    if estimate.inference in CONSTANT_LEVELS:
+        return EndReading(center=center, std_error=std_error, limit=np.nan)
+
     def half_widths(factor: float) -> tuple[float, float]:
         """The distances from the end to its two limits, at ``factor`` times its error."""
         if estimate.interval_scale == "range_logit" and (
@@ -1139,6 +1145,7 @@ class ParameterReading:
     support_label: str = ""
     min_fold_t: float = float("nan")
     refusal: str | None = None
+    constant_level: bool = False
 
 
 def bounds_at(result: Any, name: str, strength: tuple[float, float, float]) -> Any:
@@ -1372,8 +1379,7 @@ def measured(scenario: str, frame: pd.DataFrame, fold_seed: int) -> Measured:
         for parameter in PARAMETERS[cell]:
             result = result_of(fitted, cell, parameter)
             estimate = result[parameter.name]
-            if not (np.isfinite(estimate.psi) and np.isfinite(estimate.std_error)):
-                raise RuntimeError(f"a non-finite estimate or SE (rule L4): {estimate}")
+            reported_inference(estimate, strict=True)
             with fold_t_ratios() as ratios:
                 at = {s: bounds_at(result, parameter.name, s) for s in STRENGTHS}
             fold_t[parameter.label] = min(ratios, default=float("nan"))
@@ -1410,6 +1416,7 @@ def measured(scenario: str, frame: pd.DataFrame, fold_seed: int) -> Measured:
                 truth=truth,
                 calibration=calibration,
                 necessity=necessity,
+                constant_level=estimate.inference in CONSTANT_LEVELS,
                 controls=control_centers(cell, fitted, parameter, strength_of(*NECESSITY_STRENGTH)),
                 support_label=str(estimate.support.label),
                 min_fold_t=fold_t[parameter.label],

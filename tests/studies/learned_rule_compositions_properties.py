@@ -35,6 +35,7 @@ from tests.studies.evidence import property_verdicts
 from tests.studies.evidence.properties import (
     REPLICATE_COLUMNS,
     control_row,
+    count_withheld,
     payload_cell,
     payload_replicate,
     replicate_row,
@@ -49,6 +50,7 @@ from tests.studies.evidence.property_verdicts import (
 )
 from tests.studies.evidence.registry import StudyRecord
 from tests.studies.evidence.replication import fit_properties
+from tests.studies.evidence.schema import STUDY_WITHHELD, study_inference
 from tests.studies.evidence.seeds import stream_seed
 from tests.studies.learned_rule_compositions import (
     EFFICIENCY_BOUNDS,
@@ -123,6 +125,8 @@ def _row(
     solver_warnings: int,
 ) -> dict[str, Any]:
     row = replicate_row(
+        strict=True,
+        withheld_statuses=STUDY_WITHHELD,
         property_name=family,
         cell=cell,
         role=role,
@@ -165,6 +169,7 @@ def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
         rows = [_row(family, label, "positive", replicate, n, requested, truth, estimate, warnings)]
         if scenario == "clustered":
             control = control_row(
+                withheld=rows[0]["withheld"],
                 property_name=family,
                 cell="clustered__row_variance_control",
                 replicate=replicate,
@@ -193,6 +198,7 @@ def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
             warnings,
         )
         untargeted = control_row(
+            withheld=targeted["withheld"],
             property_name=family,
             cell=f"{label}__untargeted",
             replicate=replicate,
@@ -200,7 +206,7 @@ def _replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
             requested=requested,
             truth=truth.truth,
             estimate=base.untargeted_estimate(result),
-            standard_error=float(estimate.std_error),
+            standard_error=study_inference(estimate)[0],
             critical=base.CRITICAL,
         )
         untargeted.update({name: targeted[name] for name in base.HARNESS_COLUMNS})
@@ -283,7 +289,7 @@ def generate_property_rows(
         cells = set(rows.loc[rows["property"] == family, "cell"])
         if cells != set(declared):
             raise RuntimeError(f"{family} cells {sorted(cells ^ set(declared))} differ")
-    return rows.loc[:, [*REPLICATE_COLUMNS, *base.HARNESS_COLUMNS]]
+    return rows.loc[:, [*REPLICATE_COLUMNS, "withheld", *base.HARNESS_COLUMNS]]
 
 
 TARGETING_NECESSITY = property_verdicts.Necessity(
@@ -303,6 +309,7 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     )
     calibration_verdicts(summary, margins=STUDY.margins, positive_suffix=POSITIVE)
     necessity_verdicts(summary, rows, TARGETING_NECESSITY)
+    count_withheld(summary, rows)
     return finish(summary, rates)
 
 

@@ -76,6 +76,10 @@ class PolicyRecord:
     response: FloatArray | None = None
     tilt: FloatArray | None = None
     kappa: FloatArray | None = None
+    # Actual weighted residual coefficient at the last visit, zero off the score.
+    final_score: FloatArray | None = None
+    ratio_route: str = ""
+    natural: bool = False
 
     @property
     def decisions(self) -> int:
@@ -490,11 +494,79 @@ class AdaptiveRecord:
         return not np.any(_gap(self.chances, other.chances))
 
 
-def adaptive_variance(one: AdaptiveRecord, zero: AdaptiveRecord, alpha: float) -> float | None:
+def _adaptive_levels(
+    one: AdaptiveRecord, zero: AdaptiveRecord, alpha: float, expected: int
+) -> list[tuple[BoolArray, float]] | None:
+    """Price the final outcome coefficient, even at rows with equal probabilities."""
+    pop = one.population
+    n = pop.rows.size
+    if (
+        pop is not zero.population
+        or pop.taken.shape != (n,)
+        or pop.weights.shape != (n,)
+        or pop.outcome.shape != (n,)
+        or pop.raw.ndim != 2
+        or pop.raw.shape[0] != n
+        or not np.isfinite(pop.raw).all()
+        or np.any(pop.raw < 0)
+        or np.any((pop.taken < 0) | (pop.taken >= pop.raw.shape[1]))
+        or not np.isin(pop.outcome, (0.0, 1.0)).all()
+        or not np.isfinite(pop.weights.sum())
+        or np.any(pop.weights <= 0)
+        or any(
+            m.shape != pop.raw.shape or not np.isfinite(m).all()
+            for r in (one, zero)
+            for m in (r.chances, r.effective, r.prediction, r.load)
+        )
+        or any(np.any((r.chances < 0) | (r.chances > 1)) for r in (one, zero))
+        or any(np.any(r.effective <= 0) for r in (one, zero))
+    ):
+        return None
+    col = (np.arange(n), pop.taken)
+    # load includes the observed residual and is used only for credit below.
+    # In I*(T-Q)/g the coefficient of Y is the policy probability divided by g.
+    net = pop.weights * abs(
+        one.chances[col] / one.effective[col] - zero.chances[col] / zero.effective[col]
+    )
+    if not np.isfinite(net).all():
+        return None
+    scale = pop.weights.sum() * reference_quantile(alpha)
+    groups: dict[bytes, tuple[BoolArray, float]] = {}
+    found = 0
+    for r in (one, zero):
+        active = r.chances[col] > 0
+        if np.unique(pop.outcome[active]).size != 2:
+            return None
+        for level in np.unique(pop.taken[active]):
+            rows = active & (pop.taken == level)
+            if np.ptp(pop.outcome[rows]) != 0:
+                continue
+            found += 1
+            rows &= net != 0
+            if not rows.any():
+                continue
+            m = net[rows]
+            reach = _cuts(
+                m, m, pop.outcome[rows], r.prediction[rows, level], alpha, prediction_atol=1e-10
+            )
+            key = np.packbits(rows).tobytes()
+            groups[key] = rows, max((reach / scale) ** 2, groups.get(key, (rows, 0.0))[1])
+    if found != expected:
+        return None
+    return sorted(groups.values(), key=lambda t: (int(t[0].sum()), tuple(np.flatnonzero(t[0]))))
+
+
+def adaptive_variance(
+    one: AdaptiveRecord, zero: AdaptiveRecord, alpha: float, *, level_count: int = 0
+) -> float | None:
     """Return None outside a shared, distinguishable pair, including separate solves."""
     pop = one.population
     if pop is not zero.population:
         return None
+    levels = _adaptive_levels(one, zero, alpha, level_count) if level_count else []
+    if levels is None:
+        return None
+    payments: list[tuple[BoolArray, float]] = []
     observed = (np.arange(pop.rows.size), pop.taken)
     if not np.any((one.chances[observed] > 0) & (zero.chances[observed] > 0)):
         return None
@@ -527,7 +599,12 @@ def adaptive_variance(one: AdaptiveRecord, zero: AdaptiveRecord, alpha: float) -
             )
             residual = one.load[keep, level] - zero.load[keep, level]
             credit = np.sum((weights * residual) ** 2) / total**2
-            result += max(0.0, (reach / total / z) ** 2 - credit)
+            amount = max(0.0, (reach / total / z) ** 2 - credit)
+            if levels:
+                payments.append((keep & (pop.taken == level), float(amount)))
+            result += amount
+    if levels:
+        return max(float(result), _replace_levels(levels, payments))
     return float(result)
 
 
@@ -598,7 +675,12 @@ def _factor_groups(
 
 
 def _groups(
-    one: PolicyRecord, zero: PolicyRecord, alpha: float, slopes: tuple[float, float] = (1.0, -1.0)
+    one: PolicyRecord,
+    zero: PolicyRecord,
+    alpha: float,
+    slopes: tuple[float, float] = (1.0, -1.0),
+    *,
+    followers: list[BoolArray] | None = None,
 ) -> list[tuple[int, int, FloatArray, float]]:
     """The node, sign, residual and variance bound of each group."""
     p = one.population
@@ -626,6 +708,9 @@ def _groups(
                 use = mass > 0
                 if not use.any():
                     continue
+                if followers is not None and k == len(p.nodes) - 1:
+                    # A zero residual can still have nonzero weight.
+                    followers.append(use & (node.taken == level) & np.isfinite(p.outcome))
                 if policy.representer is not None:
                     # Direct static arms have one signed coefficient per row.
                     # Its sign affects the curve, never membership in a cut.
@@ -723,10 +808,117 @@ def _shared_views(
     return np.where(f, residual, 0.0), views
 
 
-def hidden_variance(
-    one: PolicyRecord, zero: PolicyRecord, alpha: float, slopes: tuple[float, float] = (1.0, -1.0)
+def _full_levels(
+    one: PolicyRecord,
+    zero: PolicyRecord,
+    alpha: float,
+    slopes: tuple[float, float],
+    counts: tuple[int, int],
+) -> list[tuple[BoolArray, float]] | None:
+    """Use each mean's scored rows and the pair's actual final coefficient."""
+    p = one.population
+    x, y = one.final_score, zero.final_score
+    if (
+        x is None
+        or y is None
+        or one.natural
+        or zero.natural
+        or one.response is not None
+        or zero.response is not None
+        or one.splits
+        or zero.splits
+        or one.factors is not None
+        or zero.factors is not None
+        or not one.compatible(zero)
+        or not p.nodes
+        or x.shape != p.weights.shape
+        or y.shape != x.shape
+        or not np.array_equal(p.weights, zero.population.weights)
+        or not np.array_equal(p.outcome, zero.population.outcome, equal_nan=True)
+        or not np.isfinite(p.weights).all()
+        or np.any(p.weights < 0)
+        or not np.isfinite(p.weights.sum())
+        or p.weights.sum() <= 0
+    ):
+        return None
+    net = abs(slopes[0] * x + slopes[1] * y)
+    if not np.isfinite(net).all():
+        return None
+    scale = p.weights.sum() * reference_quantile(alpha)
+    groups: dict[tuple[int, bytes], tuple[BoolArray, float]] = {}
+    for record, h, count in zip((one, zero), (x, y), counts, strict=True):
+        scored = h != 0
+        if np.any(scored & ((p.weights == 0) | ~np.isin(p.outcome, [0.0, 1.0]))):
+            return None
+        found = 0
+        if np.unique(p.outcome[scored]).size != 2:
+            return None
+        prediction = _observed(record.predictions[-1], p.nodes[-1])
+        for node in p.nodes:
+            if node.held:
+                continue
+            if node.continuous or np.any(scored & (~node.active | (node.taken < 0))):
+                return None
+            for level in np.unique(node.taken[scored]):
+                rows = scored & (node.taken == level)
+                values = p.outcome[rows]
+                if np.ptp(values) != 0:
+                    continue
+                found += 1
+                rows &= net != 0
+                if not rows.any():
+                    continue
+                m = net[rows]
+                q = prediction[rows]
+                if not np.isfinite(q).all():
+                    return None
+                key = (int(values[0]), np.packbits(rows).tobytes())
+                variance = (_cuts(m, m, p.outcome[rows], q, alpha) / scale) ** 2
+                # If two means order the same rows differently, cover both cuts.
+                groups[key] = (rows, max(variance, groups.get(key, (rows, 0.0))[1]))
+        if found != count:
+            return None
+    return sorted(groups.values(), key=lambda t: (int(t[0].sum()), tuple(np.flatnonzero(t[0]))))
+
+
+def _replace_levels(
+    levels: list[tuple[BoolArray, float]], payments: list[tuple[BoolArray, float]]
 ) -> float:
-    """Credit all residuals together before summing within and across nodes."""
+    """Assign a contained group once, to the smallest level then in row order."""
+    subtotal = np.zeros(len(levels))
+    rest = 0.0
+    for rows, amount in payments:
+        if rows.any():
+            for j, (mask, _) in enumerate(levels):
+                if not np.any(rows & ~mask):
+                    subtotal[j] += amount
+                    break
+            else:
+                rest += amount
+        else:
+            rest += amount
+    return float(rest + sum(max(bound, subtotal[j]) for j, (_, bound) in enumerate(levels)))
+
+
+def hidden_variance(
+    one: PolicyRecord,
+    zero: PolicyRecord,
+    alpha: float,
+    slopes: tuple[float, float] = (1.0, -1.0),
+    *,
+    require_group: bool = False,
+    level_counts: tuple[int, int] | None = None,
+) -> float:
+    """Credit all residuals together before summing within and across nodes.
+
+    For a single split, ``require_group`` distinguishes an empty comparison (NaN)
+    from a zero bound after residual credit.
+    """
+    levels = None
+    if level_counts is not None:
+        levels = _full_levels(one, zero, alpha, slopes, level_counts)
+        if levels is None:
+            return float("nan")
     if one.splits or zero.splits:
         if not one.compatible(zero):
             return 0.0
@@ -744,7 +936,14 @@ def hidden_variance(
             return observed_variance(one, zero, alpha, slopes)
         if one.response is not None and zero.response is None:
             return observed_variance(zero, one, alpha, (slopes[1], slopes[0]))
-    groups = _groups(one, zero, alpha, slopes)
+    masks: list[BoolArray] = []
+    groups = (
+        _groups(one, zero, alpha, slopes, followers=masks)
+        if levels
+        else _groups(one, zero, alpha, slopes)
+    )
+    if level_counts is not None and not groups:
+        return float("nan")
     p = one.population
     total = p.weights.sum()
     share = p.weights
@@ -757,16 +956,35 @@ def hidden_variance(
         shared, views = _shared_views(one, zero, alpha, slopes)
         groups.append((len(p.nodes) - 1, 1, shared, 0.0))
     if not groups:
-        return 0.0
+        return float("nan") if require_group else 0.0
     squares = np.sum([e**2 for _, _, e, _ in groups], axis=0)
     combined = np.sum([sign * e for _, sign, e, _ in groups], axis=0)
     credit = np.minimum(
         1.0, np.divide(combined**2, squares, out=np.ones_like(share), where=squares > 0)
     )
     parts = np.zeros(2 if one._factor_pair(zero) else len(p.nodes))
+    last: list[tuple[BoolArray, float]] = []
     for k, _, e, bound in groups:
-        parts[k] += max(0.0, bound - np.sum(credit * e**2) / total**2)
-    if views:
+        amount = max(0.0, bound - np.sum(credit * e**2) / total**2)
+        if levels and k == len(p.nodes) - 1 and len(last) < len(masks):
+            last.append((masks[len(last)], float(amount)))
+        else:
+            parts[k] += amount
+    if levels:
+        # These are alternative views of one residual. Keep the larger
+        # complete calculation, including replacements, across views.
+        parts[-1] = max(
+            _replace_levels(
+                levels,
+                last
+                + [
+                    (mask, max(0.0, bound - np.sum(credit[mask] * shared[mask] ** 2) / total**2))
+                    for mask, bound in view
+                ],
+            )
+            for view in views or [[]]
+        )
+    elif views:
         used = credit * shared**2
         parts[-1] += max(
             sum(max(0.0, bound - used[mask].sum() / total**2) for mask, bound in view)

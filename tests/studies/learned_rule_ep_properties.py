@@ -83,6 +83,7 @@ from tests.studies.evidence import property_verdicts
 from tests.studies.evidence.inference import Interval, clopper_pearson
 from tests.studies.evidence.properties import (
     REPLICATE_COLUMNS,
+    count_withheld,
     payload_cell,
     payload_replicate,
     ratio_intervals,
@@ -98,6 +99,7 @@ from tests.studies.evidence.property_verdicts import (
 )
 from tests.studies.evidence.registry import StudyRecord
 from tests.studies.evidence.replication import fit_properties
+from tests.studies.evidence.schema import STUDY_WITHHELD
 from tests.studies.evidence.seeds import stream_seed
 from tests.studies.learned_rule_ep import (
     CALIBRATION_LABELS,
@@ -259,6 +261,8 @@ def _row(
 ) -> dict[str, Any]:
     replicate, n, requested = key
     row = replicate_row(
+        strict=True,
+        withheld_statuses=STUDY_WITHHELD,
         property_name=family,
         cell=cell,
         role=role,
@@ -402,7 +406,7 @@ def generate_property_rows(
         cells = set(rows.loc[rows["property"] == family, "cell"])
         if cells != set(declared):
             raise RuntimeError(f"{family} cells {sorted(cells ^ set(declared))} differ")
-    return rows.loc[:, [*REPLICATE_COLUMNS, *ROW_COLUMNS]]
+    return rows.loc[:, [*REPLICATE_COLUMNS, "withheld", *ROW_COLUMNS]]
 
 
 def value_gain(summary: pd.DataFrame, rows: pd.DataFrame) -> None:
@@ -506,6 +510,7 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     value_gain(summary, rows)
     report_diagnostics(summary, rows)
     exceptional(summary, rows)
+    count_withheld(summary, rows)
     return finish(summary, rates)
 
 

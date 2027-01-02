@@ -3,7 +3,14 @@
 **Recorded before** the [outcome floor](../point-treatment-tmle.md#the-outcome-floor) that targeting
 resolves from the outcome (X337). A paired screen of the first five draws of each cell at both
 versions moves an estimate by at most 0.0013 standard errors and a cell's average standard error by
-at most 0.02 percent, and changes the coverage of no interval, so the result stands. The
+at most 0.02 percent, and changes the coverage of no interval, so the result stands.
+The [check for a constant treatment
+level](../inference.md#a-difference-with-a-constant-treatment-level) (X385) came later too: it
+withholds two intervals in 16 of the 1,000 samples with 10 clusters of 40, all refitted: the mean
+under `treat then continue if l2 positive`, 7 of which covered, and its difference from `never`, 14
+of which covered. Counted as misses, 929 and 927 of 1,000 cover, with 99% lower limits .9055 and
+.9032 against the floor of .90. Left out, the limits are .9225 and .9201.
+The
 [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.

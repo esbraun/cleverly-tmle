@@ -1,5 +1,7 @@
 # Learned treatment rules
 
+If everyone the rule treats has the same outcome, the [interval can disappear](inference.md#when-one-treatment-group-has-just-one-outcome-value) even when other treated people have different outcomes.
+
 Use `LearnedRuleValue` to estimate the value of a treatment rule that the fit learns from the data.
 The fit learns one rule inside each training fold and reports an average of the values of those
 rules, weighted by fold (equal weights in the example below). The interval can under-cover when the effect is zero or near zero for a share of units.

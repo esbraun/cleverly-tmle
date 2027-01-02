@@ -7,7 +7,13 @@ estimate and the bias term each on its own scale
 cell with such a limit moves its two-sided coverage by -0.004 to +0.008, and the 99% interval of every
 gated cell stays inside its band, so the result stands. The [paired
 readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x326_moved_mean_limits/paired-learned-rule-families.csv)
-give each cell with its gains, losses and gate. The [recorded-before
+give each cell with its gains, losses and gate.
+The [check for a constant treatment
+level](../inference.md#a-difference-with-a-constant-treatment-level) (X385) came later too: of the
+calibration cells whose samples were all fitted, it withholds limits in 5 of 4,000 of S4, in 6 of
+3,791 and 6 of 3,992 of S5, and in none of the others. Every gate holds with them counted as misses
+or left out.
+The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 

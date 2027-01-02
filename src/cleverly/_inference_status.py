@@ -463,17 +463,17 @@ def _model_floor(
     link. In sample ``few-cluster-arm-means`` read that mean red at 11 clusters on a law the
     working-model study did not run, so there every link takes the mean's entry.
     """
+    if (family, design, kind) in _longitudinal_floors.UNMEASURED_MODEL_ENTRIES:
+        measured = max(measured, FEW_CLUSTER_THRESHOLD)
     for name, key, raised in _longitudinal_floors.MODEL_ENTRY_RAISES:
         if (name, key) == (family, design):
             after_run = raised[_longitudinal_floors.MODEL_KINDS.index(kind)]
             measured = max(measured, after_run or 0)
     rows = {(name, key): floors for name, key, floors in _longitudinal_floors.FLOORS}
     entries = dict(zip(_longitudinal_kinds(design), rows[(family, design)], strict=True))
-    entries |= {
-        entry: floor
-        for name, key, entry, floor in _longitudinal_floors.ENTRY_RAISES
-        if (name, key) == (family, design)
-    }
+    for name, key, entry, floor in _longitudinal_floors.ENTRY_RAISES:
+        if (name, key) == (family, design):
+            entries[entry] = max(entries[entry] or 0, floor)
     entries |= {
         entry: FEW_CLUSTER_THRESHOLD
         for name, key, entry in unmeasured
@@ -676,7 +676,7 @@ MEASURED_MODEL_PLANS: Final[Mapping[tuple[str, PanelDesign, str], float]] = Mapp
 #: first run's (``point-floors-registered.csv``), or the rerun's under the clustered arm rule
 #: (``point-floors.csv``) where that one is higher. The rerun reads four ``DRTMLE`` kinds higher
 #: (``arms3_mean``, ``par``, ``rr`` and ``stratum_arm_mean``) and no other key.
-POINT_ESTIMAND_FLOORS: Final[Mapping[tuple[str, str], int]] = MappingProxyType(
+_MEASURED_POINT_FLOORS: Final[Mapping[tuple[str, str], int]] = MappingProxyType(
     {
         ("drtmle_cross_fitted_known_mechanism", "arm_mean"): 15,
         ("drtmle_cross_fitted_known_mechanism", "arms3_contrast"): DEFAULT_POINT_INTERVAL_CLUSTERS,
@@ -798,6 +798,40 @@ POINT_ESTIMAND_FLOORS: Final[Mapping[tuple[str, str], int]] = MappingProxyType(
     }
 )
 
+_UNMEASURED_POINT_ENTRIES: Final = frozenset(
+    {
+        ("tmle_fold_evaluated", "learned_rule_contrast_static"),
+        ("tmle_fold_evaluated", "learned_rule_mean"),
+        ("tmle_fold_evaluated", "regime_contrast"),
+        ("tmle_fold_evaluated", "regime_mean"),
+        ("tmle_in_sample", "regime_contrast"),
+        ("tmle_in_sample", "regime_mean"),
+        ("tmle_stacked", "learned_rule_contrast_static"),
+        ("tmle_stacked", "regime_contrast"),
+        ("tmle_stacked", "regime_mean"),
+    }
+)
+
+#: Shipped point floors after applying the defaults awaiting verification.
+POINT_ESTIMAND_FLOORS: Final[Mapping[tuple[str, str], int]] = MappingProxyType(
+    dict(_MEASURED_POINT_FLOORS) | dict.fromkeys(_UNMEASURED_POINT_ENTRIES, FEW_CLUSTER_THRESHOLD)
+)
+
+
+def _direct_floors() -> dict[tuple[str, PanelDesign, str], int]:
+    """Apply the largest direct raise for each present mean or contrast."""
+    entries = {
+        (family, PanelDesign(*design), kind): floor
+        for family, design, floors in _longitudinal_floors.FLOORS
+        for kind, floor in zip(_longitudinal_kinds(design), floors, strict=True)
+        if floor is not None
+    }
+    for family, design, kind, raised in _longitudinal_floors.ENTRY_RAISES:
+        key = (family, PanelDesign(*design), kind)
+        entries[key] = max(entries[key], raised)
+    return entries
+
+
 #: The interval floor of each measured ``LTMLE`` estimate kind, by ``(family, design, kind)``.
 #: Each entry is the floor ``few-cluster-longitudinal-designs`` measured for the key (X54 (l), its
 #: ``point-floors.csv``; :mod:`cleverly._longitudinal_floors` holds the rows). Four keys were
@@ -808,16 +842,7 @@ POINT_ESTIMAND_FLOORS: Final[Mapping[tuple[str, str], int]] = MappingProxyType(
 #: are raised after the run by ``_longitudinal_floors.ENTRY_RAISES``, and those of
 #: :data:`UNMEASURED_LONGITUDINAL_ENTRIES` read 40.
 LONGITUDINAL_ESTIMAND_FLOORS: Final[Mapping[tuple[str, PanelDesign, str], int]] = MappingProxyType(
-    {
-        (family, PanelDesign(*design), kind): floor
-        for family, design, floors in _longitudinal_floors.FLOORS
-        for kind, floor in zip(_longitudinal_kinds(design), floors, strict=True)
-        if floor is not None
-    }
-    | {
-        (family, PanelDesign(*design), kind): floor
-        for family, design, kind, floor in _longitudinal_floors.ENTRY_RAISES
-    }
+    _direct_floors()
     | {
         (family, PanelDesign(*design), kind): FEW_CLUSTER_THRESHOLD
         for family, design, kind in _longitudinal_floors.UNMEASURED_ENTRIES
@@ -829,19 +854,25 @@ LONGITUDINAL_ESTIMAND_FLOORS: Final[Mapping[tuple[str, PanelDesign, str], int]] 
     }
 )
 
-#: The keys of :data:`LONGITUDINAL_ESTIMAND_FLOORS` whose 40 clusters are no measurement: the
-#: entries of ``_longitudinal_floors.UNMEASURED_ENTRIES``, and a coefficient that reads 40 only
-#: because it inherits one of them (:func:`_model_floor`).
-UNMEASURED_LONGITUDINAL_ENTRIES: Final[frozenset[tuple[str, PanelDesign, str]]] = frozenset(
-    (family, PanelDesign(*design), kind)
-    for family, design, kind in _longitudinal_floors.UNMEASURED_ENTRIES
-) | frozenset(
-    (family, PanelDesign(*design), kind)
-    for family, design, floors in _longitudinal_floors.MODEL_FLOORS
-    for kind, floor in zip(_longitudinal_floors.MODEL_KINDS, floors, strict=True)
-    if _model_floor(family, design, kind, floor, ())
-    < FEW_CLUSTER_THRESHOLD
-    <= _model_floor(family, design, kind, floor)
+#: Unverified 40s on means, contrasts and models, including coefficients that reach 40
+#: only by inheritance (:func:`_model_floor`).
+UNMEASURED_LONGITUDINAL_ENTRIES: Final[frozenset[tuple[str, PanelDesign, str]]] = (
+    frozenset(
+        (family, PanelDesign(*design), kind)
+        for family, design, kind in _longitudinal_floors.UNMEASURED_ENTRIES
+    )
+    | frozenset(
+        (family, PanelDesign(*design), kind)
+        for family, design, kind in _longitudinal_floors.UNMEASURED_MODEL_ENTRIES
+    )
+    | frozenset(
+        (family, PanelDesign(*design), kind)
+        for family, design, floors in _longitudinal_floors.MODEL_FLOORS
+        for kind, floor in zip(_longitudinal_floors.MODEL_KINDS, floors, strict=True)
+        if _model_floor(family, design, kind, floor, ())
+        < FEW_CLUSTER_THRESHOLD
+        <= _model_floor(family, design, kind, floor)
+    )
 )
 
 #: Why no study sets an estimate's floor below 40 clusters: the closed set of reasons an
@@ -1005,7 +1036,9 @@ def estimand_interval_floor(
     The key, family included, is read here and nowhere else: ``(family, kind)`` in
     :data:`POINT_ESTIMAND_FLOORS` for a point fit, ``(family, design, kind)`` in
     :data:`LONGITUDINAL_ESTIMAND_FLOORS` for an ``LTMLE`` fit. A key with an entry reads its
-    floor and :data:`FEW_CLUSTER_ESTIMAND_STATUS`. A floor family's key without an entry (kind
+    floor and :data:`FEW_CLUSTER_ESTIMAND_STATUS` when verified. A default pending a new run
+    reads 40 and :data:`UNMEASURED_ESTIMAND_STATUS` with the reason
+    ``floor not verified for this version``. A floor family's key without an entry (kind
     ``None`` included) reads :data:`FEW_CLUSTER_THRESHOLD` and
     :data:`UNMEASURED_ESTIMAND_STATUS`: no study sets a floor for the
     estimate below that count. When
@@ -1069,6 +1102,12 @@ def estimand_interval_floor(
     else:
         key = (family, kind)
         entry = POINT_ESTIMAND_FLOORS.get((family, kind))
+        if entry is not None and (family, kind) in _UNMEASURED_POINT_ENTRIES:
+            return (
+                FEW_CLUSTER_THRESHOLD,
+                UNMEASURED_ESTIMAND_STATUS,
+                "floor not verified for this version",
+            )
     if entry is None:
         return FEW_CLUSTER_THRESHOLD, UNMEASURED_ESTIMAND_STATUS, reason or "no floor study"
     if follow is not None:
@@ -2039,17 +2078,19 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
         ),
         "constant_node_plugin": StatusRecord(
             plain_reason=(
-                "A regression in this estimate's recursion saw a single outcome value at some time "
-                "point (for example, no events there), and this kind of fit has no rule that "
-                "adds that point's variance back, so the reported spread can be too small."
+                "The outcome did not vary at a step or within a treatment level this estimate "
+                "uses, or the rows a coefficient uses could not be determined. The reported "
+                "spread can be too small."
             ),
             reason=(
                 "A longitudinal parameter reports no confidence interval, no p-value and no "
                 "standard error when a node reads a constant target, "
                 "such as a grid node at which no follower of the regimen had the event, and the "
                 "fit is outside the reach of the boundary-node supplement. The final outcomes "
-                "may all be equal within numerical tolerance, as when every follower reports "
-                "the same cost. The curve can then miss the variance at that node. "
+                "may all be equal within numerical tolerance, even just among scored followers "
+                "who received one treatment level at an earlier or current visit. The mean "
+                "then lacks a variance bound. A coefficient also loses its interval "
+                "when the rows it reads cannot be resolved. "
                 "On an eligible binary LTMLE iterated-mean or "
                 "hazard fit whose estimate lies inside its bounds, the interval instead bounds the "
                 "error the node can hide, at the exact one-sided binomial bound of its hazard. The "
@@ -2065,8 +2106,9 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "bound here covers; a hazard fit with covariates measured after baseline adds "
                 "the residual of a regression of the future at each node; and a continuous "
                 "outcome's node has no binomial bound. The fit's warning names which. A "
-                "contrast or a restricted mean that reads such a parameter takes this status "
-                "too, and the simultaneous band leaves it out. The plug-in standard error"
+                "contrast or restricted mean inherits the loss unless a direct risk difference "
+                "accounts for all variance hidden within a varying node. The band leaves "
+                "that difference out too. The plug-in standard error"
                 " remains as a diagnostic under plugin_std_error and "
                 "plugin_interval. F31 in docs/roadmap.md holds these kinds and the rare-event "
                 "regime in which the node hazard shrinks with n."
@@ -2273,12 +2315,14 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "plug-in standard error leaves that arm's variance out, and no "
                 "degrees-of-freedom rule can detect it. On the registered boundary law such "
                 "intervals covered in none of 191 samples. A mean under a regime, a learned "
-                "rule, a tilt or a policy of a discrete treatment reads every arm it puts "
-                "weight on, and the natural course reads none. A working-model or projection "
+                "rule, a tilt or a policy of a discrete treatment checks each arm on the rows "
+                "where its density or ratio is nonzero. The observed course reads none. "
+                "A working-model or projection "
                 "coefficient reads every arm, and on a model saturated over its "
                 "arm-by-modifier cells also each cell it is a function of; a pooled model's "
                 "coefficient is checked on the whole rows only. A contrast or ratio that reads "
-                "such an estimate takes this status too, and a fit with such an estimate reports "
+                "such an estimate takes this status too unless a direct risk difference "
+                "accounts for all variance hidden within a varying arm. The fit reports "
                 "no simultaneous band. The plug-in standard error remains as a diagnostic under "
                 "plugin_std_error. F41 in docs/roadmap.md holds the route that reopens it."
             ),
@@ -2533,6 +2577,10 @@ CONSTANT_NODE_STATUS: Final = "constant_node_plugin"
 #: here bounds its node variance. The fit's warning reads this table.
 BOUNDARY_NODE_OUT_OF_REACH: Final[Mapping[str, tuple[str, str]]] = MappingProxyType(
     {
+        "level": (
+            "a treatment level within a varying node",
+            "the mean lacks a bound for people with unlike risks",
+        ),
         "sdr": (
             "a sequentially doubly robust (SDR) fit",
             "its curve reads a doubly robust transform of every later node",

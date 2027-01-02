@@ -331,8 +331,14 @@ def small_fit(case: str) -> tuple[pd.DataFrame, dict[str, Any]]:
         ("cases, super learner", "rarer class has only 1"),
     ],
 )
-def test_a_pair_too_small_for_its_learner_keeps_the_fit(case: str, message: str) -> None:
+def test_a_pair_too_small_for_its_learner_keeps_the_fit(
+    case: str, message: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The preview counts such a fit, and the fit reports today's interval with a warning."""
+    from cleverly.estimators import TMLE
+
+    # With so few cases a level can have one outcome value, which withholds the interval.
+    monkeypatch.setattr(TMLE, "_check_levels", False)
     frame, settings = small_fit(case)
     with pytest.warns(UserWarning, match=rf"covariance between folds: .*{message}"):
         result = fit_columns(frame, **settings)

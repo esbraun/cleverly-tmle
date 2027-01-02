@@ -167,8 +167,10 @@ also join the adjustment step and move the reported risks slightly.
 The RMST is read off the grid: an event counts at the next check time, so this average is never
 below the one from exact event times, and exceeds it by less than the longest gap between check
 times, counting from time 0. The name keeps the cut-off's position on the grid, as for a risk,
-and the `time` column of `to_frame()` gives `tau` itself. Its interval is the plain symmetric
-interval of a sum of risks, unlike the exact-time one below, which stays inside 0 to `tau`.
+and the `time` column of `to_frame()` gives `tau` itself. A plan's RMST has the plain symmetric
+interval of a sum of risks, unlike the exact-time one below, which stays inside 0 to `tau`. A
+difference that adds up just one gap between check times is that gap times a risk difference, so
+its interval is the risk difference's interval times the gap and need not be symmetric.
 
 The interval for the difference up to visit 4 reads `experimental`. The cut-off matters even
 when you fit the same data once. In the [point-treatment survival study](../technical-reference/method-evidence/point-treatment-survival.md),
