@@ -115,7 +115,7 @@ from ..exceptions import (
     RefusalReason,
 )
 from ..inference.bootstrap import Resampling, _bootstrap_design
-from ..inference.influence import _INVERSION_GRID, spread_name
+from ..inference.influence import _INVERSION_GRID, _refutation_input, spread_name
 from ..learners._settled import settles_once
 from ..learners.crossfit import given_splits
 from ..utils.frames import emit_frame
@@ -2850,7 +2850,7 @@ def _longitudinal_plasmode_target(
             law.truth(process, regimens[part], draws=PILOT_DRAWS, seed=index, **reading)[1] ** 2
             for index, part in enumerate(parts)
         )
-        allowed = MONTE_CARLO_SHARE * float(result[estimand].plugin_std_error)
+        allowed = MONTE_CARLO_SHARE * float(_refutation_input(result[estimand]).plugin_std_error)
         needed = PILOT_DRAWS * pilot / allowed**2 if allowed > 0.0 else float(MAX_DRAWS)
         draws = int(min(max(np.ceil(needed), PILOT_DRAWS), MAX_DRAWS))
     levels = [
@@ -4073,7 +4073,7 @@ def _empirical_draw(
             f"empirical refit reported authoritative family={fitted_family!r}; expected "
             f"{expected_family!r}"
         )
-    estimate = refitted[estimand]
+    estimate = _refutation_input(refitted[estimand])
     if not np.isfinite(estimate.psi) or not np.isfinite(estimate.plugin_std_error):
         return ReplicationFailure(
             replicate=replicate,
@@ -4840,7 +4840,7 @@ def _generated_outcome_test(
         shown = band_readings(scaled, errors, reference_value, bands, truth_variance=truth_variance)
         # A fit whose status withholds an interval has no standard error or coverage to
         # read; its plug-in spread is a diagnostic (X82 plan, matrix notes 8 and 15).
-        status = result[estimand].inference
+        status = _refutation_input(result[estimand]).inference
         interval = supplies_inference(status)
         by_rule = {"bias": "bias_band", "se_ratio": "se_ratio_band", "coverage": "coverage_band"}
         readings = tuple(
@@ -6986,7 +6986,7 @@ def _sampled_refute(
     limit = int(request.sample_limit)
     rule = resolved_rule(result)
     units = unit_count(result)
-    full = result[request.estimand]
+    full = _refutation_input(result[request.estimand])
     data = result.data
     if limit >= units:
         # Nothing to sample: the call is the full-data analysis, bit for bit, and shares its
@@ -7055,7 +7055,7 @@ def _sampled_refute(
         refusal = _first_refusal(baseline, inner)
     if refusal is not None:
         raise CapabilityError.from_refusal(refusal)
-    estimate = baseline[request.estimand]
+    estimate = _refutation_input(baseline[request.estimand])
     if session is not None:
         # The reference of every stored draw is the baseline, which each call refits; a
         # resume whose baseline moved (a library release, say) refuses rather than mixing draws.
@@ -7174,14 +7174,14 @@ def _refute_fit(
     is_ratio = (estimate_scale or getattr(declaration, "scale", None)) == "ratio"
     # The standard error on the inference scale (log for a ratio). The plug-in accessor
     # answers on a selector-path collaborative fit too, and the reading then says so.
-    std_error = result[estimand].plugin_std_error
+    std_error = _refutation_input(result[estimand]).plugin_std_error
     # A subset refit holds the learned rules, and so does the placebo's rounding floor, so both
     # read the curve's own standard error: fixed rules have no covariance between folds.
     curve_se = result[estimand].curve_std_error
     # Every refit reruns this estimator, so each test's standard errors carry the fit's
     # own inference status. ``RefutationTest.to_frame`` names its column from it, and a
     # detail below names the unit it counts in from it.
-    status = result[estimand].inference
+    status = _refutation_input(result[estimand]).inference
     unit = spread_name("standard errors", status)
     fit = _read_configuration(result, estimand)
     rng = np.random.default_rng(seed)
@@ -7254,7 +7254,7 @@ def _refute_fit(
         )
 
     def pair(refitted: Any) -> tuple[float, float]:
-        estimate = refitted[estimand]
+        estimate = _refutation_input(refitted[estimand])
         return float(estimate.psi), float(estimate.plugin_std_error)
 
     def refit(replacement: Any, **options: Any) -> tuple[float, float]:
@@ -7678,19 +7678,20 @@ def _refute_fit(
                     **_intermediate_option(result),
                     random_state=seed,
                 )
-            value = refitted[estimand].psi
-            control_se = refitted[estimand].plugin_std_error
+            control_estimate = _refutation_input(refitted[estimand])
+            value = control_estimate.psi
+            control_se = control_estimate.plugin_std_error
             # The control refit's own Wald test of the no-effect value, under the reference
             # distribution, interval scale and margin its interval reads.
-            test = refitted[estimand]._plugin_wald_test(no_effect_null)
+            test = control_estimate._plugin_wald_test(no_effect_null)
             # A control fitted exactly has a standard error at rounding scale, and the ratio of
             # any estimate to it is noise.
             control_values = _control_values(replacement, panel)
-            degenerate = _rounding_scale_se(refitted[estimand], control_se, control_values)
+            degenerate = _rounding_scale_se(control_estimate, control_se, control_values)
             degenerate_reason = (
                 _degenerate_control_reason(
-                    float(refitted[estimand].inference_value) - float(test.null_inference_value),
-                    _control_scale(refitted[estimand], control_values),
+                    float(control_estimate.inference_value) - float(test.null_inference_value),
+                    _control_scale(control_estimate, control_values),
                     panel=panel,
                 )
                 if degenerate
@@ -7730,7 +7731,7 @@ def _refute_fit(
                             if degenerate
                             else "("
                             + _z_clause(
-                                refitted[estimand],
+                                control_estimate,
                                 test,
                                 z,
                                 unit=unit,
@@ -7760,8 +7761,8 @@ def _refute_fit(
                         else ""
                         if passed is not None or not resolution.licensed
                         else f"the control fit reports no interval (status "
-                        f"{refitted[estimand].inference!r}), so it has no Wald test"
-                        if not refitted[estimand].supplies_inference
+                        f"{control_estimate.inference!r}), so it has no Wald test"
+                        if not control_estimate.supplies_inference
                         else "the control estimate has no spread"
                     ),
                     statistic=z,

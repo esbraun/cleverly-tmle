@@ -30,6 +30,15 @@ Even an exact identity at the true nuisance functions leaves open how well you e
 in your population. You choose the learners and [validate them on your data](nuisance-learners.md#checks-of-one-fits-learners).
 A support label gives no guarantee of predictive accuracy.
 
+```{toctree}
+:hidden:
+
+method-evidence/level-means
+```
+
+The [binary rule mean study](method-evidence/level-means.md) is pending. Independent checks in
+`tests/unit/test_level_mean.py` cover the score allowance, retention, plan mass and drift.
+
 ## The instruments
 
 | kind | what it is | what it cannot see |

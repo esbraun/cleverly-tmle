@@ -370,6 +370,53 @@ sample, including the chances of treatment and of each outcome.
    When variance is added, `estimate.variance_source` reads `"hidden_variance"` and
    `estimate.to_dict()["hidden_std_err"]` gives the square root of the added amount.
 
+### A binary rule mean with a constant final level
+
+A rule may assign both treatment levels while the people who followed it at one level
+all had the same outcome. Check the count at that visit and the overlap of treatment and
+observation probabilities. The widened interval can still miss, especially if the people
+who did not follow the rule have higher risk of the unseen outcome.
+
+The interval applies to a known deterministic rule in point `TMLE` or iterated `LTMLE`
+with one or two binary decisions. It requires one constant level at the final visit,
+variation across the scored followers as a whole, and an otherwise available range-logit
+interval for an interior binary mean. Fixed nonnegative weights, censoring and pooled
+cross-fitting in a single split are allowed. It excludes clusters, estimated weights,
+replicate designs, fold averages, repeated splits, survival curves, projections, stochastic
+or learned policies and transformed responses. A failed solve, an entire constant arm or
+another reason to withhold the interval still takes precedence.
+
+Let $m$ count the positive-weight scored followers at that level, once across folds.
+For each such person divide the absolute final residual coefficient, already weighted,
+by the sum of all observation weights to obtain $x_i$. With fit significance level
+$α$, set $L=\log(2/α)$ and $h=1-\exp(-L/m)$. For independent people with conditional
+probabilities $p_i$ of the missing value, the observed constant result on a specified side
+has probability $\prod_i(1-p_i)$. Among risks giving it probability at least $α/2$,
+maximize $\sum_i x_i p_i$ by setting $p_i=\max(0,1-λ/x_i)$, choosing $λ$ to spend
+$\sum_i -\log(1-p_i)=L$. This equalizes marginal gains on positive allocations of the
+log probability budget. Concavity gives the maximum $B$.
+
+The plan mass $P$ averages the indicator that the rule assigns the level, using all
+baseline weights in the denominator. At visit two multiply the indicator by the first
+clever covariate, zero outside observed first-visit followers and otherwise the reciprocal
+bounded treatment and retention probability. No final treatment or retention factor enters
+$P$. The allowance $Ph$ assumes that the plan-weighted mean risk of the missing value
+is at most the scored followers' unweighted mean. Their mean risk is at most $h$ by the
+arithmetic-geometric mean inequality on the same probability set.
+
+With ordinary curve variance $V$ and normal critical value $z$, the standard error is
+$\sqrt V+\max(B,Ph)/z$. A shift and the sampling error can have the same sign. The
+range-logit interval therefore contains the ordinary one. This containment preserves
+an unconditional bound on misses under the ordinary estimator's assumptions. It gives
+no conditional guarantee after selection. The standard error uses the **fit alpha**.
+Other confidence levels reuse it and change only the critical value, as does test
+inversion. Refit at the desired alpha to recalculate the follower allowance.
+
+The curve and its variance stay unchanged. The frame shows the additional spread in
+`hidden_std_err`. A bootstrap range remains diagnostic. Bands and later functions of
+the mean use the original refusal, including the separate checks for differences and
+ratios. See the [study design and width cost](method-evidence/level-means.md).
+
 ### A difference with a constant treatment level
 
 For binary outcomes a direct difference, risk ratio or odds ratio can have
@@ -695,7 +742,7 @@ tolerance uses the largest absolute outcome over the rows it scores. Design refi
 keep the whole-arm check. The full sample decides the additional level check.
 Any positive weight counts: the share of the arm's residual variance a mean leaves out grows with
 its weight on the arm, and no theory read gives a weight below which the plug-in interval keeps
-its level, so a mean with a small weight on a constant arm is withheld too.
+its level. The [binary rule mean](#a-binary-rule-mean-with-a-constant-final-level) has a separate allowance for a loss confined to one level.
 
 A working-model (`msm`) or projection (`cate_projection`) coefficient of a discrete treatment reads
 every arm on the rows the estimate reads. When the model is saturated over its cells, one arm at one

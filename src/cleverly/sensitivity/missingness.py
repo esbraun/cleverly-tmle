@@ -634,7 +634,7 @@ def missingness_tilt(
         n=int(data.n),
         arm_gamma=declared,
         level=level,
-        statuses=tuple((name, str(result[name].inference)) for name in names),
+        statuses=tuple((name, str(result[name]._as_input().inference)) for name in names),
         scales=tuple((name, str(result[name].scale)) for name in names),
         ratios=tuple(
             name
@@ -1004,6 +1004,7 @@ def _plugin_spread(
     the ``plugin_`` names.  The reported influence curve is the MAR curve, and the tilted
     parameter has its own, so the spread is a diagnostic and not a confidence interval.
     """
+    estimate = estimate._as_input()
     status = estimate.inference
     if mar:
         names = {key: spread_name(key, status) for key in _SPREAD_KEYS}
@@ -1435,7 +1436,7 @@ def tipping_interval_refusal(result: Any, estimand: str | None) -> Refusal | Non
         if excluded is not None
         else "the tilted curve of a regime mean or an MSM coefficient is not derived here"
     )
-    if excluded is None and not result[estimand].supplies_inference:
+    if excluded is None and not result[estimand]._as_input().supplies_inference:
         return None
     message = (
         f"{_TIPPING_INTERVAL_OPERATION} follows a confidence limit, and the tilt of "
@@ -2004,7 +2005,7 @@ def tipping_gamma(
         # A parameter whose status supplies no inference has no confidence limit at any
         # gamma, so the status names the refusal before the first tilt.
         refuse_inference(
-            result.estimates[estimand].inference, operation=_TIPPING_INTERVAL_OPERATION
+            result.estimates[estimand]._as_input().inference, operation=_TIPPING_INTERVAL_OPERATION
         )
     if null_hypothesis is None:
         level = tipping_null_refusal(result, estimand)

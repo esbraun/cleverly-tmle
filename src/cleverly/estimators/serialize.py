@@ -245,6 +245,20 @@ def _read(source: IO[bytes], *, operation: str) -> Any:
     from ..riesz.persistence import validate_loaded
 
     validate_loaded(result)
+    if saved == __version__:
+        from dataclasses import replace
+
+        from ..inference.influence import ParameterEstimate
+        from ..longitudinal import LongitudinalResult
+        from .base import TMLEResult
+
+        if isinstance(result, TMLEResult | LongitudinalResult):
+            for report in (result, *result.repeats):
+                if report.estimates is None:
+                    continue
+                for name, item in report.estimates.items():
+                    if isinstance(item, ParameterEstimate) and item._level_source is not None:
+                        report.estimates[name] = replace(item)
     return result
 
 

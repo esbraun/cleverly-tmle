@@ -1511,7 +1511,7 @@ def _bound_draws(
         raise CapabilityError.from_refusal(refusal)
     parameter = resolve_parameter(result, estimand)
     if result.n_repeats == 1 or _split_mean_fit(result):
-        estimate = result[estimand]
+        estimate = result[estimand]._as_input()
         elements = (
             _split_mean_elements(result, parameter, nu2_estimator)
             if _split_mean_fit(result)
@@ -3783,7 +3783,7 @@ def omitted_variable_bounds(
         consistent=assume_consistent_mechanism,
         mechanism_learner=mechanism_learner,
     )
-    estimate = result[estimand]
+    estimate = result[estimand]._as_input()
     elements = _combined_elements(draws, estimate)
     strength = _confounding_strength(cf_y, cf_d, rho)
     psis = np.array([draw.psi for draw in draws])
@@ -5144,7 +5144,7 @@ def robustness_value(
         consistent=assume_consistent_mechanism,
         mechanism_learner=mechanism_learner,
     )
-    estimate = result[estimand]
+    estimate = result[estimand]._as_input()
     elements = _combined_elements(draws, estimate)
     rv, rva = _robustness_values(
         result, draws, float(estimate.psi), rho, level, null_hypothesis, estimate

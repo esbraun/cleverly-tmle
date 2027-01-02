@@ -616,6 +616,7 @@ def bootstrap_diagnostic_reason(estimate: ParameterEstimate) -> str:
         supplement, ``"hidden_variance"`` when the policy contrast adds variance for unseen
         outcomes, and ``"declared"`` when the fit declares its bootstrap a diagnostic.
     """
+    estimate = estimate._as_input()
     summary = estimate.bootstrap
     assert summary is not None
     if not estimate.supplies_inference:
@@ -649,6 +650,7 @@ def bootstrap_line(estimate: ParameterEstimate) -> str:
     str
         The line, without the estimate's name.
     """
+    estimate = estimate._as_input()
     summary = estimate.bootstrap
     assert summary is not None
     low, high = summary.ci
@@ -1547,7 +1549,7 @@ def stamp_inference(
         name: replace(
             estimate,
             support=support_for(
-                classification, estimate.inference, estimate.stamped_df, estimand=name
+                classification, estimate._as_input().inference, estimate.stamped_df, estimand=name
             ),
         )
         for name, estimate in stamped.items()
@@ -1663,6 +1665,16 @@ def fewest_sampled_clusters(estimates: Sequence[ParameterEstimate]) -> SampledCl
     if fewest.group == "arm" and len(known) > 1:
         return replace(fewest, group="smallest_arm")
     return fewest
+
+
+_LEVEL_REFUSAL = (
+    "A treatment level has one outcome value. This fit has no bound for the missing "
+    "variation. Check the follower counts."
+)
+_LEVEL_WARNING = (
+    "0 events or 0 non-events here. The widened interval can still miss. "
+    "Check follower counts and overlap."
+)
 
 
 def reference_label(estimate: ParameterEstimate) -> str:
@@ -2874,6 +2886,10 @@ class ParameterEstimate:
     _ratio_pair: tuple[ParameterEstimate, ParameterEstimate, str] | None = field(
         default=None, compare=False, repr=False, kw_only=True
     )
+    _level_source: ParameterEstimate | None = field(
+        default=None, compare=False, repr=False, kw_only=True
+    )
+    _level_prefix: bytes = field(default=b"", compare=False, repr=False, kw_only=True)
     _level_loss: InferenceStatus | None = field(default=None, repr=False, kw_only=True)
     _level_records: tuple[PolicyRecord | AdaptiveRecord | None, ...] = field(
         default=(), compare=False, repr=False, kw_only=True
@@ -3066,7 +3082,9 @@ class ParameterEstimate:
             else:
                 support = self.support._with_flag(self._inherited_flag)
             object.__setattr__(self, "support", support)
-        if self._level_loss is not None:
+        if self._level_source is not None:
+            self._resolve_mean()
+        elif self._level_loss is not None:
             self._resolve_level()
         elif self._contrast is not None and self.skew_interval:
             self._resolve_contrast(self._contrast)
@@ -3225,6 +3243,107 @@ class ParameterEstimate:
                 _before_flag=self.support._ordinary,
             ),
         )
+
+    def _restore_mean(self, prefix: bytes = b"") -> ParameterEstimate:
+        """Keep the original refusal as the input to all subsequent combinations."""
+        ordinary = self._before_level
+        if ordinary is None or not ordinary.supplies_inference or len(self._level_hits) != 1:
+            return self
+        candidate = replace(
+            self,
+            inference=ordinary.inference,
+            _level_loss=self.inference,
+            _level_source=self,
+            _level_prefix=prefix,
+        )
+        return candidate if candidate.supplies_inference else self
+
+    def _as_input(self) -> ParameterEstimate:
+        if self._level_source is None:
+            return self
+        return replace(
+            self,
+            inference=self._level_source.inference,
+            _level_loss=None,
+            _level_source=None,
+            _level_prefix=b"",
+        )
+
+    def _resolve_mean(self) -> None:
+        from ._hidden import _mean_shift
+
+        original = self._level_source
+        assert original is not None
+        a = self._before_level
+        r = self._record
+        loss = original.inference
+        if (
+            loss not in ("constant_node_plugin", "constant_arm_cell_plugin")
+            or self._level_loss != loss
+            or a is None
+            or a is not original._before_level
+            or r is None
+            or r is not original._record
+            or r is not a._record
+            or self._level_records != (r,)
+            or self._level_hits != original._level_hits
+            or len(self._level_hits) != 1
+            or not a.supplies_inference
+            or a._added
+            or a._hidden
+            or self.inference != a.inference
+            or self.name != a.name
+            or self.psi != a.psi
+            or not 0 < self.psi < 1
+            or self.alpha != a.alpha
+            or not 0 < self.alpha < 1
+            or self.variance != a.variance
+            or not np.isfinite(self.variance)
+            or self.variance < 0
+            or self.n != a.n
+            or self.influence_curve.shape != (self.n,)
+            or not np.isfinite(self.influence_curve).all()
+            or not np.array_equal(self.influence_curve, a.influence_curve)
+            or any(
+                e.scale != "level"
+                or e.outcome_family != "binomial"
+                or e.bounds != (0.0, 1.0)
+                or e.transform is not None
+                or e.components is not None
+                or e.node is not None
+                or e.policy is not None
+                or e.folds is not None
+                or e.replicate is not None
+                or e.jackknife is not None
+                or e.switched is not None
+                or e._contrast is not None
+                or e._ratio_pair is not None
+                or e._adaptive is not None
+                or e._fold_diagnostic
+                or e.n_clusters != e.n
+                or e.covariance_rule != "centered"
+                or e.curve_t_reference
+                or e.stamped_df is not None
+                or e.interval_scale != "range_logit"
+                or reference_label(e) != "normal"
+                for e in (self, a)
+            )
+        ):
+            object.__setattr__(self, "inference", loss)
+            return
+        z = float(reference_quantiles(self.alpha))
+        d = _mean_shift(r, self._level_prefix, self.n, self.alpha)
+        if d is not None and np.isfinite(d) and d > 0 and np.isfinite(z) and z > 0:
+            extra = d / z
+            added = extra * (2 * math.sqrt(self.variance) + extra)
+            if added > 0 and np.isfinite(self.variance + added):
+                self._apply_bound(added)
+                low, high = self.ci
+                if np.isfinite([low, high]).all() and low <= self.psi <= high:
+                    return
+                object.__setattr__(self, "_added", 0.0)
+                object.__setattr__(self, "_hidden", 0.0)
+        object.__setattr__(self, "inference", loss)
 
     def _resolve_level(self) -> None:
         # Only the private means can supply the interval algebra. Public components
@@ -4769,6 +4888,11 @@ def support_column(estimates: Mapping[str, ParameterEstimate]) -> list[str] | No
     """
     labels: list[str] = [estimate.support.label for estimate in estimates.values()]
     return labels if "experimental" in labels else None
+
+
+def _refutation_input(estimate: Any) -> Any:
+    """Keep the original diagnostic for refutations and their checkpoint keys."""
+    return estimate._as_input() if isinstance(estimate, ParameterEstimate) else estimate
 
 
 def support_notes(estimates: Mapping[str, ParameterEstimate]) -> list[str]:

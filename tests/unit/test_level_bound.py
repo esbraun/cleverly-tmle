@@ -113,7 +113,9 @@ def test_level_pair_ratio(route, kind, tmp_path):
     r = _transform_fit(route)
     names = _positive_pair(r)
     a, b = (r[n] for n in names)
-    assert a.supplies_inference != b.supplies_inference
+    assert a.supplies_inference and b.supplies_inference
+    assert not a._restored and b._restored and b._added > 0
+    assert a._as_input().supplies_inference and not b._as_input().supplies_inference
     e = r.ratio(*names, kind=kind)
     assert e._restored and e._added > 0
     assert not band_member(e) and bootstrap_is_diagnostic(e)

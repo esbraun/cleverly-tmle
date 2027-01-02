@@ -8,6 +8,9 @@ standards behind this process.
 
 Corrected the whole-node diagnostic spread for very few independent units.
 
+A binary rule mean can now have a wider interval when followers at one final treatment
+level all had the same outcome. Check [the assumptions](../technical-reference/inference.md#a-binary-rule-mean-with-a-constant-final-level).
+
 [`ParametricMechanism`](../technical-reference/nuisance-learners.md#parametric-learners-with-a-stacked-score)
 can now fit tightly grouped predictions by centering and scaling their logits. Use `predict`
 or `predict_proba` to avoid cancellation in the expanded coefficients. A Super Learner may

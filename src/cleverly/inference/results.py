@@ -346,7 +346,9 @@ def reported_status(estimates: Mapping[str, ParameterEstimate]) -> InferenceStat
     if not estimates:
         return "influence_curve"
     fitted = tuple(
-        name for name, estimate in estimates.items() if estimate.inference not in PARAMETER_STATUSES
+        name
+        for name, estimate in estimates.items()
+        if estimate._as_input().inference not in PARAMETER_STATUSES
     )
     return inference_status(estimates, fitted or tuple(estimates))
 
@@ -849,7 +851,8 @@ def estimate_covariance(
 ) -> FloatArray:
     """Joint covariance under the rule the selected estimates declare.
 
-    Hidden variance enters each diagonal after leverage scaling. No part of it
+    A contrast adds hidden variance to its diagonal after leverage scaling. A rule mean's
+    marginal allowance stays out of the joint covariance. No part of it
     is shared between contrasts in the off-diagonal entries.
 
     The ``"centered"`` rule is the sample covariance at the observation or declared cluster
@@ -877,7 +880,7 @@ def estimate_covariance(
         covariance = covariance + fold_covariance_matrix(records)
     covariance = leverage_scaled(covariance, estimates, chosen)
     for index, name in enumerate(chosen):
-        if estimates[name].supplies_inference:
+        if estimates[name].supplies_inference and estimates[name]._level_source is None:
             covariance[index, index] += estimates[name]._added
     return covariance
 
@@ -1295,6 +1298,7 @@ def smooth_contrast(
     Pass ``cluster=result.data.cluster`` if a selected estimate records fewer
     clusters than rows.
     """
+    estimates = {k: v._as_input() for k, v in estimates.items()}
     implicit = scale is _DEFAULT_DIFFERENCE
     if implicit:
         scale = "difference"
@@ -1843,6 +1847,7 @@ def transform_estimate(
         When the value has no finite value or slope under ``transform``, or when an estimate
         that records fewer clusters than rows or carries cluster terms gets no ``cluster``.
     """
+    estimate = estimate._as_input()
     if estimate.cluster_terms is not None and cluster is None:
         raise ValueError(
             f"{estimate.name} carries its variance by cluster, so transform_estimate needs the "
@@ -2562,6 +2567,7 @@ def ratio_contrast(
         covariance rules or statuses, when required cluster codes are missing, or when
         a level is outside the domain of the log.
     """
+    estimates = {k: v._as_input() for k, v in estimates.items()}
     chosen = select_estimates(estimates, (numerator, denominator))
     for key in chosen:
         if estimates[key].scale != "level":
@@ -3347,7 +3353,7 @@ def attach_bootstrap(
 
     estimates = {
         name: (
-            estimate.with_bootstrap(summary(name, estimate))
+            estimate.with_bootstrap(summary(name, estimate._as_input()))
             if name in bootstrap.draws
             else estimate
         )
