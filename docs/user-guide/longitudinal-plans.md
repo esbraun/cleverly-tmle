@@ -246,9 +246,9 @@ average with your settings and whether each validation fold has positive weight.
 The preview can also report a problem such as missing outcome bounds before it checks
 the names. The fit checks the names before it calls your policy.
 
-If a visit combines a dose with categories, the density model keeps a column for each
-combination seen among people still at risk. Only people with positive weight contribute
-to the balance check.
+If a visit combines a dose with categories, the density model has a column for each
+combination seen among people still at risk who have positive weight. Only those people
+contribute to the balance check.
 [Data-tuned caps and fitted policies](../technical-reference/longitudinal-tmle.md#data-tuned-caps-and-fitted-policies)
 gives the conditions for an interval.
 
