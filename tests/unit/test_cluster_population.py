@@ -429,8 +429,8 @@ def test_every_surface_states_the_condition_once(options: dict[str, Any], tmp_pa
     estimate = result["ate"]
     assert estimate.support.reason.count(CLUSTER) == 1
     assert repr(estimate).count("see cluster note") == 1
-    assert estimate.to_dict()["support_reason"].count(CLUSTER) == 1
-    assert all(text.count(CLUSTER) == 1 for text in result.to_frame()["support_reason"])
+    assert str(estimate.to_dict()["assumptions"]).count(CLUSTER) == 1
+    assert all(text.count(CLUSTER) == 1 for text in result.to_frame()["assumptions"])
     for detail in ("short", "full"):
         printed = " ".join(result.summary(detail=detail).as_text().split())
         assert printed.count("This is not a safe limit.") == 1
@@ -503,19 +503,16 @@ def test_curve_and_band_notes_state_it_once(sites: Any) -> None:
         replace(base, label="experimental", reason=f"Reason {k}. {CLUSTER}") for k in range(2)
     ]
     notes = _support_notes([replace(sites["ate"], support=record) for record in records], "curve")
-    assert notes == [
-        CLUSTER,
-        "The curve is experimental. Reason 0.",
-        "The curve is experimental. Reason 1.",
-    ]
-    assert _band_note(records[0], "band") == [CLUSTER, "The band is experimental. Reason 0."]
+    assert sum(t.count(CLUSTER) for t in notes) == 1
+    assert all("Reason " not in t for t in notes)
+    assert sum(t.count(CLUSTER) for t in _band_note(sites["ate"], "band", [])) == 1
 
 
 def test_a_truncation_curve_keeps_it(sites: Any) -> None:
     from cleverly.sensitivity.positivity import truncation_curve
 
     curve = _quietly(lambda: truncation_curve(sites, bounds=[0.01, 0.05], estimands=["ate"]))
-    assert [reason.count(CLUSTER) for reason in curve["support_reason"]] == [1, 1]
+    assert [reason.count(CLUSTER) for reason in curve["assumptions"]] == [1, 1]
 
 
 def test_a_condition_found_after_the_fit_keeps_it(sites: Any) -> None:
@@ -624,7 +621,7 @@ def test_a_cluster_bootstrap_states_it() -> None:
     result = _fit(_frame((20,) * 40), n_bootstrap=20)
     summary = result["ate"].bootstrap
     assert summary is not None and summary.support.reason.count(CLUSTER) == 1
-    assert "cluster_population" in summary.summary().note_codes
+    assert CLUSTER in summary.summary().note("interval_assumptions").text
     printed = " ".join(result.summary(detail="full").as_text().split())
     assert CLUSTER not in printed and printed.count("This is not a safe limit.") == 1
 
@@ -668,9 +665,9 @@ def test_a_repr_keeps_its_interval_and_its_experimental_mark(sites: Any) -> None
         for support in (base.support, experimental, unbounded):
             text = repr(replace(base, name=name, support=support))
             assert "95% CI [" in text, text
-            assert ("experimental" in text) == (support.label == "experimental")
+            assert "experimental" not in text
     text = repr(replace(base, name=long, support=experimental))
-    assert "experimental" in text and "see cluster note" not in text
+    assert "experimental" not in text and ("†" in text or "few_clusters" in text)
 
 
 def test_a_derived_count_takes_the_smallest_input(whole: Any) -> None:
@@ -895,6 +892,7 @@ def test_curves_and_scores_state_it() -> None:
     for estimate in assessed.estimates.values():
         assert estimate.support.reason.count(CLUSTER) == 1
         assert estimate.sampled_clusters == SampledClusters(60)
+        assert CLUSTER in estimate.assumptions
     assert "cluster_population" in assessed.summary().note_codes
     observing = {**learners, "missingness_learner": LogisticRegression()}
     partly = _quietly(lambda: _conditional(45).assess_score("score", **score, **observing))

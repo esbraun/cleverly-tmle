@@ -52,9 +52,13 @@ def _check_estimate(namespace: dict[str, Any]) -> None:
     main = result["ate"].support
     assert (main.label, main.row) == ("experimental", "T01.continuous")
     assert "No outcome bounds were declared." in main.reason
-    notes = namespace["plotting"].notes(namespace["forest_fig"])
-    assert any("TMLE: experimental. No outcome bounds were declared." in note for note in notes)
-    assert any("weighting only: experimental." in note for note in notes)
+    assert [(c.code, c.where) for c in weighting["ate"].cautions] == [
+        ("same_rows", "in-sample learner")
+    ]
+    assert result["ate"].ci == (
+        estimates.loc["TMLE", "ci_lower"],
+        estimates.loc["TMLE", "ci_upper"],
+    )
     assert figure_title(namespace["forest_fig"]) == "Estimates and intervals"
 
 
@@ -144,7 +148,7 @@ def _check_bootstrap(namespace: dict[str, Any]) -> None:
     row = namespace["row"]
     assert row["bootstrap_ci_lower"] < row["psi"] < row["bootstrap_ci_upper"]
     assert 0.8 * row["std_err"] < namespace["spread"]["sd"] < 1.25 * row["std_err"]
-    assert row["bootstrap_support"] == "experimental"
+    assert all(c.code != "experimental" for c in result["ate"].bootstrap.cautions)
     assert figure_title(namespace["bootstrap_fig"]) == "Bootstrap replicates"
 
 
@@ -263,7 +267,7 @@ def _check_visits(namespace: dict[str, Any]) -> None:
 
 
 def _check_exact(namespace: dict[str, Any]) -> None:
-    """The offer lowers the two-year relapse risk; one year reads experimental; no weight capped."""
+    """The offer lowers the two-year relapse risk. No weight hits the cap."""
     result = namespace["exact_result"]
     effect = result["ate_regimen[offered vs not offered, relapse @ t=2]"]
     assert effect.ci[1] < 0.0, "the two-year relapse interval lies below zero"
@@ -283,7 +287,7 @@ def _check_exact(namespace: dict[str, Any]) -> None:
     assert figure_title(namespace["exact_weights_fig"]) == "Weights over time"
     assert figure_title(namespace["exact_learners_fig"]) == "Hazard and treatment model selection"
     lost = namespace["lost"]
-    assert len(lost) == 6 and (lost["support"] == "experimental").all()
+    assert len(lost) == 6 and (lost.ci_upper > lost.ci_lower).all()
     relapse = lost.set_index("estimand").loc["rmtl_regimen[offered vs not offered, relapse @ t=2]"]
     assert relapse["ci_upper"] < 0.0, "the offer cuts the years lost to relapse"
 

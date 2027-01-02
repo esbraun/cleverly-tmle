@@ -219,15 +219,13 @@ def _sweep(fit: Any) -> None:
     for name, e in fit.items():
         row = fitted.loc[name]
         assert (row["ci_lower"], row["ci_upper"]) == pytest.approx(e.ci, rel=1e-9)
-        if e.support.label == "experimental":
-            assert row["support"] == "experimental"
-            assert row["support_reason"] == e.support.reason
-        else:
-            assert row["support"] != "experimental"
+        import json
+
+        assert "support" not in row
+        assert json.loads(row["caution_counts"]) == e.to_dict()["caution_counts"]
     narrow = table[~table["is_fitted_bound"]]
     assert set(narrow["estimand"]) == set(fit)
-    assert set(narrow["support"]) == {"experimental"}
-    assert all("narrower" in reason for reason in narrow["support_reason"])
+    assert "cautions" in narrow and "support_reason" not in narrow
 
 
 def test_native_identity_survives_cache_hits_and_rejects_ambiguity(
@@ -364,23 +362,22 @@ def test_mixed_reporting_and_persistence(tmp_path: Path) -> None:
     for name, e in fit.items():
         record = e.support
         assert _support.before_target_check(record) == record
-        assert frame.loc[name, "support"] == record.label
-        assert frame.loc[name, "support_limits"] == ";".join(record.limits)
-        if name != FIRST:
-            assert frame.loc[name, "support_reason"] == record.reason
-            assert frame.loc[name, "support_evidence"] == ";".join(record.evidence)
+        import json
+
+        assert frame.loc[name, "cautions"] == ", ".join(e.to_dict()["cautions"])
+        for key in ("caution_counts", "assumptions"):
+            assert json.loads(frame.loc[name, key]) == e.to_dict()[key]
     for summary in (fit.summary(), fit.summary(detail="full")):
-        assert [cell.value for cell in summary.table("estimates").column("support")] == [
-            e.support.label for e in fit.values()
-        ]
-    assert "second and first encoded arms" in str(fit.summary(detail="full"))
+        assert "support" not in summary.table("estimates").columns
+        assert "experimental" not in str(summary)
     fig = fit.plot()
     try:
         assert {t.get_text() for ax in fig.axes for t in ax.get_yticklabels()} == set(fit)
         notes = _core.note_text(fig)
-        assert "experimental" in notes and "second and first encoded arms" in notes
-        assert FIRST not in notes
-        assert all(name in notes for name in fit if name != FIRST)
+        assert "experimental" not in notes
+        for e in fit.values():
+            for c in e.cautions:
+                assert "".join(c.advice().split()) in "".join(notes.split())
     finally:
         plt.close(fig)
     path = tmp_path / "mixed.joblib"

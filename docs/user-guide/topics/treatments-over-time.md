@@ -20,3 +20,5 @@ Describe data over time </user-guide/longitudinal>
 Plans and policies over time </user-guide/longitudinal-plans>
 Estimators over time </user-guide/longitudinal-estimators>
 ```
+
+Before reporting an interval, read the [cautions](../reading-output.md#cautions) for your fit.

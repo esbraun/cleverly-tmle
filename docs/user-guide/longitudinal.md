@@ -99,7 +99,7 @@ These arguments take a value instead of a column name.
 | `continuous_treatment=` | `True` when the treatment column holds a dose at every time point. The band goes in `treatment_support=`, where the wide example in [Shift a continuous dose over time](longitudinal-plans.md#shift-a-continuous-dose-over-time) maps each dose column to its band |
 | `treatment_support=` | the band each dose lies in, as a `Support` |
 | `dose_atoms=` | doses that many rows share exactly, such as a price of 0. Each needs at least one person still at risk with positive weight in each training set |
-| `weights_estimated=` | `True` when a model fitted to these same data produced the `weights=` column. It changes no number and marks the fit experimental |
+| `weights_estimated=` | Set to `True` if a model fitted on these rows produced `weights=`. The numbers stay the same. Check whether the interval treats the weights as known. |
 | `outcome_family=` | the outcome's type: `"gaussian"` for a measured outcome or `"binomial"` for a yes-or-no one. The default `"auto"` reads it from the data |
 | `eliminate=` | the competing events to prevent, with the mapping form of `event=`, as in [Ask what the risk would be had the other event been prevented](survival-competing-events.md#ask-what-the-risk-would-be-had-the-other-event-been-prevented) |
 
@@ -259,7 +259,7 @@ The wide layout raises the same `DataError` for an event on a censored row.
 A difference between plans can depend on just a few people who followed one plan
 and had a recorded outcome. Check the [reason for a wide interval](inference.md#when-a-policy-difference-gets-a-flag)
 even if the study covered your design. With several treatment decisions, a large
-increase in the standard error also marks that difference `experimental`.
+increase in the standard error can flag that difference.
 When [one treatment group has a single outcome](longitudinal-estimators.md#when-one-treatment-group-has-just-one-outcome-value),
 even a small allowance for that group can widen the interval.
 
@@ -271,12 +271,12 @@ five: [binary `LTMLE`](../technical-reference/method-evidence/long-horizon-longi
 [`SDR`](../technical-reference/method-evidence/long-horizon-sequentially-doubly-robust-estimation.md).
 Each gives the chances of treatment and of staying in the data (`treatment_probabilities=` and
 `censoring_probabilities=`) and measures an outcome at the end. A plan that sets the treatment at
-three or more decisions, with those chances fitted instead, has no study of its own, so it reads
-experimental. Other analyses, such as treatment doses, repeated outcomes and some risk curves,
+three or more decisions, with those chances fitted instead, has no study of its own.
+Other analyses, such as treatment doses, repeated outcomes and some risk curves,
 have their own studies, and [evidence by method](../technical-reference/index.md) lists them.
 A [three-node study](../technical-reference/method-evidence/learned-regimen-ltmle-three-node.md)
 measured the interval without the extra fits that account for dependence between groups.
-A [learned plan](longitudinal-plans.md#declare-a-dynamic-rule) always reads `experimental`.
+Treat the value of a [learned plan](longitudinal-plans.md#declare-a-dynamic-rule) as exploratory.
 
 Every $L_t$ block accumulates into the history design, so a long panel adds columns
 at each node and needs more customers. `markov_order=` limits each model to the most recent nodes,
@@ -347,8 +347,7 @@ fig = cleverly.plotting.curve(means)
 
 The figure shows the difference at each horizon with its interval and simultaneous band. This fit
 estimates no plan's own mean, so no plan's curve is drawn; a `RegimeMean` fit draws one curve for
-each plan. `cleverly.plotting.notes(fig)` says which parts of a figure are `experimental`; here the
-curve and its band are.
+each plan. Check `cleverly.plotting.notes(fig)` for cautions on the curve and band.
 
 | item | value |
 | --- | --- |
@@ -413,7 +412,7 @@ for variance in ("influence_curve", "jackknife"):
     clinic_fit = clinic_study.estimate(plans, cluster_variance=variance, **clinic_learners)
     difference = clinic_fit["ate_regimen[always vs never]"]
     if difference.supplies_inference:
-        print(variance, difference.ci, difference.reference_df, difference.support.label)
+        print(variance, difference.ci, difference.reference_df, difference.cautions)
     else:
         print(variance, difference.psi, difference.inference)
 ```
@@ -422,8 +421,7 @@ The jackknife leaves out each clinic in turn. If even one of those fits cannot r
 interval, the example prints the estimate and the reason instead.
 
 The default standard error gives an interval from 0.142 to 0.461 for the difference between
-treating at both time points and at neither. It reads `experimental`, because the study behind its
-support row measured no fewer than 20 clusters. The third column is 10, the
+treating at both time points and at neither. The study used at least 20 clusters. The third column is 10, the
 degrees of freedom of the interval. Below 40 clusters the interval comes from a t distribution
 with the cluster count minus 2 degrees of freedom, which widens it. Clusters of unequal size or
 weight count as fewer ([the effective number of clusters](../technical-reference/inference.md#the-effective-number-of-clusters)). Below 3 effective clusters the estimate has no interval.
@@ -433,23 +431,22 @@ second treatment at random, its interval can rest on just those 8 clinics. The s
 the plan gives one treatment zero chance and 16 clinics gave only that treatment. The fit still
 uses all clinics to calculate the standard error.
 
-Whatever the label, the interval assumes that the sampled clinics hold enough of every kind of clinic that matters ([kinds of clusters the sample can
+The interval assumes that the sampled clinics hold enough of every kind of clinic that matters ([kinds of clusters the sample can
 miss](inference.md#kinds-of-clusters-the-sample-can-miss)). The summary's note counts the clinics
 where at least one patient followed the plan to an observed outcome.
 
 How few clusters an interval can rest on depends on the estimate. Simulation studies measured this
 difference, on a cross-fitted fit with two time points, dropout and parametric models such as these,
 at every count from 4 clusters, and from 5 every count passed, so the fit reports an interval at 12.
-Its label asks for more: 20 clusters and five folds, the smallest numbers in the study it reads. The studies measured the mean under each of
+The full design study used at least 20 clusters and five folds. The studies measured the mean under each of
 the two plans, which `RegimeMean` reports, from 5 clusters.
 
 With a flexible learner (anything but a
-parametric model), the default library included, the fit reads `experimental` below 40 clusters.
+parametric model), the default library included, check for a caution below 40 clusters.
 
 Other estimates have their own floors, which depend on the number of time points, treatment levels and
 the type of outcome. Many of these floors read 40 until a study verifies a lower one for this version.
-Below its floor an estimate reads `experimental`. At or above it the label still needs a study of that kind of
-fit, and many of these fits have none, so read the label and the reason it gives. [Few
+Read the [cautions](reading-output.md#cautions) for each estimate. [Few
 clusters](../technical-reference/inference.md#few-clusters) gives the floor for each kind of fit,
 the [panel design study](../technical-reference/method-evidence/few-cluster-longitudinal-designs.md)
 lists them by design, the [working-model
@@ -465,8 +462,7 @@ clinic left out, here 12 times, and reads the standard error from the spread of 
 interval runs from 0.141 to 0.528. The few-cluster studies compared it with the default interval on
 the same samples. Its intervals covered the true value no less often than the default's, within 3
 percentage points, at every count they tried: from 10 clusters on a cross-fitted fit with five folds
-and from 6 on a fit in sample. It still reads `experimental`, because the package has not yet marked
-any jackknife setup as supported. Its justification holds only for models with a fixed set of
+and from 6 on a fit in sample. Its justification holds only for models with a fixed set of
 coefficients, so it accepts only parametric ones such as the logistic and linear models here, and
 every fold must hold at least two clinics;
 [Cluster jackknife](../technical-reference/inference.md#cluster-jackknife) lists every setting it
@@ -480,7 +476,7 @@ the other plans on their own.
 
 A plan that few people followed from start to finish rests on those few. When the weights of its
 followers amount to fewer than 20 equally weighted people, an `LTMLE`, `SDR` or `IPSI` estimate that
-reads the plan keeps its interval and reads `experimental`
+reads the plan keeps its interval with a caution
 ([arm leverage correction](../technical-reference/inference.md#arm-leverage-correction)). A coefficient of
 a working model (`msm=`) rests on the people who share its modifier values, and its interval widens
 when they are few ([how they are
@@ -509,7 +505,6 @@ person has zero weight adds nothing to the count used by a
 When a model fitted to the same data produced the weights, such as a nonresponse model, also pass
 `weights_estimated=True`. `cleverly` never sees the weight model and treats the weights as fixed
 numbers, so the flag changes no number and the standard error still leaves out that model's error.
-The fit then reads `experimental`.
 
 A survey that publishes replicate weights, extra weight columns that each perturb the survey
 weight, takes them with `replicates=` on the same design, one value per person in each column
@@ -519,7 +514,7 @@ comes from those columns, on the survey's degrees of freedom, in place of the cl
 A validation study supports `LTMLE` fitted without cross-fitting (`n_folds=1`) on BRR and JKn
 replicates, by either variance, with fixed weights, no dropout, two yes-or-no treatment decisions,
 a yes-or-no outcome at the end and fixed treatment plans. Other replicate fits over time, such as
-more decisions or a rule that reads the person's history, are marked `experimental`
+more decisions or a rule that reads the person's history, go beyond that study
 ([which fits it covers](../technical-reference/replicate-weights.md#validation)).
 
 The [discharge to readmission tutorial](../examples/discharge-to-readmission.ipynb) fits a
@@ -588,11 +583,11 @@ smart_fit = CausalStudy(trial, design=smart).estimate(
     random_state=0,
 )
 smart_effect = smart_fit["ate_regimen[always vs never]"]
-print(smart_effect.psi, smart_effect.ci, smart_effect.support.label)
+print(smart_effect.psi, smart_effect.ci, smart_effect.cautions)
 ```
 
 Treating at both time points raises the recovery rate by 0.438 over treating at neither, with an
-interval from 0.375 to 0.495, and the fit reads `supported`. The call passes only outcome models,
+interval from 0.375 to 0.495. The call passes only outcome models,
 and `smart_fit.summary()` reads "known (declared)" on its treatment model and censoring model lines.
 
 Each treatment maps its levels to columns that hold, on each row, the chance of that level given

@@ -194,10 +194,10 @@ per fit. Cross-fitting fits the models on other folds of the data than the rows 
 overfitting does not leak into the estimate or make the interval too narrow, as it can in-sample. The default is 10 folds, plus 5 inner
 folds that the default combination uses to weigh its models; this page uses 5 to stay fast. On
 your own data keep the default unless the run is too slow: most of the package's simulation studies
-ran 10 folds, and a fit with fewer often reads `experimental`.
+ran 10 folds.
 
 A check-up either happened or it did not. That definition justifies the binary outcome.
-`OutcomeTailWarning` asks you to verify this even if the data show only zeros and ones. A cross-fitted fit of a continuous outcome also
+A cross-fitted fit of a continuous outcome also
 needs the outcome's known range.
 
 :::{dropdown} Details: a continuous outcome
@@ -206,7 +206,7 @@ Pass the range as `q_bounds=(lower, upper)` to `estimate()`, or
 off every observed outcome, including the rows a model predicts but was not fitted on, so the
 package refuses it. An outcome with no
 range you can state is fitted on every row instead, with `CrossFitting(enabled=False)` and simple
-models. Its interval reads [experimental](user-guide/inference.md#when-rare-outcomes-are-missing)
+models. Check for [rare outcomes](user-guide/inference.md#when-rare-outcomes-are-missing)
 without declared bounds ([fold and outcome-scale rules](technical-reference/cv-tmle.md#fold-and-outcome-scale-rules)).
 :::
 
@@ -282,15 +282,14 @@ print(result.to_frame())
 fig = result.plot()
 ```
 
-`result.to_frame()` gives one row per estimate, with its interval and its support label, which says
-whether the package's own simulation studies back a fit set up like this one. The `ate` row holds
+`result.to_frame()` gives each estimate with its interval, cautions and assumptions. The `ate` row holds
 the answer given at the top: about 8 points, interval about -8 to 24. The raw weighted difference
 between the groups is about 15 points, larger than the true effect, because age and baseline score
 raise both the chance of the offer and the chance of a check-up.
 
-This fit reads `experimental`. The closest study of households omitted the sampling weights.
+The closest study of households omitted the sampling weights.
 The outcome is genuinely binary, but that alone cannot establish coverage for the weighted fit.
-Report the [label and its reason](user-guide/reading-output.md#read-the-support-label)
+Report the [cautions](user-guide/reading-output.md#cautions)
 with the question, the population, the conditions, the learners and fold settings, the estimate and
 interval, and the overlap and sensitivity checks. Report also what `result.provenance` records: the
 `cleverly`, NumPy and scikit-learn versions and fingerprints of the data and the folds. The package
@@ -302,7 +301,7 @@ records no git commit; set `Runtime(run_id=...)` to tie the fit to your own comm
 Every fold keeps a household whole, and the interval rests on the number of households. With 40 or
 more, a fit like this one uses the usual 1.96 multiplier. With fewer, or for an estimate evaluated
 on held-out folds (`cv_evaluation=True`) at any count, it uses a Student t multiplier, which is
-larger. Fewer than 10 households would give another reason for an experimental label. With
+larger. Below 20 effective households, check the caution about few clusters. With
 fewer than three the fit reports no interval. [Few clusters](technical-reference/inference.md#few-clusters)
 gives the thresholds for each method, and
 [small-sample scale](technical-reference/inference.md#small-sample-scale) covers fits without

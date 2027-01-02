@@ -60,7 +60,13 @@ from scipy.special import expit
 from scipy.stats import norm
 
 from .._continuous_survival_family import refuse_continuous_survival
-from .._inference_status import InferenceStatus, is_labelled, status_record, supplies_inference
+from .._inference_status import (
+    InferenceStatus,
+    display_status,
+    is_labelled,
+    status_record,
+    supplies_inference,
+)
 from .._summary import Detail, Summary, check_detail
 from .._trial_family import refuse_augmented_trial
 from .._typing import BoolArray, FloatArray, IntArray
@@ -798,7 +804,9 @@ class NuisanceDiagnostics:
         assessment's nuisance-model row both read it here.
         """
         return (
-            status_record(self.inference).assessment_note if is_labelled(self.inference) else None
+            status_record(self.inference).assessment_note
+            if is_labelled(display_status(self.inference))
+            else None
         )
 
     def _working_mechanism(self, model: NuisanceModelReport) -> bool:

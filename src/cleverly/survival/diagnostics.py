@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Final
 
 import numpy as np
 
+from .. import _cautions as ca
 from .._refusal import NO_ALTERNATIVE, Refusal, RefusalReason
 from .._summary import vocabulary
 from ..exceptions import CapabilityError
@@ -1695,9 +1696,7 @@ def continuous_truncation_curve(
     once from the stored estimator, at its stored seed, and refuses unless the walk at the
     fitted floor reproduces every reported estimate, standard error and record share exactly.
     It then reruns the walk at each other floor; each row equals a refit of the stored
-    estimator with ``g_bounds`` set to that floor. A row at another floor reads
-    ``experimental``, as such a fit does; the row at the fitted floor keeps the fit's
-    settings and support.
+    estimator with ``g_bounds`` set to that floor.
 
     Parameters
     ----------
@@ -1720,7 +1719,8 @@ def continuous_truncation_curve(
         ``last_time_floor_share``, ``frozen_share``, ``converged``, ``steps``,
         ``is_fitted_bound``, ``upper_bound`` (1), ``fitted_lower_bound``,
         ``fitted_upper_bound``, ``fitted_psi``, ``delta_from_fitted``, ``scale``,
-        ``level``, and ``support`` and ``support_reason`` on an experimental row.
+        ``level``, ``cautions``,
+        ``caution_counts`` and ``assumptions``.
 
     Raises
     ------
@@ -1800,11 +1800,7 @@ def continuous_truncation_curve(
                     "delta_from_fitted": float(estimate.psi) - reference,
                     "scale": str(estimate.scale),
                     "level": 1.0 - float(estimate.alpha),
-                    **(
-                        {"support": "experimental", "support_reason": estimate.support.reason}
-                        if estimate.support.label == "experimental"
-                        else {}
-                    ),
+                    **ca.export(estimate),
                 }
             )
     del initial

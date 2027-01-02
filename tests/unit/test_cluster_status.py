@@ -31,7 +31,6 @@ from __future__ import annotations
 
 import importlib
 from collections.abc import Iterator
-from dataclasses import replace
 from types import MappingProxyType
 from typing import Any
 
@@ -317,7 +316,7 @@ class TestFewClustersShowALabelledTInterval:
         assert support.label == "experimental"
         assert STATUS_RECORDS[FEW].shown_reason in support.reason
         assert "F28" in support.evidence
-        assert STATUS_RECORDS[FEW].plain_reason in result.summary().note("experimental").text
+        assert "effective clusters" in result.summary().note("interval_assumptions").text
 
     def test_the_nuisance_report_and_the_assessment_carry_the_note(self, few_frame: Any) -> None:
         assert_assessment_note(fit(few_frame, **IN_SAMPLE), FEW)
@@ -340,7 +339,7 @@ class TestFewClustersShowALabelledTInterval:
             adjustment="bh",
         )
         frame = entries.to_frame()
-        assert set(frame["inference"]) == {FEW}
+        assert set(frame["inference"]) == {"influence_curve"}
         assert {"std_err", "p_value", "p_value_adjusted"} <= set(frame.columns)
 
 
@@ -828,34 +827,20 @@ class TestTheArmMeansReadTheirOwnFloor:
             for name, estimate in result.estimates.items()
         }
 
-    def test_a_bootstrap_summary_names_the_arm_mean_floor(
-        self, monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize("clusters", [19, 20])
+    def test_point_cluster_caution_on_each_report(
+        self, clusters: int, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Review F5: a labelled arm mean's bootstrap stamps its own floor, not the default."""
         ship_arm_floor(monkeypatch, RAISED_ARM_FLOOR)
-        result = fit_arms(DEFAULT_POINT_INTERVAL_CLUSTERS, n_bootstrap=20)
-        assert self.bootstrap_floors(result) == {
-            "ate": (False, None),
-            "att": (True, FEW_CLUSTER_THRESHOLD),
-            "ey0": (True, RAISED_ARM_FLOOR),
-            "ey1": (True, RAISED_ARM_FLOOR),
-        }
-
-    def test_a_bootstrap_that_reads_the_default_floor_fails(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """The mutation that drops the estimate's own floor stamps the default."""
-        ship_arm_floor(monkeypatch, RAISED_ARM_FLOOR)
-        attach = tmle_module.attach_bootstrap
-
-        def default_floor(result: Any, *args: Any, **settings: Any) -> Any:
-            for name, estimate in result.estimates.items():
-                result.estimates[name] = replace(estimate, estimand_floor=None)
-            return attach(result, *args, **settings)
-
-        monkeypatch.setattr(tmle_module, "attach_bootstrap", default_floor)
-        result = fit_arms(DEFAULT_POINT_INTERVAL_CLUSTERS, n_bootstrap=20)
-        assert self.bootstrap_floors(result)["ey1"] == (True, DEFAULT_POINT_INTERVAL_CLUSTERS)
+        result = fit_arms(clusters, n_bootstrap=20)
+        assert self.bootstrap_floors(result) == dict.fromkeys(
+            ("ate", "att", "ey0", "ey1"), (False, None)
+        )
+        for name, item in result.estimates.items():
+            for shown in (item, item.bootstrap, result.bootstrap.interval(name)):
+                assert [(c.count, c.line) for c in shown.cautions if c.code == "few_clusters"] == (
+                    [(19, 20)] if clusters == 19 else []
+                )
 
 
 class TestTheMarginalBoundsReadTheEstimandStatus:
@@ -869,7 +854,9 @@ class TestTheMarginalBoundsReadTheEstimandStatus:
         with pytest.raises(CapabilityError) as raised:
             marginal_sensitivity_bounds(result, estimand="ey0")
         record = STATUS_RECORDS[FEW_CLUSTER_ESTIMAND_STATUS]
-        assert record.reason in str(raised.value)
+        assert "ey0" in str(raised.value) and "requires more clusters" in str(raised.value)
+        assert "experimental" not in str(raised.value)
+        assert raised.value.refusal.reason is RefusalReason.INFERENCE_GAP
         assert raised.value.refusal is not None
         assert raised.value.refusal.roadmap == record.reopened_by == "F28"
         bounds = marginal_sensitivity_bounds(result, estimand="ate")

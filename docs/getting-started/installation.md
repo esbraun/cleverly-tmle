@@ -1,6 +1,6 @@
 # Installation
 
-## Supported Python
+## Python versions
 
 `cleverly` requires Python 3.11 or newer. Install the core package from PyPI:
 
@@ -71,3 +71,5 @@ import cleverly
 
 print(cleverly.__version__)
 ```
+
+Before reporting an interval, read the [cautions](../user-guide/reading-output.md#cautions) for your fit.

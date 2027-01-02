@@ -44,8 +44,6 @@ from cleverly import (
     TMLEMethod,
 )
 from cleverly._refusal import RefusalReason
-from cleverly._summary import vocabulary
-from cleverly._support import Support
 from cleverly.bases import Additive, Cosine, Indicators, Linear, Modifiers, Sieve
 from cleverly.datasets import (
     make_contact_schedules,
@@ -1004,15 +1002,18 @@ class TestOverTime:
         assert not ribbons(curve(result, band="none").axes[0], _core.GID_BAND)
 
     def test_an_experimental_band_says_so_and_a_supported_one_does_not(self) -> None:
-        """Rule 3, with the band's own support."""
+        from cleverly._cautions import Caution
+
         result = full()
         assert result.simultaneous.support.label == "experimental"
-        noted = _core.note_text(curve(result))
-        assert "The simultaneous band is experimental" in noted
-        assert "The curve is experimental" in noted
-        supported = Support("supported", "A registered study covers it.", ("study",), None)
-        calm = replace(result, simultaneous=replace(result.simultaneous, support=supported))
-        assert "simultaneous band is experimental" not in _core.note_text(curve(calm))
+        mark = Caution("thin_data", "few_events", 9, 10, "band member")
+        flagged = replace(result, simultaneous=replace(result.simultaneous, cautions=(mark,)))
+        assert "band member has 9 events (this note appears below 10)" in _core.note_text(
+            curve(flagged)
+        )
+        assert "band member has 9 events (this note appears below 10)" not in _core.note_text(
+            curve(result)
+        )
 
     def test_withheld_inference_draws_points_with_no_interval_and_says_why(self) -> None:
         """Rule 1."""
@@ -1614,7 +1615,9 @@ class TestPolicies:
             assert (lo, hi) == pytest.approx(result.simultaneous.bands[alias])
         assert "95% simultaneous band" in key_texts(ax)
         assert "95% pointwise interval" in key_texts(ax)
-        assert "experimental" in _core.note_text(ax.figure)
+        assert "experimental" not in _core.note_text(ax.figure)
+        for c in result.simultaneous.cautions:
+            assert "".join(c.advice().split()) in "".join(_core.note_text(ax.figure).split())
         # Mutation control: with no band on the fit nothing is marked, and the bars are each
         # estimate's own confidence interval.
         bare = curve(replace(result, simultaneous=None)).axes[0]
@@ -1839,36 +1842,34 @@ class TestEffectCurve:
         assert not band_marks(curve(bare, modifier="W", at={"Z": 0.0}).axes[0]).size
 
     def test_the_band_note_reads_an_unmeasured_band_s_label(self) -> None:
-        """Control: a band whose support reads experimental says no study measured it."""
+        """The plot names the multiplier and draw count without study labels."""
         result = cate()
         assert result.band.support is not None
         assert result.band.support.label == "experimental"
         note = _core.note_text(curve(result, modifier="W", at={"Z": 0.0}))
-        unmeasured = vocabulary.CURVE_BAND_UNMEASURED_FIGURE.format(
-            kind="rademacher", draws="1,000"
-        )
-        assert unmeasured in note
+        assert "The band uses 1,000 rademacher draws." in note
+        assert "No registered study" not in note
         assert "A registered study measures" not in note
         assert "Brackets mark it at those points only" in note
 
     def test_the_band_note_reads_a_measured_band_s_label(self) -> None:
-        """Witness: a band the projection study registered reads measured, as the summary does.
-
-        Mutation control: the same curve with its band's support removed reads unmeasured.
-        """
+        """The note reads the band's draw count independently of its internal label."""
         from tests.unit.test_projection_band_support import GRID, _fit
 
         result = _fit().effect_curve(grid=GRID, random_state=0)
         assert result.band.support is not None
         assert result.band.support.label == "supported"
         note = _core.note_text(curve(result, modifier="W1", at={"W3": 0.0}))
-        measured = vocabulary.CURVE_BAND_MEASURED.format(kind="rademacher", draws="1,000")
-        assert measured in note
+        assert "The band uses 1,000 rademacher draws." in note
         assert "No registered study measures" not in note
         assert "Brackets mark it at those points only" in note
         bare = replace(result, band=replace(result.band, support=None))
         bare_note = _core.note_text(curve(bare, modifier="W1", at={"W3": 0.0}))
-        assert "No registered study measures its joint coverage" in bare_note
+        assert bare_note == note
+        changed = replace(result, band=replace(result.band, n_replicates=999))
+        assert "The band uses 999 rademacher draws." in _core.note_text(
+            curve(changed, modifier="W1", at={"W3": 0.0})
+        )
 
     def test_a_band_at_other_held_values_is_not_drawn_and_the_note_says_so(self) -> None:
         result = cate()
@@ -1967,11 +1968,9 @@ class TestEffectCurve:
         result = cate()
         assert result.status == "experimental"
         fig = curve(result, modifier="W", at={"Z": 0.0})
-        assert "experimental" in _core.note_text(fig)
+        assert "experimental" not in _core.note_text(fig)
         calm = replace(result, status="supported")
-        assert "marks the curve experimental" not in _core.note_text(
-            curve(calm, modifier="W", at={"Z": 0.0})
-        )
+        assert _core.note_text(fig) == _core.note_text(curve(calm, modifier="W", at={"Z": 0.0}))
 
     def test_plot_is_the_curve(self) -> None:
         fig = ep_curve().plot()

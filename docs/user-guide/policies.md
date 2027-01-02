@@ -283,18 +283,17 @@ A joint policy that also moves a dose stops with an error if it needs a combinat
 that no person with positive weight received. See
 [treatment groups and weights](data-design.md#observation-weights-are-not-estimand-weights).
 
-A fit with three or more levels carries the label of the registered study
+Compare a fit with three or more levels with the study of
 [categorical incremental policies](../technical-reference/method-evidence/categorical-incremental.md)
-when it matches that study's rows. Any other such fit is labelled `experimental`.
-For a difference between policies, [check the interval's own label](inference.md#when-a-policy-difference-gets-a-flag).
+to see which settings it checked.
+For a difference between policies, [check for sparse outcomes](inference.md#when-a-policy-difference-gets-a-flag).
 Even with a moderate tilt, a few people can carry most of the weight.
 
-The studies behind the `supported` label used moderate tilts. Divide the largest factor of a tilt
+The studies used moderate tilts. Divide the largest factor of a tilt
 by its smallest, counting 1 for a level the tilt leaves alone: the studies reach 2 for a
 two-level treatment (factors 0.5 to 2) and 4 for three or more levels. A fit with a larger tilt
-is labelled `experimental`, and the label's reason gives both numbers. For event risks over time,
-the studies checked no change and the factors 0.5 and 2, so a risk under another factor reads
-`experimental`.
+goes beyond those settings. For event risks over time,
+the studies checked no change and the factors 0.5 and 2.
 [Incremental propensity-score interventions](../technical-reference/point-treatment-tmle.md#incremental-propensity-score-interventions)
 lists the rows and their measured ranges.
 
@@ -379,9 +378,8 @@ make a miss more likely. The band has no such correction, so a row's own interva
 `past_band` marks those rows. When you make a statement about all rows, use the further of the two
 limits on each side there.
 
-`band_support` says whether a simulation study measured a band for this kind of fit with these band
-settings, and it can read `experimental` where the row's own `support` reads `supported`. The study
-checked the band at one sample size and one set of doses, which `band_support_limits` states. A
+Read `band_cautions` separately. The study checked the band at one sample size
+and one set of doses. A
 wider bandwidth usually gives a narrower interval and more smoothing, unless it reaches doses with
 few observations. The smoothing bias grows with
 the square of the bandwidth where the curve bends, so prefer the narrower bandwidth when its
@@ -392,18 +390,16 @@ The intervals need both models to be good: the outcome model, and the model of w
 customer received given their characteristics. The dose range must lie inside the doses you
 observed, with a margin: the fit refuses a range that reaches past them.
 
-A row whose dose has few
-nearby observations is flagged in the `low_support` column, and its estimate's `inference` reads
-`low_dose_support_plugin`: its interval rests on few effective rows. A row above that threshold can
-still lean on a few heavily weighted customers. Its label then says so and gives the degrees of
-freedom, and the interval can miss the true value more often than 1 time in 20. More rows near that
+Check the [cautions](reading-output.md#cautions) for each window, even when
+the exported status reads `influence_curve`. A dagger marks the interval when fewer
+than 60 effective rows decide the estimate. In the export, look for `few_rows` in `cautions`.
+The table also gives the degrees of freedom, a measure of how
+many observations determine the width of the interval. More rows near that
 dose help. A wider bandwidth can help too, but it answers a more smoothed question: each row is an
 average over nearby doses, not the response at that exact dose.
 
 Each estimate's
-`support.label` says whether a registered simulation study covers the fit's setup;
-[the support-label table](../technical-reference/dose-response.md#support-label) lists the setups
-that read `supported`. A continuous outcome also needs `q_bounds=`, its known range.
+For a continuous outcome, declare its known range with `q_bounds=`. See the [dose-response studies](../technical-reference/dose-response.md).
 `dose_fit.assess()` runs the checks that apply, `dose_fit.diagnostics.influence()` shows each
 row's influence curve, and `cleverly.plotting.curve(dose_fit)` draws one line per bandwidth with
 the band. `DoseResponseTMLE(curve, ...).fit(orders, outcome=..., treatment=..., covariates=...)`

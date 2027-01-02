@@ -445,11 +445,8 @@ def _check_team_bootstrap(namespace: dict[str, Any]) -> None:
     assert boot.psi == team.psi
     assert boot.std_error == team.std_error and boot.ci == team.ci
     frame = namespace["team_bootstrap"].to_frame().iloc[0]
-    assert frame["bootstrap_support"] == "experimental"
-    # "because no simulation study covers it for this kind of fit"
-    assert "No validation study covers the bootstrap interval" in str(
-        namespace["team_bootstrap"].summary()
-    )
+    assert any(c.code == "experimental" for c in boot.bootstrap.cautions)
+    assert all(c.code != "experimental" for c in boot.cautions)
     assert 0.8 < frame["bootstrap_std_err"] / team.std_error < 1.0
     assert team.ci[0] < frame["bootstrap_ci_lower"] < frame["bootstrap_ci_upper"] < team.ci[1]
     assert figure_title(namespace["bootstrap_fig"]) == "Bootstrap replicates"

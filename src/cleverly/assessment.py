@@ -19,6 +19,9 @@ from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal
 
 import numpy as np
 
+from . import _cautions as ca
+from ._inference_status import display_status
+
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .sensitivity import (
         BenchmarkResult,
@@ -67,7 +70,6 @@ from ._continuous_survival_family import (
 from ._declarations import declarations_pass
 from ._inference_status import is_labelled, precedent_status, status_record, supplies_inference
 from ._summary import Detail, Summary, check_detail
-from ._support import stated_support
 from ._trial_family import (
     AUGMENTED_TRIAL_FAMILY,
     augmented_trial_refusal,
@@ -2906,7 +2908,7 @@ def _replay_omission_causes() -> dict[str, str]:
             "this result's estimator holds a configuration that refit() refuses before a "
             "learner, such as a stratified fold policy or an undeclared scale for a "
             "cross-fitted continuous outcome; the cached nuisances still retarget, and a new "
-            "fit under a supported configuration restores refits"
+            "fit with a compatible configuration restores refits"
         ),
         LONGITUDINAL_REPLAY_RANDOM_STATE_UNSEEDED: (
             "a retained learner template has a random_state of None that neither the fit's "
@@ -5416,10 +5418,7 @@ def _dose_support_item(report: Any) -> AssessmentItem:
     ]
     if not report.below_floor:
         return AssessmentItem("support", AssessmentStatus.COMPLETED, "; ".join(facts))
-    facts.append(
-        f"{report.below_floor} pair(s) carry the experimental low_dose_support_plugin "
-        "interval (X95); the floor bounds a label, not a positivity test"
-    )
+    facts.append(f"{report.below_floor} pair(s) have few rows in the dose window")
     return AssessmentItem(
         "support",
         AssessmentStatus.WARNING,
@@ -5467,26 +5466,20 @@ def _support_item(
     )
 
 
-def _experimental_note(result: Any) -> str:
-    """The experimental reasons and outcome qualifications of the estimates."""
-    estimates = getattr(result, "estimates", None)
-    if not estimates:
-        return ""
-    conditions: list[str] = []
-    reasons: list[str] = []
-    for estimate in estimates.values():
-        support = getattr(estimate, "support", None)
-        if support is None:
-            continue
-        stated, reason = stated_support(support)
-        conditions.extend(stated)
-        if support.label == "experimental":
-            reasons.append(f"experimental: {reason}")
-    return "".join(f"; {reason}" for reason in dict.fromkeys([*reasons, *conditions]))
+def _annotation_note(result: Any) -> str:
+    estimates = getattr(result, "estimates", None) or {}
+    return "".join("\n" + t for t in ca.lines(estimates))
 
 
 def _nuisance_item(
     report: Any, _result: Any, _arguments: Mapping[str, Any] = _NO_ARGUMENTS
+) -> AssessmentItem:
+    item = _nuisance_report_item(report, _result, _arguments)
+    return replace(item, detail=item.detail + _annotation_note(_result))
+
+
+def _nuisance_report_item(
+    report: Any, _result: Any, _arguments: Mapping[str, Any]
 ) -> AssessmentItem:
     if is_augmented_trial(_result):
         return _augmented_trial_item("nuisance_models", report)
@@ -5513,14 +5506,14 @@ def _nuisance_item(
         # report publishes no spread and holds no status, so the note is read off the
         # result here. An interpreter called without a result adds none.
         status = "influence_curve" if _result is None else _result.inference_status
-        if is_labelled(status):
+        if is_labelled(display_status(status)):
             detail += f"; {status_record(status).assessment_note}"
         elif _result is not None:
             # A parameter status sits beside an inferential fit status, so it is read per
             # estimate: the note names how many parameters carry it.
             flagged: dict[str, int] = {}
             for estimate in _result.estimates.values():
-                if is_labelled(estimate.inference):
+                if is_labelled(display_status(estimate.inference)):
                     flagged[estimate.inference] = flagged.get(estimate.inference, 0) + 1
             for flagged_status, count in flagged.items():
                 detail += f"; {count} parameter(s): {status_record(flagged_status).assessment_note}"
@@ -5588,7 +5581,6 @@ def _nuisance_item(
             # ordinary fit needs.
             facts.append(f"split spread unavailable: {spread_omission}")
         detail = "; ".join(facts)
-    detail += _experimental_note(_result)
     return AssessmentItem(
         "nuisance_models",
         AssessmentStatus.WARNING if findings else AssessmentStatus.COMPLETED,
@@ -6130,7 +6122,7 @@ def _tipping_qualification(claim: TippingClaim, *, crossed: bool) -> str:
     if causes.between:
         reasons.append(
             f"it measured gamma {measured} only, and a gamma between them is covered only when "
-            "the estimate itself is supported"
+            "the study covers the estimate"
         )
     low, high = claim.span
     return (

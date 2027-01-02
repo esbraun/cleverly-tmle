@@ -816,14 +816,17 @@ def test_t12_the_fitted_row_is_the_fit() -> None:
         estimate = result[row["estimand"]]
         assert row["psi"] == row["fitted_psi"] == estimate.psi
         assert row["delta_from_fitted"] == 0.0
-        # The fitted row keeps the fit's settings, so its support is the fit's, reason and all.
-        assert estimate.support.label == row["support"] == "experimental"
-        assert row["support_reason"] == estimate.support.reason
-        assert "g_bounds" not in row["support_reason"]
+        import json
+
+        assert estimate.support.label == "experimental"
+        assert "g_bounds" not in estimate.support.reason
+        assert row["cautions"] == ", ".join(estimate.to_dict()["cautions"])
+        for key in ("caution_counts", "assumptions"):
+            assert json.loads(row[key]) == estimate.to_dict()[key]
     # Every other floor sets g_bounds away from "auto", which the support names.
     others = frame[~frame["is_fitted_bound"]]
-    assert set(others["support"]) == {"experimental"}
-    assert all("g_bounds" in reason for reason in others["support_reason"])
+    assert "support" not in others
+    assert others["assumptions"].notna().all() and others["cautions"].notna().all()
 
 
 def test_t12_a_corrupted_datum_is_refused_with_the_replay_text() -> None:

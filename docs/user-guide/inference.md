@@ -2,8 +2,13 @@
 
 Inference is the step that says how uncertain an estimate is. This page covers every interval a fit
 reports, for any design: the interval from the standard error, the bootstrap, bands over several
-estimates, and intervals of ratios and differences. Whether a simulation study has checked an
-interval is the job of the [support label](reading-output.md#read-the-support-label).
+estimates, and intervals of ratios and differences. Read the
+[cautions](reading-output.md#cautions) beside the numbers you plan to use.
+
+## Cautions
+
+Read the [reason for the dagger](reading-output.md#cautions) on the interval you use.
+A bootstrap interval can carry a different caution from the usual one.
 
 A result reports a 95% confidence interval for each estimate by default, built from the standard
 error. It is not always the estimate plus or minus two standard errors, and it can sit unevenly
@@ -17,7 +22,7 @@ one with fewer than 250 of them, which widens it. A treatment group that shows o
 value, or an estimate at exactly 0 or 100 percent, gets no interval, and neither do the effects that
 use it. The same holds for an estimate whose own correction step has no solution, for example the mean of a
 treatment group in a stratum where that group has no events. The mean of that group over all strata keeps
-its interval and reads experimental, because the interval leaves out the uncertainty of that stratum. [Small-sample scale](../technical-reference/inference.md#small-sample-scale) gives each
+its interval with a caution, because the interval leaves out the uncertainty of that stratum. [Small-sample scale](../technical-reference/inference.md#small-sample-scale) gives each
 formula and every case.
 
 A fit that reports several estimates also prints a band that covers them all at once, wider than
@@ -32,8 +37,8 @@ under each choice. Before using the interval for either mean or their difference
 values the outcome can take in the population. The same check applies to ratios and effects
 among the treated or untreated.
 
-- For a continuous outcome without declared bounds, `OutcomeTailWarning` explains why the
-  interval reads `experimental`. A small observed skew (little measured asymmetry) cannot
+- For a continuous outcome without declared bounds, the sample can miss rare extremes.
+  A small observed skew cannot
   rule out a rare cost. A bootstrap draws from the same rows and cannot recover a cost
   absent from all of them.
 - For a yes/no outcome, the warning asks you to verify that 0 and 1 are the only possible
@@ -142,11 +147,9 @@ An earlier visit may still have an interval.
 
 ## Change the level or add a bootstrap
 
-Pass `alpha=0.1` for 90% intervals. The usual interval of a fitted average treatment
-effect keeps its support label when you change the level. For a treatment given once, a
-[ratio built after the fit](#ratios-differences-and-tests-of-estimates) needs the 95% level
-the studies checked. The bootstrap percentile interval also has its own label, which depends
-on the level. Pass `n_bootstrap`
+Pass `alpha=0.1` for 90% intervals. Studies of a
+[ratio built after the fit](#ratios-differences-and-tests-of-estimates) checked 95%.
+Pass `n_bootstrap`
 to add a bootstrap, which refits every model on resampled copies of the data. A result can refit
 itself with its own models and settings, whether you fitted it in this session or loaded it from a
 file:
@@ -161,9 +164,9 @@ print(bootstrapped.summary())
 you name. On the quickstart fit the summary then adds:
 
 ```text
-      estimate   std. error           90% CI    p-value   support
+      estimate   std. error           90% CI    p-value
 ------------------------------------------------------------------------------
-ate      1.513        0.046   [1.437, 1.589]    <0.0001   experimental
+ate      1.513        0.046   [1.437, 1.589]    <0.0001
 ==============================================================================
 Bootstrap (iid resampling, 20 usable replicates)
       bootstrap SE   percentile 90% CI
@@ -179,8 +182,8 @@ estimates. A few hundred refits can make the limits less sensitive to chance var
 resamples. [Count the fits](run-time-and-memory.md#count-the-model-fits-before-a-long-run)
 first, since each resample requires fitting every model again.
 
-The 20-refit example at 90% would read `experimental` even on a fit the study covered.
-For a [supported percentile interval](../technical-reference/inference.md#bootstrap), request
+The example uses 20 refits at 90%. To match the
+[percentile interval study](../technical-reference/inference.md#bootstrap), request
 exactly 200 refits at 95% confidence. All 200 must succeed and give a finite value for that
 estimate. More refits can improve precision, but the studies did not check coverage at those
 counts.
@@ -190,17 +193,13 @@ warnings about a diagnostic or withheld interval, a boundary node or too few clu
 Changing the interval method can change the limits. Read the attached summary for the
 evidence behind the method you fitted.
 
-The bootstrap interval has its own label in `bootstrapped["ate"].bootstrap.support`.
-The [full-refit bootstrap study](../technical-reference/method-evidence/full-refit-bootstrap-and-derived-contrasts.md)
-checked the average treatment effect (ATE) for a yes/no treatment and a yes/no outcome.
+The study checked the average treatment effect (ATE) for a yes/no treatment and a yes/no outcome.
 For example, fit ordinary TMLE without weights on all rows (`cross_fit=False`) and request
-just the ATE. At 95% with all 200 refits usable, the percentile interval reads `supported`
-if the fit matches `T01.binary` and meets the other
-[conditions for support](reading-output.md#read-the-support-label). Asking for a risk ratio
-in the same fit makes even the ATE bootstrap interval `experimental`.
+just the ATE. That matches the question in `T01.binary`. Asking for a risk ratio as well
+goes beyond that comparison.
 
-The quickstart's continuous outcome also gives an `experimental` bootstrap interval. For these treatment comparisons, cross-fitting gives an experimental bootstrap interval
-too. Read `bootstrapped["ate"].bootstrap.support.reason` for the reason. [Bootstrap options](#bootstrap-options) covers
+After cross-fitting, treat the bootstrap interval as exploratory. The dagger applies
+to the bootstrap column because the theory does not establish its error rate. [Bootstrap options](#bootstrap-options) covers
 clustered resampling and the fits that refuse a bootstrap.
 
 ## Go deeper
@@ -233,7 +232,7 @@ and bands.
 
 ### Run a coverage study of your own setup
 
-Run a coverage study if the interval label reads `experimental` or if your sample size or
+Run a coverage study if a caution could change your decision or if your sample size or
 outcome differs from those studied. You can also use one if the
 [interval check cannot simulate your design](../technical-reference/scope-and-refusals.md#interval-check-refusals)
 or you want to try a risk pattern outside its scenarios.
@@ -284,7 +283,7 @@ count and a seed, and returns a data frame and the true value of each quantity y
 `CoverageStudy` takes a function that builds a fresh estimator from `cleverly.estimators`, not a
 `CausalStudy`, and passes the column names through `fit_kwargs`. Give it the learners and the
 `cross_fit` setting of your own fit. Here the outcome has normal errors and no declared
-bounds, so each interval carries the experimental label. If a rare bill could change the
+bounds, so check the assumptions about unseen costs. If a rare bill could change the
 average, include that possibility in your simulation even if your sample contains none.
 
 The summary has three numbers to read. `coverage` is the share of intervals that held the truth,
@@ -305,10 +304,9 @@ version loads with a `VersionMismatchWarning`. A draw whose fit fails stays in t
 failure and is not dropped: `coverage.n_replicates` counts the draws that succeeded, and
 `coverage.n_declared` counts every draw the study asked for.
 
-Your study does not change the support label. Labels come from the fixed support entries in the
-package, each backed by a study in the [validation
-grid](../technical-reference/method-evidence/validation-grid.md), and `CoverageStudy` only reports
-the label its draws carried. Report your numbers beside the label as your own check. If you run your
+Report your numbers alongside the fit's cautions. Your study cannot clear them.
+Compare the setup with the [validation grid](../technical-reference/method-evidence/validation-grid.md).
+If you run your
 own loop of fits, build one `ReplicationRecord` (the estimate, standard error and interval of one
 fit) per fit and pass the records to `summarize_replications`, which returns the same numbers for
 one estimate.
@@ -353,7 +351,7 @@ When two policies give weight to the same people or their estimated means are
 strongly correlated, read the widened t interval for their difference. Few events
 among the people whose treatment changes can make that interval wide. If fewer
 than about 25 people distinguish the policies, the interval can still be too short.
-When none do, the result says `experimental`. Agreement in the sample gives no
+When none do, check the difference carefully. Agreement in the sample gives no
 evidence that the policies have equal effects in the population.
 
 A difference between two means from the same fit gets this check for missing
@@ -369,19 +367,18 @@ difference loses its interval. A bootstrap cannot recover the missing variation 
 When the people who matter most to the difference all have the same outcome, the
 usual standard error can miss some uncertainty. For a difference that uses the widened
 t interval, `cleverly` checks how much larger the standard error could be if another
-outcome were possible. With one treatment decision it adds that variance without
-changing the label. A treatment chosen once and held throughout counts as one decision.
+outcome were possible. With one decision it adds that variance. A treatment held throughout counts as one decision.
 
 When a treatment level has only one outcome, an eligible comparison takes
 the full allowance. Otherwise, with several decisions, the fit adds it only if it would
-multiply the standard error by **more than 1.3**. It then marks that difference
-`experimental`. The two means keep their own labels. Changing the confidence level
+multiply the standard error by **more than 1.3**. The difference can carry a caution
+even if neither mean has one. Changing the confidence level
 after fitting leaves that decision in place.
 
 A median over repeated splits uses the variance from each split, including any
 increase that split took. With several decisions it flags the median if the middle
 multiplier across splits exceeds 1.3. Even one split can change the standard error
-without changing the label. A fit that
+without triggering that caution. A fit that
 averages the splits checks the average once, as described in the
 [interval calculation](../technical-reference/inference.md#the-flag-for-several-treatment-decisions).
 
@@ -403,7 +400,7 @@ sample, including the chances of treatment and of each outcome.
    `hazard-time-varying-multinode` got a flag. Two almost identical samples can fall on
    opposite sides of the cutoff, making one standard error 1.3 times as large. With
    `variance="policy_weighted"` the interval can grow by less.
-6. With one treatment decision, even a `supported` interval can be long. In one simulation
+6. With one treatment decision, even an interval can be long. In one simulation
    with few events, the standard error averaged 1.4 times the original size, the interval
    averaged 1.5 times the length of a normal interval and coverage was 99.4%.
    When variance is added, `estimate.variance_source` reads `"hidden_variance"` and
@@ -436,33 +433,15 @@ few clusters hold most of the weight or most of one treatment group, and the sum
 counts ([the effective number of clusters](../technical-reference/inference.md#the-effective-number-of-clusters)).
 
 A fit with 40 or more clusters of unequal size or weight can therefore read an effective count
-below 40. It then takes the t distribution, and its estimates are labelled `experimental` rather
-than `supported` until a study registers that design: the validated rows were measured at 40 or
-more equal clusters on the normal reference, and no row yet covers a t reference at that many
-clusters. The summary says that no registered study covers the configuration. The rows are added
-when the few-cluster studies are regenerated on the effective count. Each clustered row also
-covers only fits with at least as many clusters, and clusters no more unequal, than its own study
-drew; many were measured at 200 or 800 clusters, and a fit with fewer reads `experimental`
-([unequal cluster sizes](../technical-reference/inference.md#unequal-cluster-sizes)).
-
-Each estimate has a floor: below it the interval carries the `experimental` label, and below 3
+below 40. It then takes the t distribution. Many studies used 200 or 800 clusters.
+Check [unequal cluster sizes](../technical-reference/inference.md#unequal-cluster-sizes).
+Look for a caution below 20 effective clusters or 15 design degrees of freedom. Below 3
 effective clusters the fit reports no interval. The note under the table then gives the estimate's
 effective count, such as 2.32 effective clusters among 3.
 
-A floor under 40 holds only for an estimate that a
-simulation study measured at few clusters for that kind of fit. For example, the average treatment
-effect of an in-sample TMLE fit holds from 9 clusters, the mean outcome under each treatment (the
-arm means) and the effect on the treated from 15, and a mean under a rule the fit learned from 40.
-
-For a treatment over time the floor also depends on the panel. In a cross-fitted `LTMLE` fit with
-dropout, the mean under a fixed plan can hold from 5 clusters with two time points and two treatment
-levels, and needs 40 with three time points and three levels. A fixed `g_bounds` smaller than the
-default also needs 40, unless you declare the treatment and dropout probabilities.
-
-An estimate without a floor study, such as a contrast you build after the fit, has a floor of 40, and
-`result.estimand_floors` and `result.estimand_floor_reasons` give each estimate's floor and why.
-A fit that no study covers at all keeps 10 clusters for a treatment given once and 20 for a
-treatment over time.
+Read a diagnostic bootstrap range separately. The number of clusters needed for a
+bootstrap interval depends on the estimate and design. Look up the fit in
+`result.estimand_floors` and `result.estimand_floor_reasons`.
 [Few clusters](../technical-reference/inference.md#few-clusters) gives each floor and the
 estimators it covers.
 
@@ -495,7 +474,7 @@ If your sample holds none of those clinics, nothing in the data can show it, bec
 looks small and steady. If it holds one or two, they may stand out. So compare the effect between
 your clinics, and treat a result that rests on one or two of them as a warning.
 
-Every interval with clusters carries this condition, whatever its label, and the summary prints a
+Every interval with clusters carries this condition, and the summary prints a
 note under the table. (A fit with replicate weights does not: its survey design says which
 population it describes.) For most estimates the note counts the clusters that could have shown such
 a difference: those with observed outcomes, in the treatment group that has the fewest of them. From
@@ -514,13 +493,12 @@ formula and the evidence.
 
 When the model of who receives each treatment (the propensity model) puts a treatment group's
 weight on a few rows, a TMLE interval for that group's mean, or for an effect that reads it, is
-widened for the leverage of those rows and read from a t distribution. Below a floor of effective
-rows the estimate is labelled `experimental` (`sparse_arm_plugin`), and the note under the table
-says so.
+widened for the leverage of those rows and read from a t distribution.
+Check the effective row count below the table.
 
 An estimate whose weight is not one treatment group's, such as a learned rule, a stochastic policy,
 or a plan's mean from an `LTMLE`, `SDR` or longitudinal `IPSI` fit, is not widened, but it takes the
-same label below the floor. For the value of a learned rule on a cross-fitted fit, the rows counted
+same caution below the floor. For the value of a learned rule on a cross-fitted fit, the rows counted
 are all those whose treatment agrees with the rule. When a learned rule gives nearly every row the
 same treatment, the summary warns that its value may be too high.
 
@@ -533,7 +511,7 @@ event](../technical-reference/longitudinal-tmle.md#a-node-with-no-event) gives t
 A coefficient of an effect curve or of a marginal structural model has
 [a widening of its own](conditional-effects.md#a-modifier-value-that-few-rows-have), for the rows
 that share its modifier values. A fit with no count of those rows, such as one that estimates the
-weights directly (`DirectRiesz`), takes the label too, and its note says that the count is missing.
+weights directly (`DirectRiesz`), reports the missing check in the assumptions.
 
 The standard error of a learned rule's value also allows for the rule itself changing with the data
 ([what the interval allows for](learned-rules.md#what-the-interval-allows-for)).
@@ -548,11 +526,11 @@ sample, the unadjusted standard error can be far too long. In one simulation of 
 28 irrelevant covariates), the adjusted standard error was 5% to 7% too short, and 95% intervals
 held the truth 92% to 93% of the time. DR-TMLE does not make the adjustment, because its own
 correction terms already do that work.
-`calibrate_propensity=False` switches the adjustment off, and the fit then reads `experimental`.
+`calibrate_propensity=False` switches the adjustment off.
 
 The widening and its floors were chosen on development simulations. A separate simulation study then
 checked them, and an earlier version of it failed. That version asked that very few intervals carry
-the label, also where the treatment is assigned by cluster. There about 3% of the ATE intervals and
+the warning, also where the treatment is assigned by cluster. There about 3% of the ATE intervals and
 6% of the intervals for the effect on the treated still carry it. The current version checks those
 intervals directly, and passes.
 
@@ -564,7 +542,7 @@ be too short: in [another study](../technical-reference/method-evidence/clustere
 it held the truth 91% of the time.
 
 Read an interval close to the floor with care. From the floor to
-ten clusters, a 95% interval without the experimental label held the truth about 91% to 96% of the
+ten clusters, a 95% interval without a warning held the truth about 91% to 96% of the
 time in the studies, depending on the fit. Below the floor it can hold the truth much less often, or
 be withheld.
 The interval for the effect
@@ -598,14 +576,10 @@ stay inside the possible range and can sit unevenly around the estimate. The dos
 the exception: its band is built on the scale of the outcome itself, so a limit can fall below 0 or
 above 1.
 
-The band carries its own label in `result.simultaneous.support`, apart from the labels of the
-intervals. `result.to_frame()` prints it in the `simultaneous_support` column, beside the band's
-limits. A band reads `supported` only when a simulation study measured that band, with the same
-settings, for that kind of fit. So the default band can read `experimental` while every interval
-reads `supported`. The settings that build the band (`multiplier_kind`, `band_scale`,
-`band_reference` and `n_multiplier`, which the [settings
-reference](settings.md#intervals-and-bands-inference) describes) can change the band's label either
-way. The label's reason names what was measured. [Simultaneous
+A band carries the cautions of the estimates it covers. Read `simultaneous_cautions`
+alongside the limits in `result.to_frame()`. Check `multiplier_kind`, `band_scale`,
+`band_reference` and `n_multiplier` in the [settings reference](settings.md#intervals-and-bands-inference).
+[Simultaneous
 bands](../technical-reference/inference.md#simultaneous-bands) states the rule.
 
 For example, the default `TMLE()` fit for a yes/no treatment and a yes/no outcome pools
@@ -616,8 +590,8 @@ checked 95% bands for exactly seven rows together (`ate`, `att`, `atc`, `ey1`, `
 `rr` and `or`). You can list them in any order. Keep the default band settings and use at
 least 10,000 draws for that evidence to apply.
 
-Adding the observed mean (`ey_obs`) makes the band `experimental` even if all eight intervals
-read `supported`. The study also checked a band with three extra rows (`ey_obs`, `par` and
+Adding just the observed mean (`ey_obs`) changes the question.
+The study also checked a band with three extra rows (`ey_obs`, `par` and
 `paf`), but that fit used the same data to train the models and make predictions.
 
 ### Ratios, differences and tests of estimates
@@ -657,19 +631,18 @@ ratio = result.contrast(quotient, names, gradient=gradient, scale="ratio")
 logged = result.contrast(quotient, names, gradient=gradient, transform=Transform.log())
 print(ratio.wald_test(null=1).pvalue, logged.wald_test(null=1).pvalue)
 for estimate in (effect["ate"], risk_ratio, logged):
-    print(estimate.psi, estimate.ci, estimate.support.label)
-print(logged.support.reason)
+    print(estimate.psi, estimate.ci, estimate.cautions)
+print(logged.assumptions)
 ```
 
 The two custom calls use the same formula and its rates of change (`gradient`).
 They give the same p-value when both test a ratio of 1. The built-in ratio
-can give the same estimate and limits. The built-in ratio can read `supported`
-when both inputs qualify and a study checked that comparison and interval for your fit.
+can give the same estimate and limits.
 The [in-sample](../technical-reference/method-evidence/canonical-point-treatment-tmle.md)
 and [cross-fitted](../technical-reference/method-evidence/stacked-point-treatment-cv-tmle.md)
 studies checked 95% intervals for risk and odds ratios on the log scale for binary outcomes.
 
-Both custom contrasts read `experimental`. Different functions can give the same answer and
+Different functions can give the same answer and
 rate of change at the two fitted risks, yet differ on another sample. Naming the result
 `rr`, supplying its derivative or choosing a log scale cannot establish which question it answers.
 For example, the fraction of the treated risk above the untreated risk is a separate question,
@@ -706,18 +679,17 @@ arithmetic.
 Pass `n_bootstrap=` to refit the whole estimator on resamples. Each estimate then carries a
 percentile interval beside its influence-curve interval.
 [The full-refit bootstrap](../technical-reference/longitudinal-tmle.md#the-full-refit-bootstrap)
-states what each replicate resamples and refits. Check the [percentile interval's own
-label](#change-the-level-or-add-a-bootstrap) even when the usual interval reads `supported`.
+states what each replicate resamples and refits. Check the [percentile interval](#change-the-level-or-add-a-bootstrap) separately.
 
 On a clustered fit, an estimate with fewer clusters than its interval floor prints a
 `bootstrap SD (diagnostic)` column and a percentile range, both diagnostics.
 [Clustered units and survey weights](longitudinal.md#clustered-units-and-survey-weights) gives the floors for a fit
 like the one there and links the full table. At or above the floor the bootstrap prints a percentile
-interval under the experimental label. The [cluster bootstrap study](../technical-reference/method-evidence/full-refit-bootstrap-and-derived-contrasts.md)
+interval with its own cautions. The [cluster bootstrap study](../technical-reference/method-evidence/full-refit-bootstrap-and-derived-contrasts.md)
 found that the interval for the difference between plans missed its coverage target.
 
 Three registered studies measured this feature at three to five decisions: [binary `LTMLE`](../technical-reference/method-evidence/long-horizon-longitudinal-tmle.md), [three-level `LTMLE`](../technical-reference/method-evidence/long-horizon-categorical-longitudinal-tmle.md) and [`SDR`](../technical-reference/method-evidence/long-horizon-sequentially-doubly-robust-estimation.md).
-The BCa interval and bootstrap band have separate labels under `G46`. A fit outside those rows prints `experimental`, and the label makes no coverage claim.
+The studies checked the BCa interval and bootstrap band separately.
 
 Use the refit bootstrap for `LTMLE` or `SDR` when few units follow a regimen, or when the
 influence curve has heavy tails. The Wald interval reads its variance from those few rows. The
@@ -738,22 +710,20 @@ A policy that shifts a continuous dose needs another interval, because the boots
 help there. [When few customers carry the interval](longitudinal-plans.md#when-few-customers-carry-the-interval)
 gives it.
 
-| option | what it does | label today |
+| option | what it does | what to check |
 | --- | --- | --- |
-| `n_bootstrap=B` | refits the whole estimator on `B` resamples and attaches an interval to each estimate | `supported` only for a covered fit, otherwise `experimental` |
-| `bootstrap_interval="percentile"` | takes the quantiles of the usable draws. This is the default | a covered fit also needs [200 usable refits out of 200 at 95%](#change-the-level-or-add-a-bootstrap) |
-| `bootstrap_interval="bca"` | reads bias-corrected and accelerated limits from the draws. It needs `n_bootstrap` | `supported` for a single-fold fit that matches a long-horizon row, within the limits below, otherwise `experimental` |
-| `simultaneous=True` | adds a studentized bootstrap sup-t band to the fit, for two or more estimates | `supported` for a three-level `LTMLE` fit at five decisions that matches `G46.tmle.categorical_k5`, otherwise `experimental` |
-| `variance="policy_weighted"` | for a continuous-dose policy, reports the larger of the usual standard error and one read at each row's policy dose. Not combined with `n_bootstrap` | `supported` where a support row licenses it ([policy-weighted variance study](../technical-reference/method-evidence/mtp-policy-variance.md)), otherwise `experimental` |
-| `result.diagnostics.influence()` | reports how few rows carry each influence curve. Call it directly: `run_all()` does not include it | a diagnostic, with no label |
+| `n_bootstrap=B` | refits the whole estimator on `B` resamples and attaches an interval to each estimate | Read each interval separately |
+| `bootstrap_interval="percentile"` | takes the quantiles of the usable draws. This is the default | Compare with [200 usable refits out of 200 at 95%](#change-the-level-or-add-a-bootstrap) |
+| `bootstrap_interval="bca"` | reads bias-corrected and accelerated limits from the draws. It needs `n_bootstrap` | Compare with the single-fold fits below |
+| `simultaneous=True` | adds a studentized bootstrap sup-t band to the fit, for two or more estimates | The study used three-level `LTMLE` at five decisions |
+| `variance="policy_weighted"` | for a continuous-dose policy, reports the larger of the usual standard error and one read at each row's policy dose. Not combined with `n_bootstrap` | [Policy-weighted variance study](../technical-reference/method-evidence/mtp-policy-variance.md) |
+| `result.diagnostics.influence()` | reports how few rows carry each influence curve. Call it directly: `run_all()` does not include it | Read the effective counts |
 
-The BCa label checks the plan family of the fit, and that the study gated the BCa interval of the
-quantity you read. It does not check $n$. For the outcome models of a fit without cross-fitting it
-checks two things: that each is a simple enough model, not a forest or boosted trees, and that it has
+Check the plan family and quantity the BCa study measured.
+For fits without cross-fitting, compare simple outcome models with
 [enough rows and events for its columns](longitudinal-plans.md#count-the-rows-behind-each-plan).
 The long-horizon studies gate the BCa interval at $n$ from 4,000 to 128,000, and the first note of
-each row lists its sizes. At three and four decisions, BCa is `supported` for static and dynamic
-plans only. A known stochastic policy at those decisions reads `experimental`.
+each row lists its sizes. At three and four decisions the study checked static and dynamic plans only.
 
 `LTMLE` and `SDR` take each of these options, and `IPSI` takes all of them except `variance`.
 `CausalStudy.estimate()` takes the same keywords and passes them to its estimator, with
@@ -820,9 +790,7 @@ The band is $\hat\psi_j \pm c^* \widehat{SE}_j$ for each estimate. The multiplie
 `result.simultaneous` does not change. The summary lists both. A `CausalStudy` fit computes each
 plan's estimate and each difference, and its band covers only the estimates its table reports: a
 fit of the differences (`RegimeContrast`) bands the differences, and a fit of the plans' estimates
-(`RegimeMean`) bands those estimates. When the fit computed more than its table reports, the band
-reads `experimental`, because no simulation study measures a band over part of what the fit
-computed.
+(`RegimeMean`) bands those estimates. No study checked a band over only part of a fit.
 
 **The influence report.** `result.diagnostics.influence()` returns one row for each estimate.
 
@@ -867,7 +835,7 @@ parallel.
 
 **Evidence.** The three long-horizon studies fit the bootstrap with `B = 199`. Each study gates a BCa interval only where its Wald interval does not gate, that is where $n$ is below twice the exact-law tail size. The three-level `LTMLE` study gates the sup-t band over six plans at five decisions.
 
-The `SDR` bootstrap band, the cross-fitted bootstrap and an MSM fit stay `experimental`. The R packages `ltmle` and `lmtp` give the same estimates and standard errors as `cleverly`, to within $10^{-6}$, on the cells the studies compare exactly. Neither package fits a bootstrap, so the BCa interval and the band are checked against the known truth only. No study gates the warning threshold.
+Treat cross-fitted bootstrap intervals as exploratory. The R packages `ltmle` and `lmtp` give the same estimates and standard errors as `cleverly`, to within $10^{-6}$, on the cells the studies compare exactly. Neither package fits a bootstrap, so the BCa interval and the band are checked against the known truth only. No study gates the warning threshold.
 
 ### Bootstrap a time-to-event fit
 
@@ -910,8 +878,8 @@ value for one estimate. The percentile limits use the finite values left for tha
 which can leave out the hardest cases. With fewer than two, there are no limits.
 
 `ratio` and `rmst` use the same resamples as their inputs. Check the
-[usable count](reading-output.md#read-the-support-label) for the result as well as each input.
-A missing input or an undefined ratio makes that percentile interval `experimental`.
+[usable count](reading-output.md#cautions) for the result as well as each input.
+Check for missing inputs and undefined ratios in the refits.
 Report the usual interval
 as the main result. When the fit warns with `SparseInfluenceWarning` that an estimate rests on
 few people, show the bootstrap interval beside it.
@@ -927,8 +895,8 @@ bootstrap interval and keeps the usual ones. Below that share the bootstrap inte
 refits that worked, without a warning; the summary's bootstrap note gives the count, and
 `result.bootstrap_failures` says why the others failed.
 
-On these fits the bootstrap interval always reads
-`experimental`. With the default cross-fitting no theory yet shows that the bootstrap is valid,
+Treat the bootstrap interval for these continuous-time fits as exploratory.
+With the default cross-fitting no theory yet shows that the bootstrap is valid,
 and for a fit without cross-fitting the conditions of the theory that would cover it have not
 yet been checked. [The full-refit bootstrap](../technical-reference/continuous-time-survival.md#the-full-refit-bootstrap)
 gives both reasons. A [simulation
@@ -937,7 +905,7 @@ cross-fitting, on one simulated population of 1,000 patients with two events, fo
 percentile interval covering 94% to 95% of the time, as often as the usual interval of the same
 fits. A [second study](../technical-reference/method-evidence/continuous-survival-bootstrap-cross-fitted.md)
 of the default cross-fitted fits on the same population found it covering 93% to 96% of the time,
-close to the usual interval. The label waits on the theory, not on more simulation.
+close to the usual interval.
 
 :::{dropdown} Details: which bootstrap fits a study covers
 For the discrete-time fits of the earlier sections, the registered study covers an in-sample,
@@ -946,7 +914,7 @@ treatment decision at each time point, static plans, and no weights, measured wi
 specified cell-mean models on finite binary laws at $n = 1000$. The two-sided 95% percentile
 interval also needs 200 requested refits with no failures and 200 finite estimates.
 A `TimeToEvent` fit, whose one
-treatment is held over the time points, and a competing-risk fit print an experimental bootstrap. A fit with fewer clusters than its floor (groups such as care teams whose members' outcomes move
+treatment is held over the time points, and a competing-risk fit go beyond that study. A fit with fewer clusters than its floor (groups such as care teams whose members' outcomes move
 together; the floor is 20 for most longitudinal fits) prints its bootstrap standard deviation and percentile range as diagnostics.
 [The full-refit bootstrap](../technical-reference/longitudinal-tmle.md#the-full-refit-bootstrap)
 states what each resample redraws and refits, and

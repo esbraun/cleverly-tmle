@@ -774,7 +774,13 @@ class TestReporting:
             "family",
             "error_type",
             "message",
+            "cautions",
+            "caution_counts",
+            "assumptions",
         ]
+        assert frame["cautions"].to_list() == [""] * 4
+        assert frame["caution_counts"].to_list() == ["[]"] * 4
+        assert frame["assumptions"].to_list() == ["[]"] * 4
         assert frame["test"].to_list() == ["bootstrap_measurement_error"] * 4
         assert frame["replicate"].to_list() == [0, 1, 2, 3]
         assert frame["seed"].to_list() == list(test.child_seeds)

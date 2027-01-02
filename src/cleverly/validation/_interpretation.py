@@ -4119,7 +4119,7 @@ def _tilt_rows() -> tuple[VerdictEvidence, ...]:
                 "nominal level at gamma = -1, 1 and 2 and n = 1,000 on a binary outcome missing "
                 "at random given treatment and two covariates, with correctly specified GLM "
                 "nuisances. The values between them rest on the pointwise theory, were not "
-                "measured, and are covered only when the estimate itself is supported. A gamma "
+                "measured, and are covered only when the study covers the estimate. A gamma "
                 "below -1 or above 2, or another confidence level, is not covered. Another "
                 + (
                     "learner in the Donsker classes is covered under the rate condition, which no "
@@ -4497,13 +4497,13 @@ def resolve(
 BETWEEN_CELLS_SENTENCE = (
     "The study measured the interval at gamma = {measured} only. At a gamma between them the "
     "tilted interval approaches the estimate's own as gamma nears zero, so it is covered only "
-    "when the estimate itself reads supported. This estimate does not, so this interval is "
+    "when the study covers the estimate. It does not cover this one, so this interval is "
     "descriptive."
 )
 #: The same, in plain words for a printed summary.
 PLAIN_BETWEEN_CELLS = (
     "The study measured gamma {measured} only, and a gamma between them is covered only when "
-    "the estimate itself is supported, which this one is not."
+    "the study covers the estimate. It does not cover this one."
 )
 #: How the outcome model of the fit's own estimate stands against the width limit, when that
 #: withdraws every interval that reads its training residuals.
@@ -4971,10 +4971,7 @@ def limit_cause_clauses(causes: LimitCauses, instrument: str, level: float) -> l
     if causes.crowding is not None:
         clauses.append(CROWDING_CLAUSES[causes.crowding])
     if causes.estimate:
-        clauses.append(
-            "the estimate that these limits adjust is experimental, and a limit cannot read "
-            "better than the estimate it adjusts"
-        )
+        clauses.append("the study does not cover the estimate that these limits adjust")
     return clauses
 
 

@@ -260,7 +260,7 @@ class NestedFunctional:
     """A scalar linear functional of a chain of regressions, stored innermost first.
 
     A custom functional carries a statistical label only: it has no causal reading and no
-    evidence id, and a fit of it is experimental.
+    evidence id.
 
     Parameters
     ----------

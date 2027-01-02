@@ -809,9 +809,15 @@ class TestTheClusteredCrossFitBootstrapIsADiagnostic:
         result, seen = self.bootstrapped()
         summary = result.summary()
         assert "percentile 95% CI" in _bootstrap_table(summary).columns
-        assert "bootstrap_experimental" in summary.note_codes, "missing bootstrap_experimental"
+        assert (
+            "the theory does not establish the error rate of this interval for the cross-fitted bootstrap"
+            in summary.note("bootstrap_cautions").text
+        )
         for estimate in result.estimates.values():
-            assert estimate.bootstrap.support.label == "experimental"
+            assert estimate.bootstrap.support.label == "experimental", (
+                "missing internal bootstrap status"
+            )
+            assert "experimental" in estimate.to_dict()["bootstrap_cautions"]
             assert {"bootstrap_ci_lower", "bootstrap_ci_upper"} <= set(estimate.to_dict())
         # The fit's own draw, then one per replicate: each replicate gives every drawn
         # occurrence of a cluster its own code, so two copies can land in different folds.
@@ -822,7 +828,7 @@ class TestTheClusteredCrossFitBootstrapIsADiagnostic:
     def test_a_bootstrap_support_that_is_always_supported_fails(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Mutation: every bootstrap summary reads as supported, so the marker disappears."""
+        """Mutation: the internal status is lost even though the public caution remains."""
         finalize = results_module._finalize_bootstrap
 
         def always_supported(*args: Any, **kwargs: Any) -> influence_module.BootstrapSummary:
@@ -830,7 +836,7 @@ class TestTheClusteredCrossFitBootstrapIsADiagnostic:
             return replace(summary, support=replace(summary.support, label="supported"))
 
         monkeypatch.setattr(results_module, "_finalize_bootstrap", always_supported)
-        with pytest.raises(AssertionError, match="missing bootstrap_experimental"):
+        with pytest.raises(AssertionError, match="missing internal bootstrap status"):
             self.test_the_percentile_interval_is_experimental()
 
 

@@ -6,6 +6,22 @@ standards behind this process.
 
 ## Next release
 
+Intervals marked † now have [cautions](../user-guide/reading-output.md#cautions).
+Exports replace `support`, `support_reason`, `support_evidence` and `support_limits` with
+`cautions`, `caution_counts` and `assumptions`, including their prefixed forms.
+In `to_dict()`, these lists contain codes, records and sentences, respectively.
+In `to_frame()`, `cautions` joins the codes with a comma and a space. The other two fields
+contain JSON arrays. Shown intervals export `influence_curve`.
+
+Cautions identify groups and plans by label. Records include `non_events` and
+`level_outcome` so plots can reconstruct the finding. Repeated row names in a
+forest plot keep separate findings. With exact event times and treatment visits,
+`few_events` now flags fewer than 10 events of the cause by the target time.
+The estimates and intervals stay the same.
+
+`OutcomeTailWarning` has been removed. Without declared bounds on a continuous outcome,
+the assumptions explain that unseen extreme values can make the interval miss.
+
 A joint policy at a point treatment or a longitudinal visit can no longer assign
 a combination of categories that no eligible row with positive weight holds.
 Previously a fit could report a narrow interval based entirely on extrapolation.
@@ -61,12 +77,12 @@ their dictionary and penalty. Estimates, intervals and diagnostics can change.
 A direct fit now reports which fold and stage lack positive training weight.
 
 On a repeated fit, `result.repeats[r].estimates[name]` now gives a point and a descriptive
-spread. Read the interval, test and evidence label from `result[name]`. A blip node with
+spread. Read the interval, test and cautions from `result[name]`. A blip node with
 two to four realized folds also gives points only. The four node plots still work.
 See [repeated splits](../user-guide/longitudinal-estimators.md#repeat-the-fold-draws).
 
 `TMLE.retarget` now applies the [arm leverage correction](../technical-reference/inference.md#arm-leverage-correction)
-to one split. Its interval and support label can change. The point estimate stays the same.
+to one split. Its interval can change. The point estimate stays the same.
 If you applied the correction yourself, remove that step.
 
 A [longitudinal working model](../technical-reference/msm-projections.md#the-longitudinal-projection)

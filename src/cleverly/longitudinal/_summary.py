@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from .. import _cautions as ca
 from .._design_width import longitudinal_advice, states_unread_width, states_wide_design
 from .._inference_status import (
     DECIDING_ROWS_NOTE,
@@ -43,7 +44,7 @@ from .._summary import (
     short_repr,
     vocabulary,
 )
-from .._summary._estimates import additional_support_reason, estimates_table
+from .._summary._estimates import estimates_table
 from .._summary._learners import is_parametric, learner_name
 from .._summary._render import decimals_for
 from ..estimators._point_summary import (
@@ -1007,7 +1008,8 @@ def _bootstrap_band(
             Cell(name, name),
             Cell(
                 (float(low), float(high)),
-                f"[{number_text(low, decimals)}, {number_text(high, decimals)}]",
+                f"[{number_text(low, decimals)}, {number_text(high, decimals)}]"
+                + ("†" if band.cautions else ""),
             ),
         )
         for name, (low, high) in band.bands.items()
@@ -1020,9 +1022,10 @@ def _bootstrap_band(
             count=len(band.bands), level=level, replicates=count_text(band.n_replicates)
         )
     ]
-    if band.support.label == vocabulary.EXPERIMENTAL:
-        sentences.append(vocabulary.NOTE_TEXTS["bands_experimental"])
-    return table, note("bootstrap_bands", " ".join(sentences))
+    sentences.extend(
+        ca.lines({"band": band}, above=result.estimates.values(), target="bootstrap band")
+    )
+    return table, note("bootstrap_bands", "\n".join(sentences))
 
 
 def _selection_horizon(result: LongitudinalResult) -> str:
@@ -1283,14 +1286,6 @@ def _settings(result: LongitudinalResult) -> SummarySection:
                 f"Spread of each row across the {result.n_repeats} splits (a diagnostic, on "
                 f"the scale the interval is computed on): {listed}."
             )
-    reasons: dict[str, list[str]] = {}
-    for name, estimate in estimates.items():
-        if estimate.support.label == vocabulary.EXPERIMENTAL and estimate.support.reason:
-            reasons.setdefault(additional_support_reason(estimate.support.reason), []).append(name)
-    for reason, names in reasons.items():
-        lines.append(
-            f"Why {', '.join(names)} {'is' if len(names) == 1 else 'are'} experimental: {reason}"
-        )
     return SummarySection(vocabulary.SECTION_SETTINGS, tuple(lines))
 
 
@@ -1404,7 +1399,7 @@ def longitudinal_summary(result: LongitudinalResult, detail: Detail) -> Summary:
     level_value = 1.0 - result.config.alpha_sig
     level = f"{level_value * 100:g}%"
     header, split = _header(result)
-    table, notes = estimates_table(result.estimates, level=level_value)
+    table, notes = estimates_table(result.estimates, level=level_value, result=result)
     tables = [table]
     if len(result.estimates) > 1:
         tables.append(
@@ -1497,8 +1492,8 @@ def estimates_repr(
             facts.append(("", f"+{len(items) - 1} more"))
     facts.append(("n", n))
     facts.append(("method", method))
-    if any(e.support.label == vocabulary.EXPERIMENTAL for _, e in items):
-        facts.append(("", vocabulary.EXPERIMENTAL))
+    if any(e.supplies_inference and e.cautions for _, e in items):
+        facts.append(("", "†"))
     return short_repr(name, facts)
 
 

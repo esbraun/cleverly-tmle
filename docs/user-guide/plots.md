@@ -49,7 +49,7 @@ The last column names the method that draws the same figure from the object itse
 | Do a simulation study's intervals cover the true value, and how do they miss? | `zipper` | a finished coverage study, which refits on simulated data with a known truth (`StudyResult`) | `study.plot()` |
 
 You [choose and validate the learners](methods-learners.md#choosing-and-checking-learners)
-for your analysis. No support label certifies them.
+for your analysis.
 
 The [plotting reference](../api/plotting.md) lists which result types each shortcut belongs to, and
 how the plots draw fits over time, fits with outside data and fits with exact event times. A
@@ -99,16 +99,15 @@ The figure shows no caveats; `notes(fig)` returns them. They say what a reader o
 such as why an interval is missing or which numbers only describe the data. An estimate without an
 interval is drawn as a hollow point.
 
-The notes also say when the
-estimate or its band is *experimental*: no simulation study covers a fit like it, the study of such
-a fit did not measure this estimate, or a condition such as too few clusters applies. Include the
+Look for hollow markers. Check the legend and notes for a caution on the estimate
+or its band, or for a withheld interval. Include the
 [outcome assumption](inference.md#when-rare-outcomes-are-missing) with a point TMLE estimate when
-the notes give one, even for a supported interval. With clusters, include the note on [the kinds of
+the notes give one, even without a caution. With clusters, include the note on [the kinds of
 clusters the sample can miss](inference.md#kinds-of-clusters-the-sample-can-miss) too.
 
-Before sharing a figure, read its [support labels](reading-output.md#read-the-support-label)
+Before sharing a figure, read its [cautions](reading-output.md#cautions)
 in `notes(fig)`. When a [targeting curve](conditional-effects.md#check-how-well-a-score-ranks-who-to-treat-first)
-shows brackets for the TOC band, the notes give the band's label and reason for the score
+shows brackets for the TOC band, the notes give the band's cautions for the score
 you plotted. If you plotted the comparison score, the band note in `summary()` still describes
 the primary score.
 

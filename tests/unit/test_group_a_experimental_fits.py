@@ -40,7 +40,6 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import cleverly.estimators.targeting as targeting
 from cleverly import CapabilityError, SplitPlan
-from cleverly._summary._estimates import plain_support_reason
 from cleverly.data import CausalData
 from cleverly.estimators import DRTMLE, TMLE
 from cleverly.exceptions import RefusalReason
@@ -562,10 +561,18 @@ def test_the_fit_runs_and_every_estimate_carries_the_label(site: Site) -> None:
         assert support.label == "experimental", name
         assert site.fragment in support.reason, (name, support.reason)
         assert site.roadmap in support.evidence, (name, support.evidence)
-    assert "experimental" in result.summary().note_codes
-    # The full summary gives the reason, without its row and roadmap ids.
-    settings = result.summary(detail="full").section("Settings").lines
-    assert any(plain_support_reason(site.fragment) in line for line in settings), settings
+    for detail in ("short", "full"):
+        summary = str(result.summary(detail=detail))
+        assert "No registered study covers" not in summary
+        for e in result.estimates.values():
+            for c in e.cautions:
+                if site.id == "drtmle.weights" and c.code == "same_rows":
+                    warning = result.summary(detail=detail).note("wide_design").text
+                    assert "too many columns" in warning
+                    assert f"interval of {e.name}. Cross-fit" in warning
+                    assert c.advice() not in summary
+                else:
+                    assert "".join(c.advice().split()) in "".join(summary.split())
     if site.n_bootstrap:
         boots = [e.bootstrap for e in result.estimates.values() if e.bootstrap is not None]
         assert boots

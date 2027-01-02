@@ -188,7 +188,7 @@ ran at a hard-coded 50 that no caller could reach. The value that applied is now
 `result.repeats[0].fluctuations["mean"].reduction.max_outer`.
 
 A fit that reaches the cap with an equation still unsolved fails `score_check()`, and its
-estimates read experimental with a reason naming the unsolved rows.
+estimates carry a [caution](../../user-guide/reading-output.md#cautions) naming the unsolved rows.
 
 Raising the cap changes only the fits that reached it. Measured on the paper law at `n = 3000`
 over 120 draws per nuisance regime, under the package's drawn unstratified ten-fold split, going
@@ -422,7 +422,7 @@ an approximation to it.
 The guarantee is therefore scoped rather than assumed through:
 
 - a fit whose truncations are **inactive** is inside the theorem-backed contract;
-- a **bound-active** fit is empirically supported and reported as outside it. It is not a failing
+- a **bound-active** fit lies outside it. It is not a failing
   fit: on `weak_overlap_dgp` every identity holds at `1e-17` and every score is negligible while a
   third of the `(row, arm)` pairs clip at the initial mechanism.
 

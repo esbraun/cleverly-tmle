@@ -38,7 +38,7 @@ availability separately.
 
 | question | rule |
 | --- | --- |
-| No comparator exists, exact or related | This does not block implementation, study registration, or release. Use established theory or a documented natural extension, and validate each supported claim independently |
+| No comparator exists, exact or related | This does not block implementation, study registration, or release. Use established theory or a documented natural extension, and validate each claim independently |
 | A comparator exists | Use it where it is informative. Its agreement is acceptance evidence for the claims it covers. Label each such claim as comparator-backed, and state what the comparison establishes and what differences remain. Each changed term keeps its independent check |
 | Fundamental theory is missing | This blocks the affected claim when the gap needs a new identification, regularity, or asymptotic argument. Scope the block to that method, configuration, or inference claim |
 | A comparator and missing theory | A comparator cannot replace missing fundamental theory. The absence of a comparator does not create a theoretical gap |
@@ -50,11 +50,11 @@ The independent evidence still checks the target, each changed mathematical term
 statistical property. The [roadmap's eligibility rules](roadmap.md#eligibility) apply this
 standard to method entry. *Reconsider when* the project owner changes the acceptance policy.
 
-### Support labels do not track nuisance learners
+### Cautions do not grade nuisance learners
 
-A support row, its label rule and its limits speak to an estimator, its configuration and its own
-parts. None certifies, pins, refuses or singles out a nuisance learner class or its settings, the
-default library included. A study measured with one learner on one law
+A [caution](user-guide/reading-output.md#cautions) describes the fit. Never use a learner's
+name, settings or performance in a study to certify it or rule it out, even in the default
+library. A study measured with one learner on one law
 says nothing about that learner on a user's law, because the rate condition depends on the learner,
 the law and the sample size together.
 
@@ -63,23 +63,23 @@ own the validation of those estimators. The library provides the tools that vali
 (diagnostics, refutation, plasmode and coverage studies; learner-assessment tools are planned), and
 validates the estimators and their own parts.
 
-A learner read in the support code is allowed only in three forms. It may be a condition of the
-estimator's theorem: a Donsker class for an in-sample fit, read from the learner's class or a
-declared marker, with its dimension, read from the class, its fixed basis or a declared width, and
-compared with the rows and events of each regression that an estimate reads, a
-parametric score that a stacked variance needs, or a [column
-count](technical-reference/validation-methods.md#learners-with-no-column-count) for a model whose
-squared error a sensitivity limit or a tilted interval carries, because the check of that error caps
-the columns. That condition treats every learner without a count alike. It may mark a regime that no
-theorem covers, as the few-cluster tier does. Or it may read a part of the estimator itself, such
-as the binned density and its bins, the classifier ratio or a joint learner path, or an estimator
-that takes only fixed nuisances.
+A caution can depend on the learner in three cases. First, a theorem may require a
+Donsker class for an in-sample fit. Check the class or its declared marker. Read the
+dimension from the class, fixed basis or declared width. Compare it with the rows and
+events in each regression the estimate uses. A stacked variance may require a parametric
+score. A model whose squared error enters a sensitivity limit or tilted interval may
+need a [column count](technical-reference/validation-methods.md#learners-with-no-column-count).
+The error check caps that count and treats all learners without one alike.
+
+Second, the check may identify a gap in the theory. Third, it can concern part of the
+estimator itself, such as a binned density and its bins, a classifier ratio, a joint
+learner path or a restriction to fixed nuisances.
 
 A learner failure a study measured goes in that row's limits and
 on the method's page as information, never as a gate. A new or regenerated estimator study fits a
 correctly specified arm and, where its claim covers adaptive fits, an adaptive arm whose learner
 reaches the rate on the study's law, with its nuisance error reported. Neither arm is a learner
-study, and no arm's learner reaches a support key or a label.
+study, and the choice of study learner never triggers a caution.
 [Nuisance learners](technical-reference/nuisance-learners.md#what-the-checks-do-not-establish)
 states how each read applies. *Reconsider when* the project owner changes this policy.
 
@@ -230,8 +230,8 @@ design row and the two encodings are a bijection; the witness is
 non-monotone truth.
 
 Internal tabular arithmetic stays in NumPy. The dataframe boundary is a negligible share of a fit,
-supported learners consume NumPy arrays, and the public dataframe contract is already isolated
-through narwhals, so a columnar engine has no share here to win. *Reconsider when* a supported
+available learners consume NumPy arrays, and the public dataframe contract is already isolated
+through narwhals, so a columnar engine has no share here to win. *Reconsider when* an available
 workload becomes dominated by joins, grouping, IO, or conversion rather than estimation.
 
 ## Public causal workflow
@@ -598,7 +598,7 @@ function.
 
 A normalized method declaration either changes the selected engine request or fails before that
 engine is constructed. Shared configuration groups do not imply shared implementation: every
-non-default point-only setting is refused on a longitudinal design, while supported semantic
+non-default point-only setting is refused on a longitudinal design, while available semantic
 translations such as `cross_fit=False` to `n_folds=1` remain explicit. Method-configuration
 failures derive from `CleverlyError`, so callers never have to catch implementation-language
 `TypeError` or `ValueError` separately. *Reconsider when* an independently evidenced longitudinal
@@ -648,7 +648,7 @@ artifacts and reports. Scientific formulas that differ by method stay separate; 
 algebra must not be copied into another result class.
 
 Assessment is routed by declared fitted artifacts, not result-class names or parsed parameter
-aliases. Every public result family has an explicit fit-wide supported, `deferred`,
+aliases. Every public result family has an explicit fit-wide available, `deferred`,
 `not_applicable`, or `unavailable` answer for every public diagnostic. A `deferred` capability
 reports `available: False` and names the argument that makes the operation run. A cost opt-in stays
 request state, because it changes no capability answer. Sensitivity selects parameters through
@@ -756,7 +756,7 @@ request's arguments with the signature defaults bound. It carries no next step, 
 sentence names the refused value.
 
 A missing required argument or cost opt-in is `deferred`, because the caller can make the operation
-run. A missing method, derivation, replay artifact, or supported requested variant is `unavailable`.
+run. A missing method, derivation, replay artifact, or requested variant is `unavailable`.
 An invoked operation that raises a capability refusal is also unavailable.
 
 The deferral gate reads the capability status, not the supplied argument names. An argument that is
@@ -888,10 +888,9 @@ changed: `IncrementalSupport.min_propensity` is the minimum over both columns of
 `IncrementalSupport.delta` holds label and factor pairs instead of one float.
 
 `tests/unit/test_incremental_binary_surface.py` and
-`tests/unit/test_ipsi_binary_surface.py` replay the committed studies to check it. A three-level
-fit on a configuration of the rows `T35` and `G43` carries the label of the registered study
-[categorical incremental policies](technical-reference/method-evidence/categorical-incremental.md).
-Any other three-level fit is `experimental`, and no binary support row covers it.
+`tests/unit/test_ipsi_binary_surface.py` replay the committed studies to check it.
+The registered study of [categorical incremental policies](technical-reference/method-evidence/categorical-incremental.md)
+measured three-level configurations `T35` and `G43`. Binary studies cannot answer that question.
 `tests/unit/test_categorical_ipsi_declaration.py` holds that check for nodes.
 
 An estimator variant that only changes which nuisance estimate is targeted should override the
@@ -948,7 +947,7 @@ matrix, and attaches the trim to the mechanism. Every reader of the cumulative p
 `num / bound(num / R~)`, a truncation replay included. On a row whose ratios the trim never
 moved, that value is the untrimmed one, so a trim never changes a row it does not move.
 `tests/unit/test_longitudinal_ratio_trim.py` pins the composition at an upper bound below one.
-The support rows `G56` cover the trimmed point only, because the trim removes double robustness
+The study rows `G56` cover the trimmed point only, because the trim removes double robustness
 on the trimmed share; their limit says so and that no interval is given (F30). They name no
 learner: the study measured `LinearRegression` outcome and pseudo-outcome regressions on a law
 where they are correct, and the limit states that too.
@@ -959,7 +958,7 @@ same threshold, at every arm and path slot, and composes the capped product with
 through `bound_implied`, the composition `Mechanism.cumulative_with_unbounded` applies. So a
 hazard fit and an iterated-mean fit of one regimen read one threshold, and a weight the trim never
 moved is the untrimmed one. `tests/unit/test_longitudinal_ratio_trim_hazard.py` pins it. The
-support rows `G65` cover the trimmed hazard point estimate only, for the same reason.
+study rows `G65` cover the trimmed hazard point estimate only, for the same reason.
 
 A Markov order (`markov_order=k`) restricts the nuisance designs only. Each mechanism and
 outcome design at node $t$ reads `W` and a window of the last nodes. The `history_frame` and
@@ -971,7 +970,7 @@ nodes, from $t-k-1$, or from node 1 on a held design, whose decision is the arm 
 frames in `test_the_frames_keep_the_full_history`, and a dropped rule block fails an exact-law
 check there.
 
-The support row `G57` covers a window on `LTMLE`, and its limit states the
+The study row `G57` covers a window on `LTMLE`, and its limit states the
 restriction the window imposes on the outcome regression and the mechanisms.
 
 A cross-fitted per-regimen fit targets after its folds, not inside them. Each fold runs an
@@ -1243,7 +1242,7 @@ under `tests/unit/tutorial_semantics/` and not in the document, so a rewritten p
 itself a numeric gate. One module per tutorial lets several tutorials change at once without an
 edit to a shared registry. `test_every_tutorial_has_one_semantic_assertion` discovers the
 tutorials and pins the modules to them. *Reconsider when* a callback needs a looser tolerance to
-keep passing. A relation that moves under a supported change is a sampling claim, and it belongs in
+keep passing. A relation that moves under an allowed change is a sampling claim, and it belongs in
 a registered study.
 
 The documented-size gates are the only runtime pass of a tutorial, which avoids repeating each fit
@@ -1272,7 +1271,7 @@ from. It is not the dispatch ruled out above, because it checks what no fast tes
 numpydoc validation of each rendered docstring, a document that no toctree references, and a
 cross-reference Sphinx cannot resolve. Before it existed, `pages.yml` gave the first `-W` run
 *after* the merge, so a rejected docstring took the published site down instead of failing a
-request. A docstring must therefore validate on every supported interpreter and not on one:
+request. A docstring must therefore validate on every interpreter in CI and not on one:
 `AssessmentStatus` documented the synthetic `enum.StrEnum` constructor that 3.12 exposes, which
 left `PR01` and `PR02` firing on a 3.11 build of the same tree. *Reconsider when* the build stops
 paying for its runtime on a request.
@@ -1320,7 +1319,7 @@ the resulting cross-module decision and the condition that would reopen it belon
 Production code stays pure Python. Prior measurements found nuisance fitting dominant in
 representative workloads and found no material full-workload advantage from compiling the clearest
 package-owned numerical kernels. *Reconsider when* a competent compiled implementation wins
-materially in a full supported workload, including compilation, memory, data movement, packaging,
+materially in a full workload, including compilation, memory, data movement, packaging,
 and maintenance cost.
 
 Choose the algorithm before choosing the compiler. Newton targeting is the default because the

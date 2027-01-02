@@ -1,5 +1,7 @@
 # Sequential g-computation and IPW
 
+When weights are estimated, read the [caution](../user-guide/reading-output.md#cautions) on treating them as fixed.
+
 ## What this solves
 
 The [level check](longitudinal-tmle.md#a-node-with-no-event) reads the final clever weight for IPW and the last regression score multiplier after fit weights for stacked g-computation.
@@ -108,7 +110,7 @@ most the fixed-mechanism variance.
 | --- | --- | --- |
 | every regression that the estimate reads is a `GLM`, or a node with no learner (a declared known factor or no censored unit) | `influence_curve` | the stacked curve, with an interval |
 | a regression that the estimate reads uses another learner | `adaptive_baseline_plugin` | the point estimate, and a diagnostic curve under `plugin_std_error` |
-| `weights_estimated=True` | `estimated_weight_plugin` | the stacked curve as a diagnostic |
+| `weights_estimated=True` | `influence_curve` | the stacked interval treats estimated weights as fixed (`fixed_weights`) |
 | a boundary node or a single observed outcome value among followers at the last visit | `constant_node_plugin`, on that parameter | as for `LTMLE` |
 
 Only followers with positive observation weight count for the
@@ -130,7 +132,7 @@ Ertefaie, Hejazi & van der Laan (2023), Section 3, Theorem 1, cover IPW with an 
 propensity at one time point only. For an interval with data-adaptive learners, fit `LTMLE` or
 `SDR`.
 
-The full-refit bootstrap runs and reports the percentile interval under the `experimental` label.
+The full-refit bootstrap runs and reports the percentile interval.
 `bootstrap_interval="bca"` is refused
 ([engine settings on a method object](scope-and-refusals.md#engine-settings-on-a-method-object)).
 No registered study measures the bootstrap for the baselines.

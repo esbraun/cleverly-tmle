@@ -355,13 +355,13 @@ def _check_report(result: Any, names: tuple[str, ...]) -> None:
     table = result.to_frame().set_index("estimand")
     for name, estimate in result.estimates.items():
         _check_interval(estimate)
-        assert table.loc[name, "support"] == estimate.support.label
-        assert table.loc[name, "support_reason"] == estimate.support.reason
+        import json
+
+        assert table.loc[name, "cautions"] == ", ".join(estimate.to_dict()["cautions"])
+        for key in ("caution_counts", "assumptions"):
+            assert json.loads(table.loc[name, key]) == estimate.to_dict()[key]
     summary = result.summary().table("estimates")
-    if "experimental" in table.support.values:
-        assert [cell.value for cell in summary.column("support")] == list(table.support)
-    else:
-        assert "support" not in summary.columns
+    assert "support" not in summary.columns
 
 
 def _check_unmatched(support: Any, condition: str = BINARY) -> None:

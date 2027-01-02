@@ -168,6 +168,8 @@ def check(namespace: dict[str, Any]) -> None:
     names = ("msm[(intercept)]", "msm[assigned contacts]")
     for name, target in zip(names, projection, strict=True):
         assert covers(trend[name], target)
+        (caution,) = trend[name].cautions
+        assert caution.code == "few_rows" and caution.count == pytest.approx(38, rel=0.03)
     # Under the uniform weight the slope is the fixed contrast of the three means, exactly.
     assert namespace["contrast_slope"] == pytest.approx(projection[1], rel=1e-12, abs=1e-12)
     # The share weight moves the population slope: the weight is part of the estimand.
@@ -466,14 +468,17 @@ def _check_go_deeper_lessons(namespace: dict[str, Any]) -> None:
         NOTEBOOK, "logit", namespace["binary_protocol"], namespace["odds_result"]
     )
 
-    # "No study checks the intervals of a three-schedule fit like this page's ... So
-    # the schedule averages, their differences from `low`, the trend ... all print
-    # `experimental`."
     for fit in (namespace["arm_result"], namespace["arm_contrasts"], namespace["trend_result"]):
-        assert set(fit.to_frame()["support"]) == {"experimental"}
+        for row in fit.to_frame().itertuples():
+            assert fit[row.estimand].ci == (row.ci_lower, row.ci_upper)
+    assert {
+        k
+        for k, v in namespace["arm_result"].estimates.items()
+        if any(c.code == "few_rows" for c in v.cautions)
+    } == {"ey[high]", "ey[medium]"}
 
     # Treatment plans: the true line is the least-squares line through the three plan means,
-    # and both coefficients carry the supported label.
+    # with an interval for each coefficient.
     plan_means = namespace["plan_means"]
     plan_design = namespace["plan_design"]
     np.testing.assert_allclose(
@@ -482,7 +487,7 @@ def _check_go_deeper_lessons(namespace: dict[str, Any]) -> None:
         rtol=1e-12,
     )
     table = namespace["plans_table"]
-    assert set(table["support"]) == {"supported"}
+    assert len(table) == 2 and (table.ci_upper > table.ci_lower).all()
     # "because the cross-fitted longitudinal projection study covers this fit"
     for name in table.index:
         support = namespace["plans_result"][name].support

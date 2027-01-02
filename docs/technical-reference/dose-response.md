@@ -1,5 +1,7 @@
 # Smoothed dose-response curve
 
+For a marked dose window, read the [caution](../user-guide/reading-output.md#cautions) and compare a wider window.
+
 ## What this solves
 
 For a continuous treatment $A$, the dose-response curve $\theta(a) = E\{\bar Q(a, W)\}$, with
@@ -43,7 +45,7 @@ estimator = DoseResponseTMLE(
     random_state=0,
 )
 result = estimator.fit(frame, outcome="Y", treatment="A", covariates=["W"])
-print(result.to_frame()[["bandwidth", "dose", "psi", "band_lower", "band_upper", "band_support"]])
+print(result.to_frame())
 ```
 
 `cleverly.plotting.curve(result)` draws one series per bandwidth, with the band. The
@@ -161,7 +163,7 @@ inputs are the canonical gradient and the second-order remainder above.
    score at its solution.
    On the logistic path the initial predictions start inside the
    [outcome floor](point-treatment-tmle.md#the-outcome-floor), which this curve caps at $10^{-5}$ instead of $5 \times 10^{-4}$.
-   Clipped predictions that rest on too few events make every pair and the band read `experimental`.
+   Check how many events underlie clipped predictions before interpreting the band.
 5. Form each pair's interval from its cross-fitted influence curve
    $H\{Y - \bar Q(A, W)\} + \int_D w_{h,a_0}\bar Q^*(\cdot, W) - \hat\theta_h(a_0)$, whose residual is
    the initial out-of-fold regression's. The interval is the skew-widened $t$ of
@@ -207,7 +209,7 @@ $\max_i H_i^2/\sum_j H_j^2 \to 0$, so the cap binds with probability tending to 
 asymptotics are those of the uncapped estimator. The remainder it drops is $o(n^{-1/2})$ in mean,
 so double robustness in $\bar Q$ is kept. The binding rate falls slowly where $H$ is
 heavy-tailed, with $E H^2$ finite but higher moments infinite: in the floor-60 acceptance study's
-laws it clipped one or two rows in about one supported fit in ten with node Kish below 100, and
+laws it clipped one or two rows in about one fit above the floor in ten with node Kish below 100, and
 at one tail pair on 19, 13 and 9 of 150 seeds at $n$ = 1,000, 2,000 and 4,000. It binds with the
 true density too. Where it bound it moved the point by a median 0.24 standard errors, toward the
 truth, lowered the RMSE by 9-26% in every cell, and changed the standard error by a median 7%,
@@ -296,8 +298,8 @@ restriction. Its remainder condition is the product form above.
 engine keyword of the same meaning: `outcome_learner`, `treatment_learner`, `density_bins`,
 `cross_fit`, `n_folds`, `learner_folds`, `fluctuation`, `q_bounds`, `alpha`, `n_multiplier`
 (the engine's `n_replicates`), `multiplier_kind`, `band_reference`, `random_state`, `run_id` and
-`n_jobs`. `TMLEMethod` defaults to 10 folds. The registered study ran 5, and the label covers 5
-realized folds or more ([support label](#support-label)). Every other method and field is refused before any learner:
+`n_jobs`. `TMLEMethod` defaults to 10 folds. The [study](#support-label) ran 5.
+Every other method and field is refused before any learner:
 
 | request | code |
 | --- | --- |
@@ -327,16 +329,16 @@ The variance uses the full sample size.
 | field | meaning |
 | --- | --- |
 | `rows` | rows whose observed dose gets a nonzero kernel weight |
-| `kish` | the node Kish effective size of the clever covariate, $n (\int_D \lvert w \rvert)^2 / P_n \int_D w^2/\hat g(\cdot \mid W)$ over the stratum's $n$ positive-weight rows, counted equally (`cleverly.dose_response.node_kish`). The label reads it |
+| `kish` | the node Kish effective size of the clever covariate, $n (\int_D \lvert w \rvert)^2 / P_n \int_D w^2/\hat g(\cdot \mid W)$ over the stratum's $n$ positive-weight rows, counted equally (`cleverly.dose_response.node_kish`). Compare it with the floor |
 | `sample_kish` | the Kish effective size of $H$ at the observed doses, $(\sum_i \lvert H_i \rvert)^2 / \sum_i H_i^2$, a diagnostic, before the cap |
 | `min_density` | the smallest fitted density over the loaded observed doses and the pair's nodes |
 | `max_covariate` | the largest $\lvert H_i \rvert$, before the cap |
 | `capped_rows` | rows whose score weight the cap clipped |
 | `below_floor` | whether `kish`, or `rows`, is below `DoseResponse.support_floor` (default 60) |
 
-A pair below the floor keeps its interval and its place in the band, and its estimate carries the
-inference status `low_dose_support_plugin`, and the fit warns with `DataWarning`. The label says
-that the approximation behind the interval rests on few effective rows.
+A pair below the floor keeps its interval and its place in the band. The fit issues a
+`DataWarning` and exports `influence_curve`. The internal status remains `low_dose_support_plugin`.
+The window count determines the `few_rows` caution.
 
 The node Kish size is the population Kish size $n (E\lvert H \rvert)^2 / E H^2$ written as
 integrals over the dose interval, so it reads the fitted density at the quadrature nodes. The
@@ -370,8 +372,8 @@ Each of three runs scored the Wald interval and used the label of its time:
 
 The `tail` scenario measures one pair near the floor, so its passing verdict does not validate the
 floor at other doses, bandwidths or laws.
-[X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor) records what would remove
-the label.
+[X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor) records the evidence needed below
+the floor.
 
 ### Intervals near the floor
 
@@ -399,7 +401,8 @@ contains the Wald interval on every sample, so no pair loses coverage. Two limit
 
 | what the fit reports | when | where |
 | --- | --- | --- |
-| a limit on the support label that says few rows carry the interval, with the df | a supported pair with `effective_df` below 250 | `support.limits`, `summary()`, `result.few_rows_pairs`, the curve plot |
+| `few_rows` | the window count or Kish size is below 60 | `summary()`, `result.few_rows_pairs`, the curve plot |
+| degrees of freedom of the curve | the table gives the number below 250 and prints `250+` otherwise | `summary()` |
 | `past_band` | the pair's own interval reaches past the simultaneous band on at least one side | `to_frame()`, `result.band_shortfalls`, `summary()`, the curve plot |
 
 The band has no small-sample correction, so near the floor it can be narrower than a pair's own
@@ -413,7 +416,7 @@ correction.
 | composition | status |
 | --- | --- |
 | cross-fitted fit, with or without baseline strata | accepted. A continuous $Y$ needs `q_bounds=`, its declared range, as every cross-fitted fit does ([fold and outcome-scale rules](cv-tmle.md#fold-and-outcome-scale-rules)) |
-| in-sample fit (`cross_fit=False`), observation weights | accepted, with an `experimental:` note in `result.warnings` and the `experimental` support label. No registered study measures them |
+| in-sample fit (`cross_fit=False`), observation weights | accepted. No registered study measures them |
 | clustered rows (`id=`), or a replicate-weight design (`replicates=`), whose PSUs are its clusters | refused, `implementation_gap`, [X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor) part (b). The intervals would need the few-cluster rule |
 | a dose with fewer than 20 distinct values among rows with positive weight | refused, `invalid_declaration`. A discrete dose has no density between its values. Fit its levels as arms with `TMLE` |
 | `one_step` targeting | not offered. Each pair takes its own one-dimensional fluctuation |
@@ -423,79 +426,60 @@ correction.
 | a two-phase or case-control sample (`phase_two=`, `case_control=`) | refused, `implementation_gap`, [X7](../roadmap.md#x7-two-phase-and-outcome-dependent-sampling) part (b). The design corrections are tested for the point `TMLE` only ([two-phase and case-control samples](point-treatment-tmle.md#two-phase-and-case-control-samples)) |
 | a treatment with declared dose atoms, or a declared known treatment mechanism | refused, `implementation_gap`; [X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor) part (c) |
 | a declared conditional dose support (`treatment_support=`) | accepted when it covers every pair's kernel on every row; otherwise refused, `invalid_declaration` ([The estimator](#the-estimator)) |
-| a declared treatment-mechanism subset (`treatment_adjustment=`) | accepted, `experimental`. The influence function lies in the tangent space of a model that restricts only $g$, so it is unchanged; no registered study fits a restricted density |
+| a declared treatment-mechanism subset (`treatment_adjustment=`) | accepted. The influence function lies in the tangent space of a model that restricts only $g$, so it is unchanged; no registered study fits a restricted density |
 | `CausalStudy` | `CausalStudy.identify(DoseResponseCurve(curve))` ([Study route](#study-route)) |
 
 ## Support label
 
-Each pair's estimate carries `support.label`, and the band carries `result.band.support`. The
-label reads `supported` when the [registered study](method-evidence/dose-response.md) measured the
-fit's configuration, which
-`cleverly.estimators.dose_response.DOSE_RESPONSE_MEASURED` lists. Every measured configuration is
-cross-fitted on 5 folds, on iid unweighted rows with complete outcomes. A fit whose split has fewer
-folds reads `experimental`, and more folds keep the label, for the reason
-[the fold count in the support label](cv-tmle.md#the-fold-count-in-the-support-label) gives.
-
-The label of an unstratified pair in a
-measured configuration also cites the
+The old label referred to a study design. The [registered study](method-evidence/dose-response.md) used 5
+[folds](cv-tmle.md#the-fold-count-in-the-support-label) and independent unweighted rows
+with complete outcomes (`cleverly.estimators.dose_response.DOSE_RESPONSE_MEASURED`).
+For unstratified pairs see also the
 [near-floor study](method-evidence/dose-response-near-floor.md), which measures the shipped interval at
-four pairs just above the floor at $n$ = 2,000. No stratified pair and no band lists it as
-evidence. The `limits` of a stratified pair quote the one stratified cell that it reports without a gate.
+four pairs just above the floor at $n$ = 2,000. It reports one stratified cell without a gate.
 
 | outcome | fluctuation | strata | pointwise intervals | band | scenarios of the pointwise intervals |
 | --- | --- | --- | --- | --- | --- |
-| binary | `"logistic"` (default) | none | `supported` | `supported` | `binary`, `tail` |
-| binary | `"logistic"` (default) | baseline strata | `supported` | `experimental` | `strata` |
-| continuous, with `q_bounds=` | `"linear"` | none | `supported` | `experimental` | `gaussian` |
-| any other combination | | | `experimental` | `experimental` | none |
+| binary | `"logistic"` (default) | none | measured | binary scenario only | `binary`, `tail` |
+| binary | `"logistic"` (default) | baseline strata | measured | unmeasured | `strata` |
+| continuous with `q_bounds=` | `"linear"` | none | measured | unmeasured | `gaussian` |
+| any other combination | | | unmeasured | unmeasured | none |
 
-A declared treatment-mechanism subset reads `experimental` in every row of this table. So does a
-declaration that smooths with a kernel other than `"epanechnikov"`, which is the only kernel the
-study declares (`DOSE_RESPONSE_KERNEL`), and one whose `support_floor` is below the default 60,
-because the study measured the `supported` label at the default floor only. A higher floor is
-stricter and keeps the label. The
+The study used the full treatment mechanism, the `"epanechnikov"` kernel
+(`DOSE_RESPONSE_KERNEL`) and the default `support_floor` of 60. The
 [`dose-response-npcausal` comparator](method-evidence/dose-response-npcausal.md) fits the
 triweight kernel, but on a law whose curve is a line, where kernel bias is zero by construction,
 so it is not evidence for that kernel.
 
 One cell of the study measures the band's joint coverage: the `binary` scenario at n = 4,000, over
 its 15 pairs. The `tail` scenario fits one pair, so it measures a pointwise interval and is no
-evidence for a band. The band reads `supported` in the configuration of that cell, with at least
-10,000 Mammen draws and the normal reference; another `multiplier_kind` or `band_reference` reads
-`experimental`.
+evidence for a band. The comparison uses at least 10,000 Mammen draws and the normal reference.
 
 The pairs' estimates carry no range, so the
-band stays on the identity scale and a limit can leave [0, 1]. A pair below the support floor reads `experimental` with
-[X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor) as its evidence, and a
-band over such a pair reads `experimental` too.
+band stays on the identity scale and a limit can leave [0, 1]. Check `result.few_rows_pairs`
+for windows with fewer than 60 effective rows. The band carries their `few_rows` caution
+([X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor)). A printed count
+of degrees of freedom below 250 alone does not trigger it.
 
-The label does not read the learners, the sample
-size, the number or spacing of the pairs, or the law. The study measured declared sieve learners,
+The study measured declared sieve learners,
 one law family and sizes from 1,000 to 8,000, and scored the Wald interval, which the shipped
-interval contains. The `limits` of each interval's label name the cells and their sizes.
-The `limits` of the band's label state the one size and the one family of pairs that its cell
-measured. A band at another size or over other pairs extrapolates from that cell.
+interval contains. A band at another size or over other pairs extrapolates from that cell.
 
-`to_frame()` prints the band's label beside its limits, in `band_support` and its reason, evidence
-and limits ([the band's columns](inference.md#simultaneous-bands)). The pair's own label stays in
-`support`. `cleverly.plotting.curve` notes each label apart, and with `band="none"` it says that no
-band is drawn.
-
-When the band is not `supported`, the short summary's band note says so and gives the first
-sentence of the label's reason. `DoseResponseTMLE` refuses a `multiplier_kind`, `alpha` or
+See [simultaneous bands](inference.md#simultaneous-bands) for the columns in `to_frame()`.
+`cleverly.plotting.curve` identifies cautions. With `band="none"` it draws no band.
+`DoseResponseTMLE` refuses a `multiplier_kind`, `alpha` or
 `n_replicates` the band cannot use when it is built, before any learner runs.
 
 ## Assessing the curve
 
 `result.diagnostics` declares the `dose_response` assessment family, and `result.validate()` and
-`result.assess()` read its rows. Every supported row restates numbers the fit stores. No row
+`result.assess()` read its rows. Each row it computes restates numbers the fit stores. No row
 refits, so a saved fit answers them too.
 
 - `support()` returns a `DoseResponseSupportReport`: the `pair_support` records, each pair's
   `effective_df`, the floor, the number of pairs below it and the quadrature shift. Its row reads `completed`, or `warning`
-  when some pair is below the floor, naming the pairs that carry the experimental
-  `low_dose_support_plugin` interval. It never reads `passed`, because the floor bounds a label measured on
-  simulated laws, not a positivity test of the sample
+  when some pair is below the floor. Check which pairs have few rows. The count cannot
+  establish positivity
   ([X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor)).
 - `score_equations()` returns a `DoseResponseScoreReport`: each pair's mean fluctuation score at
   its solution, on the scaled outcome, against the package's score threshold, read with each
@@ -539,7 +523,7 @@ checks each row, the score scale and the out-of-fold source of the outcome recor
 | the wider side follows the skew: the fit of $1 - Y$ reflects both limits | `::test_the_wider_side_follows_the_skew` |
 | the study route equals the direct fit bit for bit, in five configurations | `tests/unit/test_dose_response_study.py::test_the_route_equals_the_direct_fit` |
 | each read method field reaches the engine and moves the fit away from the default; each unread field is refused before any learner | `::test_each_read_field_reaches_the_engine`, `::test_an_unread_field_is_refused_before_any_learner` |
-| a treatment-mechanism subset reads `experimental`, and the full set and no declaration read `supported` | `::test_a_treatment_mechanism_subset_reads_experimental` |
+| compare the full treatment mechanism, a subset and no declaration | `::test_a_treatment_mechanism_subset_reads_experimental` |
 | a declared support that cuts one or two pairs' kernels names exactly those pairs; a covering support changes nothing | `::test_a_support_that_cuts_a_kernel_is_refused_before_any_learner`, `::test_a_covering_support_changes_nothing` |
 
 The [registered study](method-evidence/dose-response.md) passes every gate: 27 primary rows

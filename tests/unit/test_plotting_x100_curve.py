@@ -172,7 +172,10 @@ def test_each_cause_draws_the_fits_risks_intervals_and_band(
     _check_target_times_only(fig)
     notes = plotting.notes(fig)
     assert any("nothing is drawn between them" in note for note in notes)
-    assert any(note.startswith("Support by time: 0.5 experimental") for note in notes)
+    assert all("Support by time" not in text for text in notes)
+    for e in competing.estimates.values():
+        for c in e.cautions:
+            assert any("".join(c.advice().split()) in "".join(text.split()) for text in notes)
     assert any("multiplier band" in note for note in notes)
 
 
@@ -440,10 +443,9 @@ def test_close_target_times_keep_their_own_points_and_labels(
             assert pair[0].psi != pair[1].psi
             np.testing.assert_array_equal(series["x"], times)
             np.testing.assert_array_equal(series["psi"], [e.psi for e in pair])
-    support = [
-        " and ".join(dict.fromkeys(pair[i].support.label for pair in rows)) for i in range(2)
-    ]
-    assert f"Support by time: 1000001 {support[0]}, 1000002 {support[1]}." in plotting.notes(fig)
+    note = next(line for line in plotting.notes(fig) if "variance itself could be off" in line)
+    assert any(f"risk_regimen[treated @ t={label}]" in note for label in labels)
+    assert "Support by time" not in " ".join(plotting.notes(fig))
     weights = _draw(drawn, plotting.weights, fit)
     assert [tick.get_text() for tick in weights.axes[0].get_xticklabels()] == labels
     calibration = _draw(drawn, plotting.calibration, fit, horizon=1)

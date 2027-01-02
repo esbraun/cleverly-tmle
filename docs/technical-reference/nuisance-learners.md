@@ -1,5 +1,7 @@
 # Nuisance learners
 
+The [cautions](../user-guide/reading-output.md#cautions) can flag reuse of training rows. You still need to check prediction error.
+
 Every estimator in `cleverly` starts from fitted nuisance functions: an outcome regression, a
 treatment mechanism and, where the design has them, missingness, censoring, intermediate and
 hazard models. This page states how the learners in `src/cleverly/learners/` build those fits,
@@ -369,7 +371,7 @@ early stopping ([references](../references.md#neural-network-learners)). A cross
 fit needs no Donsker condition. An in-sample fit with an adaptive learner in any slot or among a
 Super Learner's candidates has no Donsker argument behind its interval, so cross-fitting (the
 default: `cross_fit=True` on a point estimator, `n_folds` of 2 or more on `LTMLE`) is the
-supported route ([what the checks do not establish](#what-the-checks-do-not-establish)).
+recommended route ([what the checks do not establish](#what-the-checks-do-not-establish)).
 
 ## Other learners
 
@@ -490,7 +492,7 @@ its own; the continuous-time survival engine; a mediation fit; and `rank_exposur
 | the covariate screen | each component of the screen (partialling on the treatment, the interactions, the spline basis, the floor), each with a mutation control that fails | `tests/unit/test_outcome_screen.py` |
 | an adaptive learner at few clusters | interval calibration of stacked `TMLE` at 10 to 40 clusters and cross-fitted `LTMLE` at 20, with the default library on every nuisance | the reporting [few-cluster default library](method-evidence/few-cluster-adaptive-learners.md) study |
 | the density and classifier routes | interval calibration of a point modified treatment policy through the classifier ratio, and through the binned density with an oracle hazard learner, which isolates the grid and the reading from the learner | the gated [density tails](method-evidence/mtp-density-tails.md) study |
-| weights reaching the learners | with linear and logistic learners, the plug-in from weighted nuisance fits is on target for the weighted population and the unweighted plug-in is not; R `tmle` agrees on the same samples. For fixed weights and linear fluctuation (`T07`), the continuous interval without declared bounds reads [experimental](inference.md#rare-outcomes-in-point-tmle) even with that agreement | the gated [learned weighted point-treatment TMLE](method-evidence/learned-weighted-point-treatment-tmle.md) study |
+| weights reaching the learners | with linear and logistic learners, the plug-in from weighted nuisance fits is on target for the weighted population and the unweighted plug-in is not; R `tmle` agrees on the same samples. For fixed weights and linear fluctuation (`T07`), the continuous interval without declared bounds can miss because of [unseen extremes](inference.md#rare-outcomes-in-point-tmle) even with that agreement | the gated [learned weighted point-treatment TMLE](method-evidence/learned-weighted-point-treatment-tmle.md) study |
 | the PyTorch training core | one seed gives bitwise-equal fits and two seeds differ, with the caller's random state and thread count untouched; each access hook acts (a nonzero witness) and has a control; live objects, caching factories and batch-reading modules are refused; a held-out row leaves its fold's network unchanged; a hooked fit is a function of its seed, with a mutation that removes the generator fork failing; a load without PyTorch names the learner and its hooks. The tests drive the core through a test-only regressor | `tests/unit/test_torch_core.py`, run by the CI torch job |
 | the Deep LTMLE joint learner | the seam reproduces the shipped `LTMLE` when the network is replaced by the shipped fit's own initials; the loss with a position-dependent module, each overwrite of the regimen pass, the detached target, the causality probe, predictions from the stored weights and each hook have a witness and a control; the stacked initial (`joint_initial="stack"`) weights each node against the shipped recursion on held-out risk, with a witness that it moves the initial. Interval calibration of the stacked fit on a five-node censored survival panel | `tests/unit/test_joint_seam.py`, `tests/unit/test_joint_stack.py`, and `tests/unit/test_torch_joint_learner.py` in the CI torch job; the reporting [stacked Deep LTMLE](method-evidence/deep-ltmle-stack.md) study |
 | rule learners | interval calibration of the learned-rule value with the blip and weighted-classification learners | the gated [rule learners](method-evidence/learned-rule-learners.md) study |
@@ -502,7 +504,7 @@ repeated-sampling claim.
 ## Checks of one fit's learners
 
 The user brings the nuisance learners and owns their validation. The package keeps no list of
-certified or failed learners, and a support label never reads the learner beyond the family rules
+certified or failed learners, and checks concern the learner only under the family rules
 below. `result.diagnostics.learners()` (`src/cleverly/validation/_learner_assessment.py`) is the
 tool for that validation on a point-treatment `TMLE`, `CTMLE` or `DRTMLE` fit of an arm-coded treatment, on a point `TMLE` fit of a continuous dose, alone or as a component of a vector treatment, and on a longitudinal `LTMLE`, `SDR` or `IPSI` fit ([refutation operations](validation-methods.md#refutation-operations), "Longitudinal learner checks"). A fit of another method is refused with its TMLE
 counterpart named, and dose response, which a later part of X130 covers, is refused as an
@@ -670,9 +672,9 @@ the score is a necessary condition only. The unit tests above establish that eac
 learner the library ships computes what its construction states. The studies measure estimators on
 their own laws with their own learners, and a learner failure one of them measured is stated beside
 the method as information. Neither kind certifies a learner on a user's law, because the rate
-condition below depends on the learner, the law and the sample size together ([support labels do not
-track nuisance
-learners](../architecture-invariants.md#support-labels-do-not-track-nuisance-learners)).
+condition below depends on the learner, the law and the sample size together ([cautions do
+not grade nuisance
+learners](../architecture-invariants.md#cautions-do-not-grade-nuisance-learners)).
 
 A learner read in the support code takes one of three forms, none of them a certificate. It is a
 condition of the estimator's theorem (the Donsker class of an in-sample fit, read from the class or
@@ -700,8 +702,8 @@ in sample.
 
 The package reads two properties of a learner. One is how many columns it fits. An in-sample fit
 reads it for the outcome model, because a linear class is Donsker only at a fixed dimension
-([in-sample width](inference.md#width-of-an-in-sample-outcome-model)). The label of a sensitivity
-limit or a tilted interval reads it for the models whose [squared
+([in-sample width](inference.md#width-of-an-in-sample-outcome-model)). A sensitivity
+limit or a tilted interval uses this count for the models whose [squared
 error](validation-methods.md#learners-with-no-column-count) the interval carries. The other: every fit reads whether the
 class is Donsker (`nuisance_class` in `src/cleverly/_support.py`), as one of four values:
 
@@ -723,21 +725,13 @@ reads whether the class is `donsker` (`donsker()`), and the stacked-score sites 
 it is `parametric` (`learner_family`): the cluster jackknife, `AdaptiveIPTW` and the `G29` rows,
 whose interval comes from finite-dimensional estimating equations.
 
-A `supported` label therefore states that a row covers the fit's configuration, not that its
-learners meet the rate condition. The reason of a supported interval read from a support row says
-so, and names `result.assess()` as the check (`RATE_CONDITION_SENTENCE` in
-`src/cleverly/_support.py`). A structural nested mean fit builds no held-out nuisance report, so
-its reason (`STRUCTURAL_RATE_CONDITION_SENTENCE`) names `result.structural_diagnostics` instead and
-leaves the comparison of plain learners on held-out rows to the analyst. A supported point estimate, which has no interval, carries the row
-sentence alone. The survival, dose-response, effect-curve and exposure-ranking labels write their
-own reasons, without the sentence. The configuration of a cross-fitted fit includes
-[its realized fold count](cv-tmle.md#the-fold-count-in-the-support-label).
+A study cannot tell whether your learners meet the rate condition. Start with
+`result.assess()`. For a structural nested mean fit use `result.structural_diagnostics`
+and compare plain learners on held-out rows yourself. Check the
+[realized fold count](cv-tmle.md#the-fold-count-in-the-support-label).
 
-The support label applies the Donsker condition to every in-sample fit, on every dependence tier
-(X129, B2). A point or longitudinal key whose splitting is in sample, and one of whose learners does
-not read `donsker`, carries the soft qualifier `in_sample_adaptive`. The fit keeps its row, and
-every estimate that shows an interval reads experimental with the interval shown; only an estimate
-whose interval is withheld (kind `point`) keeps the row's label. The reason names the remedy:
+The Donsker condition applies to in-sample fitting on every dependence tier (X129, B2).
+If the learner is outside that class, look for `same_rows`. The remedy is to
 cross-fit, which on a point fit with a continuous outcome also needs `q_bounds`, or declare
 `cleverly_learner_family = "donsker"` on a class the analyst has shown to be Donsker.
 
@@ -746,29 +740,23 @@ learners a fit uses, and the reduced regressions of a `DRTMLE` or `AdaptiveIPTW`
 read as the learner it falls back to. On a longitudinal fit they are the outcome, pseudo-outcome,
 treatment, censoring and competing-risk learners, with the same fallbacks (`_in_sample_learners`,
 `_longitudinal_nuisance_learners` and `_adaptive_qualifiers` in `src/cleverly/_support.py`). An
-`AdaptiveIPTW` row with an estimated mechanism licenses the point estimate only, so B2 moves none
-of its labels. The C-TMLE lasso and derivative strategies fit the treatment mechanism on the
+`AdaptiveIPTW` fit with an estimated mechanism gives a point only. The C-TMLE lasso and derivative strategies fit the treatment mechanism on the
 package's L1 logistic path, a Donsker class, so they read no treatment learner; a derivative fit
 given its own `treatment_candidates` learners reads those.
 
-Below 40 effective clusters, on the $t$ tier, any data-adaptive outcome or treatment learner
-makes the interval experimental, cross-fitted or not ([few clusters](inference.md#few-clusters)
-states the rule). There the few-cluster reason replaces the in-sample one.
+Check [few clusters](inference.md#few-clusters) separately from learner choice.
 
 Some fits read the learner in their key. `AdaptiveIPTW` ([adaptive IPTW](adaptive-iptw.md#contract))
 records only whether its mechanism is known or estimated. The learned rule fitted on all rows
 ([learned rules](point-treatment-tmle.md#learned-rules), "One rule fitted on all rows") reads
-`donsker` or `adaptive` for each learner, the Donsker condition C5a, and an adaptive learner there
-matches no support row. Only the `G29` rows name learner classes
-(`SupportRow.stacked_score_learners`), because their stacked score needs the parametric class.
-Every other row names no learner, and its `limits` state what its study measured, for information.
+`donsker` or `adaptive` for each learner under condition C5a. The `G29` stacked score needs
+parametric learners (`SupportRow.stacked_score_learners`).
 
 An in-sample point policy fit of a continuous dose on the density route reads
 `density_learner_family`: `known` when the treatment learner returns the law's exact density, as
 the oracle learners of the shift studies do; `donsker` when a learned density reads `parametric`
 or `donsker`; `adaptive` otherwise. Knowing the density and estimating it are different fits, so
-the in-sample shift rows require `known`. An in-sample fit that learns its density reads
-`experimental`. A user who passes the true density may declare it with
+the in-sample shift rows require `known`. A user who passes the true density may declare it with
 `cleverly_density = "known"`. A covered learned density rests on the product-rate condition. Its
 SE is conservative only for a parametric MLE density with a misspecified outcome model, where the
 influence function is the efficient one minus its projection on the density's tangent space.
@@ -780,7 +768,7 @@ density, so they declare `known`. The pricing rows `G40.tau2`, `G40.tau3` and `G
 hazard row `G61.density` fit a correctly specified density with finitely many parameters, a
 logistic hazard on a fixed spline basis and a (truncated) Gaussian location model, so they declare
 `donsker`: any learned density that reads `donsker` matches them, its specification being the
-analyst's to judge, and an adaptive one reads experimental. `tests/unit/test_support_rows.py`
+analyst's to judge, and an adaptive one falls outside the study. `tests/unit/test_support_rows.py`
 swaps the density on each kind of row to check that the fit leaves it.
 
 Out of fold, the point and longitudinal keys read the density learner as `known` or `learned`
@@ -791,7 +779,7 @@ For the in-sample known-density row [T21](method-evidence/continuous-modified-tr
 the fitted grid determines which estimates qualify, provided the outcome model is inside its
 [width limit](inference.md#width-of-an-in-sample-outcome-model). With `density_bins=None`, the rule uses
 $\max(20, \lceil 2 n^{1/3} \rceil)$ for the $n$ doses used to fit the density. At $n=2{,}000$
-that gives 26 core bins, so the default fit is experimental even at the study sample size.
+that gives 26 core bins, so the default fit differs from the study even at the study sample size.
 A rule that gives 320 or 20 has the same scope as that explicit setting.
 
 `DensityDiagnostics.core_bins` records the requested count or the count the default rule
@@ -800,9 +788,8 @@ chose. `realized_core_bins` counts the bins left after dropping duplicate quanti
 both core counts are `None`. Only the standard grid builder records `realized_core_bins`
 because the final edges alone cannot identify which bins came from refinement.
 
-T21 requires the two core counts to agree. If ties eliminate any core bins, the fit is
-experimental even if the surviving count or the final total equals a studied count.
-An unknown core grid also leaves the fit experimental.
+T21 requires the two core counts to agree. Check for an unknown grid or ties that
+eliminate bins, even if the surviving count or final total equals a studied count.
 
 The [learned-density study](method-evidence/point-shift-learned-density.md) used a regularized
 `HistGradientBoostingClassifier` with three folds. Its row requires stacked cross-fitting and

@@ -1005,7 +1005,7 @@ class RieszLTMLE(LTMLE):
 
         The analytic representer under the weighted submodel computes ``LTMLE``'s arrays
         (T-PAR-L), so it takes the shipped key and row. Every other configuration keys the
-        ``riesz_tmle`` engine, which no registered row covers yet, so it reads experimental.
+        ``riesz_tmle`` engine, which no registered row covers yet.
         """
         if not self._direct and self.submodel == "weighted" and self.fluctuation == "logistic":
             return ("tmle",)

@@ -19,17 +19,24 @@ from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal
 import numpy as np
 from scipy import stats
 
+from . import _cautions as ca
 from ._assessment_cache import AssessmentCache
+from ._cautions import Caution, findings, notes
 from ._cost_check import cost_checked_call
-from ._inference_status import FEW_CLUSTER_THRESHOLD, is_labelled, supplies_inference
-from ._support import CLUSTER_POPULATION, Support, without_cluster_condition
+from ._inference_status import (
+    FEW_CLUSTER_THRESHOLD,
+    display_status,
+    is_labelled,
+    supplies_inference,
+)
+from ._support import CLUSTER_POPULATION, Support
 from ._warnings import muted
 from .data.causal_data import CausalData, _label_list
 from .estimators.base import TMLEResult, fit_effective_clusters
 from .estimators.tmle import TMLE
 from .exceptions import CapabilityError, DataError, Refusal, RefusalReason, refuse_inference
 from .inference.cluster import rounded_clusters
-from .inference.influence import ParameterEstimate, support_column
+from .inference.influence import ParameterEstimate
 from .inference.results import estimate_covariance, reported_status
 from .learners._keeping import LATER_RELEASE_REFUSAL, refuse_keeping
 from .protocol import StudyProtocol
@@ -168,15 +175,15 @@ def exposure_ranking_support(
 ) -> Support:
     """The support of an exposure-ranking run's multiplicity claim.
 
-    The step-down max-T claim reads ``supported`` when the ``variable-importance`` study
+    The step-down max-T record checks whether the ``variable-importance`` study
     measures the run's configuration: a :class:`~cleverly.estimators.TMLE` of the ATE of a
     binary outcome, with the other candidates adjusted for, no ``id=``, ``weights=`` or
     ``delta=``, ``LogisticRegression`` for both learners, at least :data:`MEASURED_N` rows and
     at most :data:`MEASURED_ROWS` adjusted rows. In sample, each candidate is binary or has
     three levels; cross-fitted with :data:`MEASURED_FOLDS` folds, each candidate is binary.
-    Every row's own estimate must read ``supported`` too. A cross-fitted row needs five folds
+    Each estimate must also match its own study. A cross-fitted row needs five folds
     or more for that, so a cross-fitted run meets both conditions at five folds only. The
-    Benjamini-Hochberg claim always reads ``experimental``: no theorem covers it.
+    Benjamini-Hochberg adjustment has a gap in theory for these tests.
 
     Parameters
     ----------
@@ -194,16 +201,15 @@ def exposure_ranking_support(
 
     Examples
     --------
-    >>> from cleverly._support import Support
     >>> from cleverly.exposure_ranking import AdjustmentKey, exposure_ranking_support
     >>> key = AdjustmentKey(
     ...     engine="TMLE", estimand="ate", adjust_for_other_candidates=True, clustered=False,
     ...     weighted=False, missing_outcome=False, n=4_000, cross_fitted=False, n_folds=10,
     ...     logistic_learners=True, binary_outcome=True,
     ... )
-    >>> row = Support("supported", "Covered.", ("canonical-tmle",), row="T01.binary")
-    >>> exposure_ranking_support(adjustment="bh", key=key, entries=[row]).label
-    'experimental'
+    >>> record = exposure_ranking_support(adjustment="bh", key=key, entries=[])
+    >>> bool(record.reason)
+    True
     """
     # An adjusted p-value reads the same intervals, so it carries their standing condition.
     cluster = [CLUSTER_POPULATION] if key.clustered else []
@@ -687,6 +693,12 @@ class ExposureRankingResult:
     replayability : Replayability
     """
 
+    adjusted_cautions: tuple[Caution, ...] = field(
+        metadata={"interval_annotation": True}, default=(), init=False, repr=False, compare=False
+    )
+    adjusted_assumptions: tuple[str, ...] = field(
+        metadata={"interval_annotation": True}, default=(), init=False, repr=False, compare=False
+    )
     entries: tuple[ExposureRankingEntry, ...]
     facts: ExposureRankingFacts
     adjustment_key: AdjustmentKey
@@ -723,6 +735,24 @@ class ExposureRankingResult:
         _check_protocol(self.protocol)
         max_t = (self.method, self.error_rate) == (METHOD_NAMES["max_t"], "fwer")
         bh = (self.method, self.error_rate) == (METHOD_NAMES["bh"], "fdr")
+        inputs = [entry.estimate for entry in self.entries if entry.adjusted_pvalue is not None]
+        gap = (
+            (Caution("experimental", "experimental", None, None, "Benjamini-Hochberg"),)
+            if bh
+            else ()
+        )
+        small = (
+            (
+                (
+                    "In a study with 2,000 rows, these adjusted p-values gave a "
+                    "family-wise error of 0.08 in place of 0.05."
+                ),
+            )
+            if max_t and self.facts.n < 4000
+            else ()
+        )
+        object.__setattr__(self, "adjusted_cautions", (*findings(inputs), *gap))
+        object.__setattr__(self, "adjusted_assumptions", (*notes(inputs), *small))
         if not max_t and not bh:
             raise ValueError(
                 "method and error_rate must be 'step-down max-T' with 'fwer' or "
@@ -742,10 +772,8 @@ class ExposureRankingResult:
     def adjustment_support(self) -> Support:
         """The support of the adjusted p-values' error-rate claim.
 
-        It reads :func:`exposure_ranking_support` on the run's configuration and on each
-        row's own estimate. The step-down max-T claim reads ``supported`` only on the
-        configuration the ``variable-importance`` study measures, and the Benjamini-Hochberg
-        claim always reads ``experimental``.
+        The internal record combines the adjustment settings with each estimate via
+        :func:`exposure_ranking_support`. Read the caution on the adjusted column.
         """
         return exposure_ranking_support(
             adjustment="max_t" if self.error_rate == "fwer" else "bh",
@@ -907,10 +935,12 @@ class ExposureRankingResult:
             "psi": [entry.estimate.psi for entry in self.entries],
         }
         if is_labelled(status):
-            payload["inference"] = [status] * len(self.entries)
-        labels = support_column({str(i): entry.estimate for i, entry in enumerate(self.entries)})
-        if labels is not None:
-            payload["support"] = labels
+            payload["inference"] = [display_status(status)] * len(self.entries)
+        payload.update(ca.columns(entry.estimate for entry in self.entries))
+        if self.entries and self.entries[0].adjusted_pvalue is not None:
+            payload.update(
+                ca.columns((self for _ in self.entries), "adjusted_", source="adjusted_")
+            )
         names = list(spreads[0]) if spreads else []
         payload.update({name: [spread[name] for spread in spreads] for name in names})
         if inferential:
@@ -992,7 +1022,18 @@ def _exposure_ranking_summary(result: ExposureRankingResult, detail: Detail) -> 
         extra: tuple[Cell, ...] = ()
         if inferential:
             adjusted = float(entry.adjusted_pvalue)  # type: ignore[arg-type]
-            extra = (Cell(adjusted, pvalue_text(adjusted)),)
+            extra = (
+                Cell(
+                    adjusted,
+                    pvalue_text(adjusted)
+                    + (
+                        "†"
+                        if result.adjusted_cautions
+                        or (result.error_rate == "fwer" and result.facts.n < 4000)
+                        else ""
+                    ),
+                ),
+            )
         rows.append((key, *row[1:], *extra))
     columns = table.columns + ((vocabulary.ADJUSTED_P_VALUE,) if inferential else ())
     table = SummaryTable(columns, tuple(rows), title=table.title, kind="estimates")
@@ -1022,11 +1063,26 @@ def _exposure_ranking_summary(result: ExposureRankingResult, detail: Detail) -> 
     if inferential:
         code = "multiple_testing" if max_t else "multiple_testing_bh"
         text = vocabulary.NOTE_TEXTS[code].format(count=count_text(len(entries)))
-        support = result.adjustment_support
-        if max_t and support.label == "experimental":
-            # The estimates' own note states the condition on the clusters.
-            reason = without_cluster_condition(support.reason)
-            text = f"{text} {vocabulary.ADJUSTMENT_EXPERIMENTAL} {reason}"
+        from types import SimpleNamespace
+
+        adjustment = SimpleNamespace(
+            cautions=result.adjusted_cautions,
+            assumptions=[
+                t
+                for t in result.adjusted_assumptions
+                if t not in ca.notes(e.estimate for e in entries)
+            ],
+        )
+        notes.extend(
+            ca.display_notes(
+                {"adjusted p-values": adjustment},
+                code="adjusted_cautions",
+                above=[e.estimate for e in entries],
+                target="adjusted p-values",
+                mark=bool(result.adjusted_cautions or (max_t and kept.n < 4000))
+                and not any(e.cautions for e in estimates.values()),
+            )
+        )
         notes.append(note(code, text))
     notes.append(note("separate_fits", vocabulary.NOTE_TEXTS["separate_fits"]))
     cautious = kept.cautious

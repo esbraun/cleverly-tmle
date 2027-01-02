@@ -316,7 +316,8 @@ def _view(widths: Any, before: Any, after: Any, ratios: list[Record], target: An
     reads = [i for p in plans for i, r in enumerate(ratios) if r["plan"] == p and r["horizon"] == k]
     wide = widths.ratios(name)
     kind, interval = _shown_kind(before)
-    pending = open_regressions(wide, kind, interval)
+    scope = widths.scope(name)
+    pending = open_regressions(wide, kind, interval, scope)
     past = [i for i in reads if ratios[i]["past"]]
     decisions = {}
     for i, item in zip(past, wide, strict=True):
@@ -357,9 +358,10 @@ def _view(widths: Any, before: Any, after: Any, ratios: list[Record], target: An
         answered = [
             asdict(pair) for pair in STUDIED_DESIGNS[ROW] if pair.answers(item, kind, interval)
         ]
-        _require((item in pending) == (interval != "point" and not answered), "open set")
+        covered = bool(answered) or bool(scope and scope.answers(item, kind, interval))
+        _require((item in pending) == (interval != "point" and not covered), "open set")
         decisions[str(i)] = {"open": item in pending, "answers": answered}
-    expected = with_width(before.support, wide, kind, interval)
+    expected = with_width(before.support, wide, kind, interval, scope=scope)
     _require(
         expected == after.support
         and expected.width == after.support.width

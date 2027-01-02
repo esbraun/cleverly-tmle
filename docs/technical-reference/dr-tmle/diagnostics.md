@@ -1,5 +1,7 @@
 # Diagnostics to inspect
 
+Check the [cautions](../../user-guide/reading-output.md#cautions) even when the score equations pass.
+
 ## Flexible reduced regressions
 
 One warning names the failed slots and the requested and effective guards.
@@ -9,8 +11,8 @@ Its `arm_decision` records the requested and effective guards and the ordered wi
 With declared probabilities and an empty effective guard, inspect ordinary targeting
 scores and contrast identities. The correction check has no rows. With estimated
 probabilities, inspect the actual solved terms. The interval, when shown, may be too short
-even if every score passes. The experimental label also applies to observed means fitted
-jointly with these arm targets.
+even if every score passes. Both models must be close to right. See the
+[exceptions](theorem.md#the-release-claim).
 
 ## Score checks
 

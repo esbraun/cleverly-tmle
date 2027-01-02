@@ -310,7 +310,11 @@ def test_forest_draws_each_estimate_and_its_interval(binary_fit: Any) -> None:
         nulls = [line.get_xdata()[0] for line in _lines(ax, "cleverly-reference")]
         assert nulls == ({"difference": [0.0], "ratio": [1.0], "level": []}[scale])
     assert _title(fig) == forest_module.TITLE
-    assert _key(fig.axes[0]) == ["95% confidence interval", "No effect"]
+    assert _key(fig.axes[0]) == [
+        "95% confidence interval",
+        "Read the interval caution",
+        "No effect",
+    ]
 
 
 def test_forest_numbers_match_the_printed_summary(binary_fit: Any) -> None:
@@ -442,12 +446,14 @@ def test_a_withheld_interval_status_draws_no_bar(binary_fit: Any, status: str) -
 
 
 def test_an_experimental_estimate_says_so(binary_fit: Any) -> None:
-    support = Support("experimental", "No registered study covers this configuration.")
-    experimental = dataclasses.replace(binary_fit["ate"], support=support)
-    assert "experimental" in _core.note_text(forest(experimental))
-    # Control: the supported estimate carries no such note.
-    supported = dataclasses.replace(binary_fit["ate"], support=Support("supported", "Studied."))
-    assert "experimental" not in _core.note_text(forest(supported))
+    from cleverly._cautions import Caution
+
+    mark = Caution("thin_data", "few_events", 9, 10, "arm 1")
+    flagged = dataclasses.replace(binary_fit["ate"], cautions=(mark,))
+    assert "arm 1 has 9 events" in _core.note_text(forest(flagged))
+    assert "arm 1 has 9 events" not in _core.note_text(
+        forest(dataclasses.replace(flagged, cautions=()))
+    )
 
 
 # ----------------------------------------------------------------------- sensitivity (V12)
@@ -516,13 +522,18 @@ def test_truncation_plot_of_an_experimental_fit_says_so(binary_fit: Any) -> None
     from tests.unit._capability_sweep_support import fit_ctmle_oat_shared
 
     curve = fit_ctmle_oat_shared().diagnostics.truncation_curve()
-    assert "ate: experimental." in _core.note_text(curve.plot())
-    # Control: a supported fit's curve at bounds its study covers carries no such note. The
-    # default sweep also runs bounds narrower than the study's, which read experimental for
-    # their truncation (X182-F5).
+    import json
+
+    text = _core.note_text(curve.plot())
+    assert "experimental" not in text
+    for cell in curve.to_frame()["caution_counts"]:
+        for c in json.loads(cell):
+            from cleverly._cautions import CODES, Caution
+
+            assert Caution(CODES[c["code"]][0], **c).advice() in text
     covered = binary_fit.diagnostics.truncation_curve([0.005, 0.01])
     assert "experimental" not in _core.note_text(covered.plot())
-    assert "g_bounds=" in _core.note_text(binary_fit.diagnostics.truncation_curve().plot())
+    assert "experimental" not in _core.note_text(binary_fit.diagnostics.truncation_curve().plot())
 
 
 def test_truncation_curve_from_the_combined_report_plots(binary_fit: Any) -> None:
@@ -921,9 +932,12 @@ def test_forest_refuses_mixed_levels_in_one_panel(binary_fit: Any) -> None:
 def test_forest_names_shared_notes_once() -> None:
     from tests.unit._capability_sweep_support import fit_weighted
 
-    text = _core.note_text(forest(fit_weighted()))
-    assert text.count("experimental") == 1
-    assert "ate, att, atc" in text
+    fit = fit_weighted()
+    text = _core.note_text(forest(fit))
+    assert "experimental" not in text
+    for _name, e in fit.estimates.items():
+        for c in e.cautions:
+            assert c.advice() in text and c.code not in text
 
 
 def test_forest_numbers_share_the_summarys_decimals_in_every_panel(binary_fit: Any) -> None:
@@ -1009,11 +1023,12 @@ def test_forest_note_names_known_mechanisms_in_words_not_column_ids(binary_fit: 
     assert "and and" not in note
     assert "in and" not in note
     assert "@1" not in note and "known_censoring" not in note
-    assert "differs in which treatment and censoring mechanisms are declared known." in note
-    # Control: the qualifiers of a point-treatment fit keep their own words.
+    assert "ate: about half of the uncertainty" in note and "unlikely to get arm 0" in note
+    assert note == _core.note_text(forest(binary_fit["ate"]))
+    # A change to hidden qualifiers cannot change the public notes.
     support = _nearest_row_reason("known_mechanism and strata")
     note = _core.note_text(forest(dataclasses.replace(binary_fit["ate"], support=support)))
-    assert "differs in a known treatment mechanism and baseline strata." in note
+    assert note == _core.note_text(forest(binary_fit["ate"]))
 
 
 def test_forest_subtitle_keeps_a_column_name_as_written() -> None:
@@ -1175,7 +1190,8 @@ def test_the_key_takes_as_many_columns_as_fit_over_its_axes() -> None:
 def test_the_forest_key_keeps_clear_of_its_number_column(binary_fit: Any) -> None:
     fig = forest(binary_fit["ate"], truth=0.2)
     ax = fig.axes[0]
-    assert len(_key(ax)) == 3
+    assert len(_key(ax)) == 4
+    assert "Read the interval caution" in _key(ax)
     assert _key_column_count(fig, ax) == 2
 
 
@@ -1689,11 +1705,15 @@ def test_forest_method_prefixes_follow_the_estimates(binary_fit: Any) -> None:
             ]
             points = sorted(_points(ax), key=lambda pt: -pt[1])
             bars = sorted(_interval_segments(ax), key=lambda seg: -seg[0, 1])
-            for (label, e), (x, _), bar in zip(rows, points, bars, strict=True):
+            for (_label, e), (x, _), bar in zip(rows, points, bars, strict=True):
                 assert x == pytest.approx(e.psi)
                 assert bar[:, 0] == pytest.approx(e.ci)
-                if e.support.label == "experimental":
-                    assert label in _core.note_text(fig)
+        # The fourth owner is grouped, so inspect each method in isolation too.
+        for prefix, fit in zip(labels or names, fits, strict=True):
+            single = forest(fit, labels=[prefix])
+            marked = [key for key, estimate in fit.estimates.items() if estimate.cautions]
+            note = _core.note_text(single)
+            assert not marked or any(f"{prefix}: {key}" in note for key in marked)
     mixed = forest(binary_fit, fits[1])
     ticks = [t.get_text() for t in mixed.axes[0].get_yticklabels()]
     assert "TMLE: ate" in ticks and any(t.startswith("IPW:") for t in ticks)
@@ -1739,7 +1759,8 @@ def test_custom_forest_quantity_after_load(binary_fit: Any) -> None:
             assert _interval_segments(ax)[0][:, 0] == pytest.approx(estimate.ci)
             assert [line.get_xdata()[0] for line in _lines(ax, "cleverly-reference")] == refs
             point, lo, hi = _core.format_values([estimate.psi, *estimate.ci], [estimate.std_error])
-            assert f"{point} [{lo}, {hi}]" in [text.get_text() for text in ax.texts]
+            mark = "†" if estimate.cautions else ""
+            assert f"{point} [{lo}, {hi}]{mark}" in [text.get_text() for text in ax.texts]
         assert forest(logged, difference).axes[0].get_xlabel() == "Contrast"
         assert forest(logged, outcome_label="Risk ratio").axes[0].get_xlabel() == "Risk ratio"
         assert forest(logged, xlabel="Risk ratio").axes[0].get_xlabel() == "Risk ratio"

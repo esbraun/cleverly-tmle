@@ -62,11 +62,15 @@ from scipy.linalg import eigvalsh
 from scipy.linalg.lapack import dgetrf, dgetrs
 from scipy.special import expit
 
+from .._inference_status import display_status
+
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
     from ..data.causal_data import CausalData
     from ..estimators._nuisance import NuisanceEstimates
 
+from .. import _cautions as annotations_for
+from .._cautions import Caution
 from .._inference_status import (
     ARM_LEVERAGE_COUNT_FLOOR,
     CONSTANT_ARM_CELL_STATUS,
@@ -666,11 +670,7 @@ def bootstrap_line(estimate: ParameterEstimate) -> str:
     label = bootstrap_column("bootstrap se", estimate.inference, bootstrap_is_diagnostic(estimate))
     spread = f"{label} {summary.std_error:.4g}  "
     interval = BOOTSTRAP_INTERVAL_LABELS[summary.interval]
-    from .._summary._estimates import plain_support_reason
-
-    marker = ""
-    if summary.support.label == "experimental":
-        marker = f" [experimental] {plain_support_reason(summary.support.reason)}"
+    marker = "†" if summary.cautions else ""
     if label == "bootstrap se":
         return f"{spread}{interval} CI [{low:.5g}, {high:.5g}]{marker}"
     # A bootstrap interval is a confidence interval, and this estimate reports none. The
@@ -1456,7 +1456,9 @@ def restamp_cluster_reference(
         if support_of is not None:
             changes["support"] = support_of(status, df)
         out[name] = replace(estimate, **changes)
-    return out
+    from ._readings import refresh_inputs
+
+    return refresh_inputs(out)
 
 
 def _own_cluster_status(
@@ -1552,28 +1554,62 @@ def stamp_inference(
                 changes["reference_df"] = reference.reference_df(name, read)
         final = replace(estimate, **changes) if changes else estimate
         stamped[name] = _with_deciding_rows(final) if reference is None else final
+    from ._readings import refresh_inputs
+
+    stamped = refresh_inputs(stamped)
     if classification is None:
         return stamped
-    return {
-        name: replace(
-            estimate,
-            support=support_for(
-                classification, estimate._as_input().inference, estimate.stamped_df, estimand=name
-            ),
+    from .._support import (
+        BINARY_ASSUMPTION,
+        IN_SAMPLE_ADAPTIVE,
+        NO_FOLD_COVARIANCE_REASON,
+        RATE_CONDITION_SENTENCE,
+        STRUCTURAL_RATE_CONDITION_SENTENCE,
+    )
+    from ._readings import annotate
+
+    for name, estimate in stamped.items():
+        support = support_for(
+            classification, estimate._as_input().inference, estimate.stamped_df, estimand=name
         )
-        for name, estimate in stamped.items()
-    }
+        items = []
+        notes = [note for note in support_conditions(support.reason) if note != BINARY_ASSUMPTION]
+        key = classification.key
+        if key.engine and key.engine[0] == "drtmle" and key.kind == "point":
+            known = "known_mechanism" in key.qualifiers and key.missing == ("complete",)
+            notes.append(annotations_for.DR_KNOWN if known else annotations_for.DR_ESTIMATED)
+        if RATE_CONDITION_SENTENCE in support.reason:
+            notes.append(RATE_CONDITION_SENTENCE)
+        if STRUCTURAL_RATE_CONDITION_SENTENCE in support.reason:
+            notes.append(STRUCTURAL_RATE_CONDITION_SENTENCE)
+        if NO_FOLD_COVARIANCE_REASON in support.reason:
+            notes.append(NO_FOLD_COVARIANCE_REASON)
+        if "in_sample" in classification.key.splitting:
+            width = classification.design_width
+            if IN_SAMPLE_ADAPTIVE in classification.key.qualifiers:
+                items.append(Caution("fit_setting", "same_rows", None, None, "in-sample learner"))
+            if width is not None and width.past and not width.learned:
+                items.append(
+                    Caution(
+                        "fit_setting",
+                        "same_rows",
+                        None if width.unread else width.ratio,
+                        width.limit,
+                        "design width",
+                    )
+                )
+        stamped[name] = annotate(replace(estimate, support=support), items, notes)
+    return stamped
 
 
 def carry_support(
     copies: Mapping[str, ParameterEstimate], reported: Mapping[str, ParameterEstimate]
 ) -> dict[str, ParameterEstimate]:
-    """``copies`` with none supported where the result's own estimate is experimental.
+    """Propagate later findings from the reported estimates to their copies.
 
-    A result can label an estimate after its draws and side reports were stamped, as the
-    sparse-arm rule does. A copy that read supported then takes the support record of the
-    result's estimate. A copy that is experimental keeps its own reason. Every copy takes the
-    conditions on a one-sided learned rule that the result's estimate carries
+    A sparse-arm finding can arrive after draws or side reports have been recorded.
+    Keep any earlier reason on each copy. Every copy takes the conditions on a
+    one-sided learned rule that the reported estimate carries
     (:data:`~cleverly._support.RULE_CONDITIONS`).
 
     Parameters
@@ -2427,6 +2463,7 @@ class _PolicyInterval:
     grouped: bool = False
     net: bool = False
     on_stamp: float | None = None
+    missing: bool = False
     fold: (
         tuple[
             PolicyRecord,
@@ -2485,7 +2522,7 @@ class _PolicyInterval:
             fraction=fraction,
             iid=iid,
         )
-        return cls(bound, 1, variance, grouped=grouped is not None)
+        return cls(bound, 1, variance, grouped=grouped is not None, missing=True)
 
     @classmethod
     def mixture(
@@ -2496,7 +2533,14 @@ class _PolicyInterval:
             return None
         bound = sum(w * w * p._hidden for w, p in zip(weights, parts, strict=True))
         grouped = any(p._contrast and p._contrast.grouped for p in parts)
-        return cls(bound, 1, max(p.variance for p in parts), grouped=grouped, net=grouped)
+        return cls(
+            bound,
+            1,
+            max(p.variance for p in parts),
+            grouped=grouped,
+            net=grouped,
+            missing=all(p._contrast.missing for p in parts if p._contrast),
+        )
 
     def mapped(self, slope: float) -> _PolicyInterval:
         return replace(
@@ -2598,7 +2642,7 @@ class ParameterEstimate:
         and its reason.
         ``"influence_curve"`` is the ordinary case, and :attr:`std_error`, :attr:`ci`
         and :attr:`pvalue` answer. A status whose record shows its interval answers the
-        same three accessors, and the estimate carries the experimental label. At any
+        same three accessors. Read the cautions below the table. At any
         other status those three accessors raise with the status's reason, and
         :attr:`plugin_std_error` and :attr:`plugin_interval` report the retained
         diagnostic.
@@ -2613,12 +2657,6 @@ class ParameterEstimate:
         count minus the number of validation folds, at every cluster count. A replicate
         fit sets it to the estimate's design df at every df, which the bootstrap makes
         fractional.
-    support : Support
-        What the package states about the evidence behind this estimate: the label
-        ``"supported"`` or ``"experimental"``, the reason, the evidence and the support row.
-        A fit sets it from its classification. An estimate built outside a classified fit
-        is experimental. ``repr`` and ``summary()`` print the word ``experimental`` for an
-        experimental estimate.
     bounds : tuple of float or None
         The open interval the parameter lies in, when the fit knows it: ``(0, 1)`` for a mean
         of a binary outcome and ``(-1, 1)`` for a difference of two such means. A
@@ -2656,7 +2694,7 @@ class ParameterEstimate:
         With several treatment decisions and no constant level, the difference adds variance for
         hidden outcomes only when it raises the reported standard error by a factor above
         1.3. A qualifying pair with a constant level takes the full amount. A raised
-        multi-decision interval reads ``experimental``. With one decision the variance
+        multi-decision interval reports this addition. With one decision the variance
         enters without a flag, including for a held treatment or separable effects.
     range_interval : bool
         Whether a ``"level"`` estimate with finite :attr:`bounds` other than ``(0, 1)`` forms
@@ -2825,7 +2863,8 @@ class ParameterEstimate:
         same residuals give at the raw weights. It is 1 when the cumulative bound clips no row
         that the estimate reads, and 0 for a nonfinite restoration, including a scored raw zero.
         An estimate below :data:`BOUND_RATIO_CUT` whose :attr:`omission_reach` is
-        at least :data:`REACH_CUT` takes the ``"truncated_cumulative_plugin"`` status. Any
+        at least :data:`REACH_CUT` or cannot be computed takes the
+        ``"truncated_cumulative_plugin"`` status. Any
         other can still take that status, from a named input or, for plans alone, a few large
         weights under ``g_bounds="auto"``. A fit with ``repeats`` above 1 holds the ratio and
         the reach of one draw (:func:`deciding_draw`). ``None`` where the rule does not run.
@@ -2839,7 +2878,8 @@ class ParameterEstimate:
     omission_reach : float or None
         :attr:`omission_error` in standard errors of the estimate (:func:`omission_reach`). It
         is 0 when the bound clips no row at risk under a plan that the estimate reads, whether
-        or not the row followed it. ``None`` where the rule does not run.
+        or not the row followed it. Where reach cannot be computed, the ratio alone decides.
+        ``None`` where the rule does not run.
     unseen : UnseenShift or None
         How far an error of the outcome model in treatment histories that no unit has can move the
         estimate (:mod:`cleverly.inference.unseen_history`). ``None`` when no policy of the fit
@@ -2941,7 +2981,7 @@ class ParameterEstimate:
     inference: InferenceStatus = "influence_curve"
     transform: Transform | None = None
     reference_df: float | None = None
-    support: Support = UNCLASSIFIED
+    support: Support = field(default=UNCLASSIFIED, repr=False)
     bounds: tuple[float, float] | None = None
     policy: PolicyVariance | None = None
     node: NodeVariance | None = None
@@ -2952,6 +2992,15 @@ class ParameterEstimate:
     outcome_family: OutcomeFamily | None = None
     components: tuple[ParameterEstimate, ParameterEstimate] | None = field(
         default=None, compare=False, repr=False
+    )
+    cautions: tuple[Caution, ...] = field(
+        metadata={"interval_annotation": True}, default=(), compare=False, repr=False, kw_only=True
+    )
+    assumptions: tuple[str, ...] = field(
+        metadata={"interval_annotation": True}, default=(), compare=False, repr=False, kw_only=True
+    )
+    _readings: tuple[annotations_for._Reading, ...] = field(
+        metadata={"interval_annotation": True}, default=(), compare=False, repr=False, kw_only=True
     )
     _adaptive: AdaptiveRecord | None = field(default=None, compare=False, repr=False, kw_only=True)
     _adaptive_pair: tuple[AdaptiveRecord, AdaptiveRecord] | None = field(
@@ -2990,10 +3039,18 @@ class ParameterEstimate:
     )
     _fold_diagnostic: bool = field(default=False, repr=False, kw_only=True)
     _split_added: bool | None = field(default=None, repr=False, kw_only=True)
+    _split_policy_added: bool = field(default=False, compare=False, repr=False, kw_only=True)
     _contrast: _PolicyInterval | None = field(default=None, repr=False, kw_only=True)
     _added: float = field(init=False, default=0.0, repr=False)
     _hidden: float = field(init=False, default=0.0, repr=False)
     _inherited_flag: str = field(default="", kw_only=True, repr=False)
+    _missing_drop: bool = field(
+        metadata={"interval_annotation": True},
+        default=False,
+        compare=False,
+        repr=False,
+        kw_only=True,
+    )
     range_interval: bool = False
     switched: SwitchedVariance | None = None
     floor_family: str | None = None
@@ -3154,6 +3211,20 @@ class ParameterEstimate:
         if self._mar is not None and self.supplies_inference:
             existing = 0.0 if self.node is None else self.node.node_variance
             object.__setattr__(self, "_added", max(self._added, self._mar.gross - existing))
+        if not annotations_for.REFIT.get():
+            # Limits are measured against the error of the interval shown.
+            self._annotate_interval()
+
+    @property
+    def _policy_added(self) -> bool:
+        """Whether rows shared by two policies raised the variance.
+
+        The allowance for missing outcomes also raises it. That allowance is the remedy and
+        can be small in a sound fit, so it is no caution by itself.
+        """
+        return bool(self._before_mar) and not (
+            self._contrast is not None and self._contrast.missing
+        )
 
     def _pre_mar_std_error(self) -> float:
         """Standard error for overlap assessment before the missing-outcome supplement."""
@@ -3202,6 +3273,130 @@ class ParameterEstimate:
         else:
             self._resolve_adaptive()
             self._assemble_difference()
+
+    def _annotate_interval(self) -> None:
+        """Read the final variance decision without feeding it back into inference."""
+        items = [
+            item
+            for item in self.cautions
+            # A withheld transformation still exports its source's constant levels.
+            if (
+                item.level_outcome is None
+                or (self.transform is not None and not self.supplies_inference)
+            )
+            and item.where
+            not in {
+                "hidden variance",
+                "stored omission reach",
+                "estimated weights",
+                "working model",
+            }
+        ]
+        unchecked = f"limits_bind not checked for {self.name}."
+        notes = [
+            note for note in self.assumptions if note != unchecked or self.omission_reach is None
+        ]
+        # Re-read the action on the combined estimate. Several-decision
+        # splits can add variance individually while their median only flags.
+        notes = [
+            n
+            for n in notes
+            if n
+            not in (
+                "Variance for unseen outcomes was added.",
+                "Variance for unseen outcomes was flagged.",
+            )
+        ]
+        if self._readings and self.scale == "level":
+            places = {
+                place for reading in self._readings for place in (reading.where, reading.bias_place)
+            }
+            items = [
+                item
+                for item in items
+                if item.where not in places or item.code not in ("limits_bind", "poor_overlap")
+            ]
+            for reading in self._readings:
+                fresh, unavailable = reading.evaluate(self.plugin_std_error, self._overlap_se)
+                for prefix in ("poor_overlap not checked in full", "limits_bind not checked"):
+                    place = reading.where if prefix.startswith("poor") else reading.bias_place
+                    note = f"{prefix} for {place}."
+                    if note in notes and (
+                        prefix.startswith("poor")
+                        or self.omission_reach is None
+                        or np.isfinite(self.omission_reach)
+                    ):
+                        notes.remove(note)
+                items.extend(fresh)
+                notes.extend(unavailable)
+        if self.components:
+            # A joint estimate can outlive the original component variances.
+            # Read its refreshed measurements instead of adding obsolete crossings.
+            refreshed = {p for r in self._readings for p in (r.where, r.bias_place)}
+            items.extend(
+                v
+                for v in annotations_for.findings(self.components)
+                if v.where not in refreshed or v.code not in ("poor_overlap", "limits_bind")
+            )
+            notes.extend(annotations_for.notes(self.components))
+        if self.supplies_inference:
+            if self.omission_reach is not None and not np.isfinite(self.omission_reach):
+                notes.append(unchecked)
+            items.extend(
+                annotations_for.limit_caution("stored omission reach", self.omission_reach)
+            )
+            if self.replicate is not None and self.replicate.df < 15:
+                items.append(
+                    Caution(
+                        "thin_data",
+                        "few_clusters",
+                        self.replicate.df,
+                        15,
+                        "design degrees of freedom",
+                    )
+                )
+            if self.inference == "estimated_weight_plugin":
+                items.append(
+                    Caution("fit_setting", "fixed_weights", None, None, "estimated weights")
+                )
+            if self.inference == "working_model_projection":
+                items.append(Caution("experimental", "experimental", None, None, "working model"))
+            if self._restored:
+                arms = self._ratio_pair[:2] if self._ratio_pair else self.components or ()
+                hits = self._level_hits or tuple(hit for arm in arms for hit in arm._level_hits)
+                for hit in hits:
+                    place, _, detail = hit.rpartition(", value ")
+                    if not place:
+                        continue
+                    value, _, units = detail.partition(" (")
+                    items.append(
+                        Caution(
+                            "thin_data",
+                            "few_events",
+                            0,
+                            10,
+                            place,
+                            level_outcome=(int(value), int(units.split()[0])),
+                        )
+                    )
+            elif (
+                self._policy_added
+                or self._split_policy_added
+                or (
+                    self._inherited_flag
+                    and not (self._missing_drop and self._inherited_flag == _DROPPED_REASON)
+                )
+            ):
+                items.append(Caution("thin_data", "few_events", 0, 10, "hidden variance"))
+                notes.append(
+                    "Variance for unseen outcomes was added."
+                    if self._policy_added or self._split_policy_added
+                    else "Variance for unseen outcomes was flagged."
+                )
+            if self.node is not None:
+                items.append(Caution("thin_data", "few_events", 0, 10, "boundary node"))
+        object.__setattr__(self, "cautions", annotations_for.merge(items))
+        object.__setattr__(self, "assumptions", tuple(dict.fromkeys(notes)))
 
     def _resolve_contrast(self, part: _PolicyInterval) -> None:
         if (
@@ -3656,6 +3851,33 @@ class ParameterEstimate:
                 object.__setattr__(self, "support", self.support._with_flag(self._flag))
 
     def _explain(self, reason: str) -> None:
+        # A rebuild can replace the policy records, including an unavailable pair.
+        if self.cautions:
+            object.__setattr__(
+                self, "cautions", tuple(v for v in self.cautions if v.where != "policy contrast")
+            )
+        if self.assumptions:
+            object.__setattr__(
+                self,
+                "assumptions",
+                tuple(
+                    s
+                    for s in self.assumptions
+                    if s != "few_events not checked for hidden variance."
+                    and not s.startswith("No row of this sample tells the two policies apart.")
+                ),
+            )
+        if reason and not annotations_for.REFIT.get():
+            if reason.startswith("No row"):
+                object.__setattr__(
+                    self,
+                    "cautions",
+                    (*self.cautions, Caution("thin_data", "few_rows", 0, 24, "policy contrast")),
+                )
+                note = reason
+            else:
+                note = "few_events not checked for hidden variance."
+            object.__setattr__(self, "assumptions", (*self.assumptions, note))
         if reason and reason not in self.support.reason:
             updated = experimental_for(self.support, reason)
             if self.support.label == "experimental":
@@ -4218,6 +4440,11 @@ class ParameterEstimate:
             sign = -sign
         return sign * magnitude, float(pvalue)
 
+    @property
+    def _overlap_se(self) -> float:
+        """Use the current variance before additions for unseen outcomes."""
+        return _root(self.variance if self._split_base is None else self._split_base)
+
     def _bootstrap_std_error(self) -> float:
         """Curve-only spread for a resample, excluding both variance supplements."""
         if self.node is not None:
@@ -4565,6 +4792,7 @@ class ParameterEstimate:
             field_.name: getattr(self, field_.name)
             for field_ in fields(self)
             if field_.name not in {"deciding", "_unspecified_contrast"}
+            and not field_.metadata.get("interval_annotation")
         }
 
     @property
@@ -4807,10 +5035,8 @@ class ParameterEstimate:
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-compatible representation.
 
-        ``support`` is always present, and is ``"supported"`` or ``"experimental"``. An
-        experimental estimate adds ``support_reason`` and ``support_evidence``, the evidence
-        joined by ``;``. A supported estimate conditional on the population outcome also
-        includes ``support_reason``. An estimate with stated limits adds ``support_limits``.
+        ``cautions`` lists distinct codes. ``caution_counts`` keeps the exact readings.
+        ``assumptions`` lists the conditions as sentences.
         ``inference`` is present for every status except ``"influence_curve"``, and names it.
         An estimate the package supplies inference for, either at ``"influence_curve"`` or at a
         status that shows its interval, emits ``std_err``, ``ci_lower``, ``ci_upper`` and
@@ -4820,8 +5046,9 @@ class ParameterEstimate:
         ``bootstrap_range_lower`` and ``bootstrap_range_upper`` rather than
         ``bootstrap_std_err``, ``bootstrap_ci_lower`` and ``bootstrap_ci_upper``. The bootstrap
         columns take the same diagnostic names when :func:`bootstrap_is_diagnostic` is
-        ``True``. A fit with a bootstrap adds ``bootstrap_support``, the label of the bootstrap
-        summary. Percentile rows add ``bootstrap_support_reason``, ``bootstrap_n_requested``,
+        ``True``. A bootstrap adds ``bootstrap_cautions``,
+        ``bootstrap_caution_counts`` and ``bootstrap_assumptions``.
+        Percentile rows add ``bootstrap_n_requested``,
         ``bootstrap_n_usable``, ``bootstrap_n_failed`` (refits that raised) and
         ``bootstrap_level`` (a fraction). A transformed estimate adds
         ``transform`` and ``transform_psi``, the estimate
@@ -4868,15 +5095,9 @@ class ParameterEstimate:
         row: dict[str, Any] = {"estimand": self.name, "psi": self.psi}
         if self._event_hits:
             row["event_free_visits"] = " ".join(hit.sentence() for hit in self._event_hits)
-        row["support"] = self.support.label
-        if self.support.label == "experimental" or support_conditions(self.support.reason):
-            row["support_reason"] = self.support.reason
-        if self.support.label == "experimental":
-            row["support_evidence"] = ";".join(self.support.evidence)
-        if self.support.limits:
-            row["support_limits"] = ";".join(self.support.limits)
+        row.update(annotations_for.export(self))
         if is_labelled(self.inference):
-            row["inference"] = self.inference
+            row["inference"] = display_status(self.inference)
         row.update(self.spread_columns())
         if self.reference_df is not None:
             row["reference_df"] = self.reference_df
@@ -4954,10 +5175,9 @@ class ParameterEstimate:
                 ("bootstrap_ci_upper", self.bootstrap.ci[1]),
             ):
                 row[bootstrap_column(key, self.inference, diagnostic)] = value
-            row["bootstrap_support"] = self.bootstrap.support.label
+            row.update(annotations_for.export(self.bootstrap, "bootstrap_"))
             row["bootstrap_interval"] = self.bootstrap.interval
             if self.bootstrap.interval == "percentile":
-                row["bootstrap_support_reason"] = self.bootstrap.support.reason
                 row["bootstrap_n_requested"] = self.bootstrap.n_requested
                 row["bootstrap_n_usable"] = self.bootstrap.n_replicates
                 row["bootstrap_n_failed"] = self.bootstrap.n_failed_refits
@@ -4993,8 +5213,7 @@ class ParameterEstimate:
         Parameters
         ----------
         detail : {"short", "full"}, default "short"
-            ``"full"`` adds the level, the bootstrap interval when there is one, and why an
-            experimental estimate is marked.
+            ``"full"`` adds the level and the bootstrap interval when there is one.
 
         Returns
         -------
@@ -5019,15 +5238,16 @@ class ParameterEstimate:
 # internal keywords out of the signature presented to callers and documentation.
 _estimate_signature = inspect.signature(ParameterEstimate)
 cast(Any, ParameterEstimate).__signature__ = _estimate_signature.replace(
-    parameters=[p for p in _estimate_signature.parameters.values() if not p.name.startswith("_")]
+    parameters=[
+        p
+        for p in _estimate_signature.parameters.values()
+        if not p.name.startswith("_") and p.name not in {"cautions", "assumptions", "support"}
+    ]
 )
 
 
 def support_column(estimates: Mapping[str, ParameterEstimate]) -> list[str] | None:
-    """The ``support`` cell of each estimate, or ``None`` when every estimate is supported.
-
-    A summary adds the column only when an estimate is experimental, so a fully supported
-    report prints the table it always printed.
+    """Read the private classifications in report order.
 
     Parameters
     ----------
@@ -5037,7 +5257,7 @@ def support_column(estimates: Mapping[str, ParameterEstimate]) -> list[str] | No
     Returns
     -------
     list of str or None
-        ``"supported"`` or ``"experimental"`` per estimate, in report order, or ``None``.
+        The classifications or None for a uniform positive decision.
     """
     labels: list[str] = [estimate.support.label for estimate in estimates.values()]
     return labels if "experimental" in labels else None
@@ -5049,7 +5269,7 @@ def _refutation_input(estimate: Any) -> Any:
 
 
 def support_notes(estimates: Mapping[str, ParameterEstimate]) -> list[str]:
-    """One ``experimental:`` note per distinct reason among the experimental estimates.
+    """Read the cautions and assumptions of the estimates.
 
     Parameters
     ----------
@@ -5060,18 +5280,9 @@ def support_notes(estimates: Mapping[str, ParameterEstimate]) -> list[str]:
     -------
     list of str
         The notes in first-seen order. A reason that covers only some estimates names them.
-        The list is empty when every estimate is supported.
+        Empty when no findings or assumptions apply.
     """
-    reasons: dict[str, list[str]] = {}
-    for name, estimate in estimates.items():
-        if estimate.support.label == "experimental":
-            reasons.setdefault(estimate.support.reason, []).append(name)
-    notes = []
-    for reason, names in reasons.items():
-        covers_all = len(names) == len(estimates)
-        head = "experimental" if covers_all else f"experimental ({', '.join(names)})"
-        notes.append(f"{head}: {reason}")
-    return notes
+    return annotations_for.lines(dict(estimates))
 
 
 @dataclass(frozen=True)
@@ -5132,11 +5343,6 @@ class BootstrapSummary:
     withheld : bool, default=False
         Whether the estimate's own status supplies no inference. ``True`` comes with
         ``diagnostic``.
-    support : Support, default=UNCLASSIFIED
-        Whether a registered row measures the interval of the fit that produced it. A row
-        must list the interval's kind (``bootstrap`` or ``bootstrap_bca``). Two-sided
-        percentile support also requires a 95% interval and all 200 requested refits
-        to succeed and give finite estimates. One-sided limits are descriptive.
     interval : {"percentile", "bca"}, default="percentile"
         Which interval ``ci`` and the one-sided limits are: the ``np.quantile`` percentile
         limits, or the bias-corrected and accelerated limits of
@@ -5159,16 +5365,23 @@ class BootstrapSummary:
     n_failed: int
     draws: FloatArray
     n_requested: int
+    cautions: tuple[Caution, ...] = field(
+        metadata={"interval_annotation": True}, default=(), compare=False, repr=False, kw_only=True
+    )
+    assumptions: tuple[str, ...] = field(
+        metadata={"interval_annotation": True}, default=(), compare=False, repr=False, kw_only=True
+    )
     n_failed_refits: int
     level: float
     _measured: tuple[int, float] | None = None
     diagnostic: bool = False
     boundary_node: bool = False
     hidden_variance: bool = False
+    _point_clusters: bool = field(default=False, repr=False, compare=False, kw_only=True)
     below_floor: bool = False
     cluster_floor: int | None = None
     withheld: bool = False
-    support: Support = UNCLASSIFIED
+    support: Support = field(default=UNCLASSIFIED, repr=False)
     interval: BootstrapInterval = "percentile"
     z0: float | None = None
     acceleration: float | None = None
@@ -6252,7 +6465,8 @@ def omission_reach(
     Returns
     -------
     float
-        The reach: 0 without an error, and ``inf`` for an error with no standard error.
+        The reach is 0 without an error. When reach cannot be computed, ``inf``
+        leaves the decision to the bound ratio alone.
     """
     if not error > 0.0:
         return 0.0
@@ -6407,9 +6621,6 @@ def make_estimate(
         Degrees of freedom of a Student t reference, which a derived estimate computes
         with :func:`minimum_reference_df`. ``None`` takes the normal reference. A fitted
         report's own estimates take theirs from :func:`stamp_inference`.
-    support : Support, default=UNCLASSIFIED
-        The support the estimate carries. A caller that builds an estimate inside a classified
-        fit passes the support of that fit.
     bounds : tuple of float or None, default=None
         The open interval the parameter lies in, from :func:`parameter_bounds`. An estimate
         on or outside it takes ``"out_of_range_plugin"`` (:func:`bounded_status`).
@@ -7108,6 +7319,13 @@ def median_estimates(
             _median_adjusted_variance(points, [part.variance for part in parts]) if added else None
         )
         checked = all(part._checked_difference for part in parts)
+        flagged = (
+            parts[0].supplies_inference
+            and any(part._hidden for part in parts)
+            and _over_limit(float(np.median([part._hidden_factor for part in parts])))
+        )
+        # An addition enters its split's variance even when the median stays quiet.
+        policy = sum(part._policy_added for part in parts)
         # A restored split licenses only the original difference, even
         # when another split needed no allowance.
         restored = [part for part in parts if part._restored]
@@ -7150,12 +7368,17 @@ def median_estimates(
             )
             if undecided or parts[0].inference == UNSEEN_HISTORY_STATUS
             else None,
+            cautions=annotations_for.repeated(parts),
+            assumptions=annotations_for.notes(parts),
             support=parts[0].support._ordinary,
             _pooled=True,
             # False records a checked split contrast even when all additions
             # vanish. It still uses the skew correction on its inference scale.
             _split_added=added if added or checked or any(p._contrast for p in parts) else None,
             _split_base=base,
+            _split_policy_added=(
+                flagged if any(p._several_decisions for p in parts) else 2 * policy >= len(parts)
+            ),
             _split_implicit=checked and not any(p._contrast for p in parts),
             _split_adaptive=all(p._adaptive_checked for p in parts),
             _event_hits=_event_union(parts),
@@ -7164,11 +7387,7 @@ def median_estimates(
             ),
             _level_hits=tuple(hit for part in restored for hit in part._level_hits),
             _level_loss=restored[0]._level_loss if restored else None,
-            _inherited_flag=_MEDIAN_REASON
-            if parts[0].supplies_inference
-            and any(part._hidden for part in parts)
-            and _over_limit(float(np.median([part._hidden_factor for part in parts])))
-            else "",
+            _inherited_flag=_MEDIAN_REASON if flagged else "",
             bounds=parts[0].bounds,
             outcome_family=parts[0].outcome_family,
             curve_t_reference=all(part.curve_t_reference for part in parts),

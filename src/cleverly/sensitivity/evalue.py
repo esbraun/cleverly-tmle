@@ -61,21 +61,23 @@ descriptive sentence.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from itertools import combinations
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
+from .. import _cautions as ca
+from .._cautions import Caution, findings, notes
 from .._continuous_longitudinal_family import refuse_continuous_longitudinal
 from .._inference_status import status_record
 from .._refusal import NO_ALTERNATIVE, Refusal, RefusalReason
+from .._signature import hide_parameters
 from .._support import (
     UNCLASSIFIED,
     Support,
     combine_support,
     record_refusal_site,
-    support_conditions,
 )
 from .._trial_family import refuse_augmented_trial
 from ..assessment import AssessmentStatus
@@ -266,6 +268,7 @@ def _evalue_for_limit(limit: float, *, above_null: bool) -> float:
     return 1.0 if limit >= 1.0 else _evalue_of_ratio(limit)
 
 
+@hide_parameters("support")
 @dataclass(frozen=True, repr=False)
 class EValue:
     """E-values for a point estimate and the confidence limit nearest the null.
@@ -298,9 +301,10 @@ class EValue:
     truncated_bound : float or None
         The converted lower bound before truncation, when the report truncated one.
         ``None`` when :attr:`risk_ratio_ci` reports the conversion unchanged.
-    support : Support
-        The support of the source estimate, combined with the derived ratio's when the
-        row derives one. An E-value built outside a classified fit is experimental.
+    cautions : tuple of Caution
+        What may make :attr:`risk_ratio_ci` misleading, and with it :attr:`limit`.
+    assumptions : tuple of str
+        What :attr:`risk_ratio_ci` assumes.
     bias_factor : {"single", "per_arm_product"}
         ``"single"`` inverts one bounding factor. ``"per_arm_product"`` is the controlled
         direct effect, whose bias is a product of one bounding factor per arm, so the
@@ -329,7 +333,13 @@ class EValue:
     note: str = ""
     source_estimand: str | None = None
     truncated_bound: float | None = None
-    support: Support = UNCLASSIFIED
+    cautions: tuple[Caution, ...] = field(
+        metadata={"interval_annotation": True}, default=(), repr=False, compare=False, kw_only=True
+    )
+    assumptions: tuple[str, ...] = field(
+        metadata={"interval_annotation": True}, default=(), repr=False, compare=False, kw_only=True
+    )
+    support: Support = field(default=UNCLASSIFIED, repr=False)
     bias_factor: Literal["single", "per_arm_product"] = "single"
     limit_reading: Resolution | None = None
     level: float = 0.95
@@ -348,7 +358,7 @@ class EValue:
         """
         return self.limit_reading is not None and not self.limit_reading.licensed
 
-    def to_dict(self) -> dict[str, float | str | bool | None]:
+    def to_dict(self) -> dict[str, Any]:
         """Return a JSON-compatible representation.
 
         ``truncated_bound`` carries the untruncated lower bound, so a caller who reads
@@ -372,12 +382,7 @@ class EValue:
             "note": self.note,
             "source_estimand": self.source_estimand,
             "truncated_bound": self.truncated_bound,
-            "support": self.support.label,
-            **(
-                {"support_reason": self.support.reason}
-                if support_conditions(self.support.reason)
-                else {}
-            ),
+            **ca.export(self),
             "bias_factor": self.bias_factor,
             "limit_rung": None if self.limit_reading is None else self.limit_reading.rung,
             "limit_licensed": None if self.limit_reading is None else self.limit_reading.licensed,
@@ -541,7 +546,7 @@ def _default_estimand(result: TMLEResult, keys: dict[str, Any]) -> str:
             return candidates[0]
     raise _EValueRefusal(
         AssessmentStatus.NOT_APPLICABLE,
-        "an E-value needs a supported two-arm contrast; this fit reports no such parameter",
+        "an E-value needs an eligible two-arm contrast; this fit reports no such parameter",
         reason=RefusalReason.INVALID_DECLARATION,
     )
 
@@ -1018,7 +1023,7 @@ def _select_branch(result: TMLEResult, estimand: str | None) -> _EValueSelection
     if key.estimand not in {"ate", "or"}:
         raise _EValueRefusal(
             AssessmentStatus.NOT_APPLICABLE,
-            f"an E-value has no supported two-arm contrast for target {key.estimand!r}",
+            f"an E-value has no eligible two-arm contrast for target {key.estimand!r}",
             reason=RefusalReason.INVALID_DECLARATION,
         )
     refusal = _risk_ratio_refusal(result, source, keys)
@@ -1193,6 +1198,7 @@ def _evalue_from_selection(result: TMLEResult, selection: _EValueSelection) -> E
     """Execute the same branch used to declare this request available."""
     source = selection.source
     estimate = result[source]
+    inputs = [estimate]
     low, high = estimate.ci
     reported_estimand = source
     truncated_bound: float | None = None
@@ -1202,6 +1208,7 @@ def _evalue_from_selection(result: TMLEResult, selection: _EValueSelection) -> E
     if selection.branch in ("time_to_event_rr", "continuous_rr"):
         assert selection.versus is not None
         ratio = result.ratio(source, selection.versus, kind="rr")
+        inputs.append(ratio)
         estimate = ratio
         reported_estimand = ratio.name
         support = ratio.support
@@ -1238,6 +1245,7 @@ def _evalue_from_selection(result: TMLEResult, selection: _EValueSelection) -> E
             )
         rr, ci, approximate, scale = derived.psi, derived.ci, False, "risk ratio"
         reported_estimand = derived.name
+        inputs.append(derived)
         support = combine_support(
             [estimate.support, derived.support], kind="derived", interval="wald"
         )
@@ -1275,6 +1283,7 @@ def _evalue_from_selection(result: TMLEResult, selection: _EValueSelection) -> E
         truncated_bound = raw[0] if raw[0] < 0.0 else None
         ci = (0.0, raw[1]) if truncated_bound is not None else raw
         approximate, scale = True, "risk difference"
+        inputs.append(baseline)
         support = combine_support([estimate.support, baseline.support])
         parts = [
             (
@@ -1359,6 +1368,8 @@ def _evalue_from_selection(result: TMLEResult, selection: _EValueSelection) -> E
         estimate.alpha if selection.branch == "continuous_rr" else result.config.alpha_sig
     )
     return EValue(
+        cautions=findings(inputs),
+        assumptions=notes(inputs),
         estimand=reported_estimand,
         scale=scale,
         risk_ratio=rr,

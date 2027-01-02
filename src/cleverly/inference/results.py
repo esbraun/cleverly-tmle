@@ -18,9 +18,12 @@ import numpy as np
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
 
+from .. import _cautions as annotations_for
+from .._cautions import Caution
 from .._inference_status import (
     CONSTANT_ARM_CELL_STATUS,
     CONSTANT_NODE_STATUS,
+    DEFAULT_POINT_INTERVAL_CLUSTERS,
     ESTIMAND_FLOOR_STATUSES,
     FEW_CLUSTER_THRESHOLD,
     FEW_DECIDING_UNITS_STATUS,
@@ -1157,6 +1160,15 @@ _DEFAULT_DIFFERENCE = cast(Scale, _DefaultDifference("difference"))
 _UNCHECKED = "Hidden outcomes were not checked for this contrast of derived estimates."
 
 
+def _policy_input(item: ParameterEstimate) -> bool:
+    """Distinguish a dropped policy allowance from a missing-outcome allowance."""
+    return (
+        item._policy_added
+        or item._split_policy_added
+        or (item._inherited_flag == _DROPPED_REASON and not item._missing_drop)
+    )
+
+
 def _input_reason(inputs: Sequence[ParameterEstimate]) -> str:
     if len(inputs) == 2 and any(
         item.scale != "level"
@@ -1222,6 +1234,7 @@ def attributable(
                 estimate.variance,
                 fold=(arm, natural, slopes, component, grouped, iid),
                 grouped=grouped is not None,
+                missing=True,
             ),
         )
     bound = observed_variance(
@@ -1259,6 +1272,7 @@ def attributable(
             estimate.variance,
             on_stamp=on_stamp,
             grouped=grouped is not None,
+            missing=True,
         ),
     )
 
@@ -1299,7 +1313,15 @@ def policy_contrast(
             "p-value give no evidence of no effect."
         )
     bound = hidden_variance(one, zero, estimate.alpha, (float(slopes[0]), float(slopes[1])))
-    part = _PolicyInterval(bound, one.decisions, max(x.variance for x in inputs), reason)
+    # With one natural-course input hidden_variance calls observed_variance,
+    # just as attributable does for the native difference and fraction.
+    part = _PolicyInterval(
+        bound,
+        one.decisions,
+        max(x.variance for x in inputs),
+        reason,
+        missing=(one.response is None) != (zero.response is None),
+    )
     return replace(estimate, _contrast=part, skew_interval=active or estimate.skew_interval)
 
 
@@ -1338,8 +1360,7 @@ def smooth_contrast(
     variance. Subtracting two derived differences uses the delta curve and loses
     their individual allowances.
 
-    A point-treatment callback has experimental support even when its local value and
-    derivative agree with a registered target.
+    A callback's local value and derivative cannot establish that a study measured its target.
 
     The identity holds before the arm leverage correction. A derived estimate takes one
     leverage multiplier of its own, read from the arms of all its inputs, while
@@ -1370,7 +1391,7 @@ def smooth_contrast(
     (:func:`~cleverly._support.combine_support`): ``"derived"`` for a ratio or a contrast,
     and a restricted-mean kind for a restricted mean of a binned survival curve.
     ``own_target`` says who checks what the derived estimate estimates. By default nobody does,
-    so on a row that declares the targets its studies measured the result is experimental
+    so the target is recorded as unchecked
     (:func:`~cleverly._support.unchecked_derived`). ``False`` says that the caller checks it next
     and that each input must be measured too. ``True`` says that the caller checks it next as a
     target with cells of its own, so the records of the inputs before their target check are
@@ -1562,6 +1583,7 @@ def smooth_contrast(
             _event_hits=_event_union(inputs),
             _unspecified_contrast=implicit,
             _inherited_flag=_input_reason(inputs),
+            _missing_drop=not any(map(_policy_input, inputs)),
             sampled_clusters=fewest_sampled_clusters(inputs),
             score_offset=offset,
         ),
@@ -1588,6 +1610,11 @@ def smooth_contrast(
         active=transform is not None or scale == "ratio",
     )
 
+    estimate = replace(
+        estimate,
+        cautions=annotations_for.findings([estimate, *inputs]),
+        assumptions=annotations_for.notes([estimate, *inputs]),
+    )
     if (
         estimate.inference == CONSTANT_ARM_CELL_STATUS
         and estimate._inherited_flag == _DROPPED_REASON
@@ -1712,8 +1739,17 @@ def smooth_contrast(
                     variance = next((p.variance for same, p in found if same), result.variance)
                     return replace(result, variance=variance)
                 if exact:
+                    # The stored difference labels the smaller plan. Its new components
+                    # already give that count under the individual arm's name.
+                    supplied = {
+                        replace(m, where="the followers of the plan")
+                        for arm in (a, b)
+                        for m in arm.cautions
+                        if m.code == "few_rows" and m.where == f"{arm.name} arm"
+                    }
                     return replace(
                         stored,
+                        cautions=tuple(m for m in stored.cautions if m not in supplied),
                         name=result.name,
                         alpha=alpha,
                         components=(a, b),
@@ -2139,6 +2175,8 @@ def transform_estimate(
     )
     return replace(
         mapped,
+        cautions=annotations_for.findings([mapped, estimate]),
+        assumptions=annotations_for.notes([mapped, estimate]),
         transform=transform,
         _contrast=None if estimate._contrast is None else estimate._contrast.mapped(slope),
         _mar=None
@@ -2149,6 +2187,7 @@ def transform_estimate(
         _event_df=estimate._event_df,
         _incidence=estimate._incidence,
         _inherited_flag=_input_reason([estimate]) if estimate._contrast is None else "",
+        _missing_drop=not _policy_input(estimate),
         _unspecified_contrast=estimate._unspecified_contrast and estimate.components is None,
         score_offset=slope * estimate.score_offset,
         # The slope is one constant, so the variance ratio is the source estimate's.
@@ -2224,6 +2263,7 @@ def median_derived(
     *,
     indexed: Callable[[int, Mapping[str, ParameterEstimate]], ParameterEstimate] | None = None,
     reported_inputs: Mapping[str, ParameterEstimate] | None = None,
+    counted: Mapping[str, ParameterEstimate] | None = None,
     transform: Transform | None = None,
     cluster: Any = None,
 ) -> ParameterEstimate:
@@ -2249,6 +2289,9 @@ def median_derived(
         returns an untransformed estimate when ``transform`` is given.
     reported_inputs : mapping of str to ParameterEstimate or None, default=None
         Input medians whose flags apply to the derived report.
+    counted : mapping of str to ParameterEstimate or None, default=None
+        Input medians with arm or plan row counts measured across all splits.
+        Other findings follow the split rule even when the report has a separate reading.
     indexed : callable or None, default=None
         ``function`` for a caller that also reads the draw's own record: it takes the draw's
         index, counted from 0, and then the draw's estimates.  Pass one of the two.
@@ -2318,6 +2361,15 @@ def median_derived(
     results = _with_fewest_rows_support(results)
     stamped = with_precedent_status([{name: result} for result in results])
     median = median_estimates(stamped)[name]
+    pooled = [
+        item
+        for key, estimate in (counted or {}).items()
+        for item in estimate.cautions
+        if item.code == "few_rows"
+        and not any(item in draw[key].cautions for draw in per_draw if key in draw)
+    ]
+    if pooled:
+        median = replace(median, cautions=annotations_for.merge((*median.cautions, *pooled)))
     if any(part._inherited_flag == _UNCHECKED for part in results):
         return replace(median, _inherited_flag=_UNCHECKED)
     inputs = reported_inputs or {}
@@ -2336,7 +2388,12 @@ def median_derived(
             and not any(e._contrast for e in unmapped)
         )
     ):
-        return replace(median, _inherited_flag=_DROPPED_REASON)
+        # Preserve the support record, but only warn for a dropped policy addition.
+        policy = any(
+            2 * sum(_policy_input(draw[key]) and not draw[key]._flag for draw in per_draw) >= total
+            for key in inputs
+        ) or (transform is not None and 2 * sum(map(_policy_input, unmapped)) >= total)
+        return replace(median, _inherited_flag=_DROPPED_REASON, _missing_drop=not policy)
     return median
 
 
@@ -2796,7 +2853,7 @@ def ratio_contrast(
         The name of the derived estimate.
     own_target : bool or None, default=None
         Who checks the ratio's own target, as for :func:`smooth_contrast`. By default nobody
-        does, and a ratio on a row that declares its targets is experimental.
+        does.
     arm_ratio : {"rr", "or"} or None, default None
         The ratio kind for two selected arm means, including the reciprocal comparison.
 
@@ -2812,6 +2869,7 @@ def ratio_contrast(
         covariance rules or statuses, when required cluster codes are missing, or when
         a level is outside the domain of the log.
     """
+    reported = estimates
     estimates = {k: v._as_input() for k, v in estimates.items()}
     chosen = select_estimates(estimates, (numerator, denominator))
     for key in chosen:
@@ -2942,6 +3000,11 @@ def ratio_contrast(
         slopes,
         lambda status: point_contrast_gap(support_at(status), parents),
     )
+    estimate = replace(
+        estimate,
+        cautions=annotations_for.findings([estimate, top, bottom]),
+        assumptions=annotations_for.notes([estimate, top, bottom]),
+    )
     # A direct comparison of unrecorded means cannot establish overlap.
     # Result methods verify their own static arms and regimen targets.
     if (
@@ -2957,7 +3020,11 @@ def ratio_contrast(
         and not (top.curve_t_reference or bottom.curve_t_reference)
     ):
         reason = "Missing policy records prevent checking whether these means share rows."
-        return replace(estimate, support=experimental_for(estimate.support, reason))
+        return replace(
+            estimate,
+            assumptions=(*estimate.assumptions, "few_events not checked for hidden variance."),
+            support=experimental_for(estimate.support, reason),
+        )
     from ._hidden import _Mar
 
     mar = _Mar.make(
@@ -2996,8 +3063,12 @@ def ratio_contrast(
                 arm_ratio=arm_ratio,
             )
             if candidate.supplies_inference and candidate._contrast is not None:
+                # The private means predate the findings on the reported arms.
+                sources = [reported[numerator], reported[denominator], candidate]
                 paid = replace(
                     candidate,
+                    cautions=annotations_for.findings(sources),
+                    assumptions=annotations_for.notes(sources),
                     _ratio_pair=(top, bottom, kind),
                     _level_loss=result.inference,
                     _level_records=(top._record, bottom._record),
@@ -3045,6 +3116,23 @@ def _finalize_bootstrap(
     incomplete: int | None = None,
 ) -> BootstrapSummary:
     """Restrict an existing percentile license to its measured settings and usable draws."""
+    missing = incomplete or 0
+    losses = (
+        ("failed refits", bootstrap.n_failed),
+        ("incomplete inputs", missing),
+        (
+            "nonfinite draws",
+            bootstrap.n_requested - bootstrap.n_failed - missing - drawn.n_replicates,
+        ),
+    )
+    drawn = replace(
+        drawn,
+        cautions=tuple(
+            Caution("not_solved", "not_solved", count, 0, where)
+            for where, count in losses
+            if count > 0
+        ),
+    )
     if interval != "percentile":
         return replace(drawn, support=provisional)
     setting = None
@@ -3072,6 +3160,7 @@ def _finalize_bootstrap(
         reasons.append(provisional.reason)
     if withheld is not None:
         reasons.append(withheld)
+    first_detail = len(reasons)
     if not complete or incomplete is not None:
         failed = bootstrap.n_failed
         failures = "was 1 failed refit" if failed == 1 else f"were {failed} failed refits"
@@ -3096,7 +3185,13 @@ def _finalize_bootstrap(
         reason=" ".join(reasons),
         evidence=provisional.evidence if provisional.label == "experimental" else (),
     )
-    return replace(drawn, support=support, _measured=setting)
+    facts = (reasons[0], *reasons[first_detail:])
+    return replace(
+        drawn,
+        support=support,
+        _measured=setting,
+        assumptions=tuple(dict.fromkeys((*drawn.assumptions, *facts))),
+    )
 
 
 def derived_bootstrap(
@@ -3119,11 +3214,8 @@ def derived_bootstrap(
     the replicate value of the derived estimate, so its interval is the one the full refit
     implies. A replicate with a missing input gives a missing value. Domain-invalid ratios
     also give missing values. The failure count includes every requested replicate without
-    a finite derived value. User callable exceptions propagate. The summary is supported
-    only when every input's summary is and each row of the inputs lists the ``derived``
-    kind. A point-treatment contrast also needs a study of its own bootstrap
-    interval. Percentile support requires a finite transformation on every
-    requested refit at the registered count and confidence level.
+    a finite derived value. User callable exceptions propagate. Read the failure
+    count and the cautions for the inputs alongside the derived interval.
 
     The derived summary takes the interval of its inputs. A BCa interval reads its
     acceleration from the derived estimate's influence curve on the scale of its draws
@@ -3150,8 +3242,7 @@ def derived_bootstrap(
         clusters when the bootstrap resampled clusters.
     own_target : bool or None, default=None
         Who checks the derived estimate's own target, as for :func:`smooth_contrast`. By
-        default nobody does, and a summary on a row that declares its targets is
-        experimental.
+        default nobody does.
     support_kind : str, default="derived"
         The :data:`~cleverly._support.Kind` that the width of the inputs' regressions is read for
         (:func:`~cleverly._support.with_width`). The rows are checked for ``"derived"``.
@@ -3261,7 +3352,11 @@ def derived_bootstrap(
         summary = replace(summary, support=wide)
     # A derived estimate below its floor of 40 (:func:`derived_floor`) labels its bootstrap
     # interval as its inputs' do below theirs.
-    unmeasured = derived is not None and derived.inference in ESTIMAND_FLOOR_STATUSES
+    unmeasured = (
+        derived is not None
+        and derived.inference in ESTIMAND_FLOOR_STATUSES
+        and not any(item._point_clusters for item in kept)
+    )
     withheld = (
         any(item.withheld for item in kept) if derived is None else not derived.supplies_inference
     )
@@ -3270,6 +3365,26 @@ def derived_bootstrap(
     ) or any(item.hidden_variance for item in kept)
     return replace(
         summary,
+        cautions=annotations_for.merge(
+            (
+                *summary.cautions,
+                *(item for part in kept for item in part.cautions if item.code != "not_solved"),
+                *(derived.cautions if derived else ()),
+            )
+        ),
+        assumptions=tuple(
+            dict.fromkeys(
+                (
+                    *summary.assumptions,
+                    *annotations_for.notes(kept),
+                    *(
+                        _percentile_counts(name, item)
+                        for name, item in zip(names, kept, strict=True)
+                        if interval == "percentile" and item.n_replicates != item.n_requested
+                    ),
+                )
+            )
+        ),
         hidden_variance=hidden,
         n_failed_refits=bootstrap.n_failed,
         # An input's own withheld interval does not decide that of a given derived estimate, but
@@ -3279,6 +3394,7 @@ def derived_bootstrap(
         or any(item.diagnostic and (item.boundary_node or not item.withheld) for item in kept),
         withheld=withheld,
         boundary_node=any(item.boundary_node for item in kept),
+        _point_clusters=any(item._point_clusters for item in kept),
         below_floor=any(item.below_floor for item in kept) or unmeasured,
         cluster_floor=(
             derived.estimand_floor
@@ -3407,7 +3523,7 @@ def linear_functional(
         ``"restricted_mean_difference"``.
     own_target : bool or None, default=None
         Who checks the target of the sum, as for :func:`smooth_contrast`. By default nobody
-        does, and a sum on a row that declares its targets is experimental.
+        does.
 
     Returns
     -------
@@ -3541,11 +3657,8 @@ def attach_bootstrap(
         own influence curve (:func:`~cleverly.inference.bootstrap.bca_acceleration`), summed within
         clusters when the bootstrap resamples clusters.
     experimental_reason : str or None, default=None
-        The sentence a summary whose support reads experimental gives as its reason, in place
-        of the generic one.  When the estimate itself reads experimental, the summary keeps
-        the generic reason, which names why, and adds this sentence after it.  The
-        point-treatment TMLE passes the reason of a cross-fitted bootstrap (roadmap F2);
-        ``None`` keeps the generic reason.
+        Additional reason stored with a bootstrap replicate summary. The point-treatment
+        TMLE records the cross-fitting condition here.
 
     Returns
     -------
@@ -3597,8 +3710,22 @@ def attach_bootstrap(
             drawn = bootstrap.interval(name, alpha)
         # A row resample keeps a flagged node's one value, so the bootstrap spread leaves out
         # the variance the boundary-node supplement bounds; that interval is a diagnostic.
+        point_clusters = (
+            classification is not None
+            and classification.key.kind == "point"
+            and getattr(getattr(result, "data", None), "cluster", None) is not None
+        )
+        if point_clusters:
+            count = estimate.effective_clusters
+            below = (
+                estimate.n_clusters if count is None else count
+            ) < DEFAULT_POINT_INTERVAL_CLUSTERS
+            floor = DEFAULT_POINT_INTERVAL_CLUSTERS if below else None
+        else:
+            below, floor = below_floor, cluster_floor
         unmeasured = (
-            not below_floor
+            not point_clusters
+            and not below_floor
             and default_floor is not None
             and estimate.inference in ESTIMAND_FLOOR_STATUSES
         )
@@ -3631,16 +3758,23 @@ def attach_bootstrap(
             support = replace(support, label="experimental", reason=" ".join(reasons), evidence=())
         added = estimate._restored or bool(estimate._added or estimate._split_added)
         unavailable = added or not estimate.supplies_inference
+        finalized = _finalize_bootstrap(support, interval, alpha, bootstrap, drawn, name)
+        gap = (
+            (Caution("experimental", "experimental", None, None, "cross-fitted bootstrap"),)
+            if getattr(result.config, "cross_fit", getattr(result.config, "n_folds", 1) > 1)
+            else ()
+        )
         return replace(
-            _finalize_bootstrap(support, interval, alpha, bootstrap, drawn, name),
+            finalized,
+            cautions=annotations_for.merge((*estimate.cautions, *finalized.cautions, *gap)),
+            assumptions=annotations_for.notes((estimate, finalized)),
             diagnostic=diagnostic or estimate.node is not None or unavailable,
             withheld=not estimate.supplies_inference,
             boundary_node=estimate.node is not None,
             hidden_variance=added,
-            below_floor=below_floor or unmeasured,
-            cluster_floor=(
-                (estimate.estimand_floor or default_floor) if unmeasured else cluster_floor
-            ),
+            _point_clusters=point_clusters,
+            below_floor=below or unmeasured,
+            cluster_floor=((estimate.estimand_floor or default_floor) if unmeasured else floor),
         )
 
     estimates = {

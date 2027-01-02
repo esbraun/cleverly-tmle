@@ -79,6 +79,7 @@ from .._inference_status import (
     MINIMUM_T_REFERENCE_CLUSTERS,
     TRUNCATED_CUMULATIVE_STATUS,
     InferenceStatus,
+    display_status,
     precedent_status,
     supplies_inference,
 )
@@ -2112,17 +2113,23 @@ class BlipProjection:
                 weights=np.asarray(data.weights, dtype=float),
                 psu_floor=DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
             )
-            return label_sparse_rows(estimates, classification)
-        # The status is the strictest of the node fits', each at its own floor on its
-        # sub-panel, so the restamp adds no floor of its own: it withholds a coefficient below
-        # three effective clusters and labels one whose dominance condition fails.
-        estimates = restamp_cluster_reference(
-            estimates,
-            _cluster_reference(data),
-            lambda own, own_df: support_for(classification, own, own_df),
-            minimum=MINIMUM_T_REFERENCE_CLUSTERS,
-        )
-        return label_sparse_rows(estimates, classification)
+        else:
+            # The status is the strictest of the node fits', each at its own floor on its
+            # sub-panel, so the restamp adds no floor of its own: it withholds a coefficient below
+            # three effective clusters and labels one whose dominance condition fails.
+            estimates = restamp_cluster_reference(
+                estimates,
+                _cluster_reference(data),
+                lambda own, own_df: support_for(classification, own, own_df),
+                minimum=MINIMUM_T_REFERENCE_CLUSTERS,
+            )
+        from ..inference._readings import design
+
+        labelled = label_sparse_rows(estimates, classification)
+        return {
+            key: design(item, data.cluster, item.outcome_family == "binomial", longitudinal=True)
+            for key, item in labelled.items()
+        }
 
     def _bands(
         self,
@@ -3411,7 +3418,7 @@ class BlipProjectionResult(IntervalCheckMixin):
                         "is_fitted_bound": pair == fitted,
                         "fitted_lower_bound": fitted[0],
                         "fitted_upper_bound": fitted[1],
-                        "inference_status": str(refit[name].inference),
+                        "inference_status": str(display_status(refit[name].inference)),
                     }
                 )
         keys = list(rows[0]) if rows else ["lower_bound", "estimand", "psi"]
@@ -3447,8 +3454,9 @@ class BlipProjectionResult(IntervalCheckMixin):
             and ``target``, what the interval is valid for; on a curve outcome also ``cause``
             and ``horizon``.
             A fit with a simultaneous band adds ``simultaneous_lower``, ``simultaneous_upper``
-            and the label of the band as a whole (``simultaneous_support`` and its ``_reason``,
-            ``_evidence`` and ``_limits``), null on a row the band leaves out.
+            and the band's ``simultaneous_cautions``,
+            ``simultaneous_caution_counts`` and ``simultaneous_assumptions``.
+            These are null on a row the band leaves out.
         """
         rows = [estimate.to_dict() for estimate in self.estimates.values()]
         payload = columns_of(rows)

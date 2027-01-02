@@ -934,6 +934,18 @@ def with_linearized(
         leverage=None,
         **decided,
     )
+    if status == CONCENTRATED_PSU_STATUS:
+        from .._cautions import Caution
+        from ._readings import annotate
+        from .cluster import carrying_rows, effective_clusters
+
+        active = carrying_rows(curve)
+        if weights is not None:
+            active = active & (np.asarray(weights).reshape(-1) > 0)
+        count = effective_clusters(rw.groups, weights=weights, rows=active).effective
+        linearized = annotate(
+            linearized, [Caution("thin_data", "few_clusters", count, psu_floor, "effective PSUs")]
+        )
     if estimate.leverage is None:
         return linearized
     return apply_leverage(linearized, estimate.leverage)
@@ -1006,7 +1018,9 @@ def replicate_estimates(
             )
             for name, item in out.items()
         }
-    return out
+    from ._readings import refresh_inputs
+
+    return refresh_inputs(out)
 
 
 def refit_estimates(
@@ -1100,7 +1114,9 @@ def refit_estimates(
             continue
         before = replace(item, inference=item.design_status or "influence_curve")
         out[name] = keep_withheld(item, with_refit(before, record, floor=floor), replicate=record)
-    return out
+    from ._readings import refresh_inputs
+
+    return refresh_inputs(out)
 
 
 def with_refit(

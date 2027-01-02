@@ -424,8 +424,8 @@ def test_the_quadrature_condition_survives_every_rebuild_of_the_label(
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         curve = truncation_curve(result, [0.01, 0.05])
-    assert set(curve["support"]) == {"experimental"}
-    assert curve["support_reason"].str.contains("Doubling the continuous MSM's quadrature").all()
+    assert "support" not in curve
+    assert curve["caution_counts"].str.contains("quadrature").all()
 
 
 def test_a_smooth_q_on_the_default_rule_does_not_warn(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -96,6 +96,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal, TypeVar
 
 import numpy as np
 
+from .. import _cautions as ca
 from .._continuous_longitudinal_family import refuse_continuous_longitudinal
 from .._continuous_survival_family import is_continuous_survival
 from .._inference_status import InferenceStatus, supplies_inference
@@ -592,6 +593,10 @@ class RefutationTest:
         each dose's position within a declared band that is a function. The added noise column
         records ``"baseline"``, or ``"baseline_and_visits"`` under ``noise_nodes=True``.
         ``None`` when the record does not say.
+    cautions : tuple of Caution
+        What may make the reported intervals misleading.
+    assumptions : tuple of str
+        What the reported intervals assume.
     """
 
     name: str
@@ -612,6 +617,8 @@ class RefutationTest:
     requested_draws: int | None = None
     resampling: str | None = None
     inference: InferenceStatus = "influence_curve"
+    cautions: tuple[ca.Caution, ...] = field(default=(), kw_only=True, compare=False, repr=False)
+    assumptions: tuple[str, ...] = field(default=(), kw_only=True, compare=False, repr=False)
     mean_kind: Literal["arithmetic", "geometric"] = "arithmetic"
     spread_kind: Literal["reported", "log"] = "reported"
     rung: Rung = "L0"
@@ -748,6 +755,7 @@ class RefutationTest:
             payload["family"].append(None if record is None else record.family)
             payload["error_type"].append(None if failure is None else failure.error_type)
             payload["message"].append(None if failure is None else failure.message)
+        payload.update(ca.columns(self for _ in indices))
         return emit_frame(payload, data, backend=backend)
 
 
@@ -844,6 +852,7 @@ class RefutationResult:
             One row per refutation test.
         """
         payload = {
+            **ca.columns(self.tests),
             "test": [test.name for test in self.tests],
             "estimand": [test.estimand for test in self.tests],
             "original": [test.original for test in self.tests],
@@ -7849,8 +7858,17 @@ def _refute_fit(
                 )
             )
 
+    original = getattr(result, "estimates", {}).get(estimand)
     return RefutationResult(
-        tests=tuple(replace(test, inference=status) for test in outcomes),
+        tests=tuple(
+            replace(
+                test,
+                inference=status,
+                cautions=getattr(original, "cautions", ()),
+                assumptions=getattr(original, "assumptions", ()),
+            )
+            for test in outcomes
+        ),
         estimand=estimand,
         backend=result.data.backend,
         random_state=seed,

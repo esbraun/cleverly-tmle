@@ -1,5 +1,7 @@
 # Blip projections
 
+Check the [cautions](../user-guide/reading-output.md#cautions) for the rows that decide each coefficient.
+
 ## What this solves
 
 `BlipProjection` estimates, at each declared node $t$, the weighted least-squares projection of the
@@ -226,7 +228,7 @@ blip would set.
   add their own exchangeability and positivity conditions to [Identification](#identification).
 
 `result.blip(t)` and `result.to_frame()` add the cause and horizon columns. The frame also carries
-the simultaneous band and its label ([the band's columns](inference.md#simultaneous-bands)). The influence curve
+the simultaneous band and its cautions ([the band's columns](inference.md#simultaneous-bands)). The influence curve
 of the next section holds slot by slot, with the indicator $1\{\text{at risk at } t\}$ inside
 $w_t$ and $F$, and the slots of a node share $M_t$.
 
@@ -401,16 +403,14 @@ rate is measured on a blip projection.
 ## Status
 
 The registered, gated [blip projection study](method-evidence/blip-projection.md) passes all 75
-of its gated cells, and the support rows `G66` cite it. A fit reads `supported` when its key
-matches one of them. Each row is a cross-fitted fit of a binary outcome with known projection
+of its gated cells (`G66`). Each row is a cross-fitted fit of a binary outcome with known projection
 weights and complete covariates. The end-of-study rows cover nodes 1 and 2 of three binary nodes,
 the same with a three-level node 2, and three nodes with complete data. The pre-node rows cover
 censoring before a declared node over three nodes, and over two on a law with continuous
 covariates. The last row covers a survival outcome.
 
-A number for `alpha` matches no row, and a node fit whose clipped
-predictions rest on too [few events](point-treatment-tmle.md#the-outcome-floor) makes the fit read
-`experimental`.
+No row tested a numeric `alpha`. Check for [few events](point-treatment-tmle.md#the-outcome-floor)
+where a node fit clips predictions.
 
 The key has engine `blip_tmle` and the family flag `blip_projection`; the family also holds the
 outcome kind, the missingness axis records an `eliminate=` fit, and the options record the declared
@@ -423,10 +423,10 @@ cross-fitted interval needs nuisance fits that meet the rate condition, which th
 Each row states what the study found. The interval evidence with censoring before the node and
 on a survival outcome is at $n$ = 16,000. At $n$ = 4,000, on 2,000 pilot draws, the joint Wald
 coverage was 0.9325 on law Q and 0.927 on law V, a finite-sample shortfall that closes with $n$.
-An in-sample fit reads `experimental`: on law P it under-reads its SE by 3.0 to 3.5% at
+On law P an in-sample fit under-reads its SE by 3.0 to 3.5% at
 $n$ = 4,000 against the cross-fitted SE of the same draw, so the study reports that cell
 without a verdict. Competing risks, repeated outcomes, `eliminate=`, clusters, observation
-weights and other outcome types have exact-law evidence only and read `experimental`.
+weights and other outcome types have exact-law evidence only.
 
 Each coefficient has its own [cumulative clipping decision](msm-projections.md#cumulative-clipping).
 The projection keeps the status of the node fits before their new decisions. A refusal on

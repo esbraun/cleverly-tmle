@@ -12,7 +12,6 @@ from scipy.special import expit
 from sklearn.linear_model import LogisticRegression
 
 from cleverly import plotting
-from cleverly._summary._estimates import plain_support_reason
 from cleverly._support import RATE_CONDITION_SENTENCE, TRUNCATION_OPENING, Support
 from cleverly.estimators import TMLE
 from cleverly.inference import Transform
@@ -133,20 +132,24 @@ def _surfaces(estimate: Any) -> None:
 
     reason = estimate.support.reason
     for record in (estimate.to_dict(), estimate.to_frame(backend="pandas").iloc[0]):
-        assert record["support"] == "experimental"
-        assert record["support_reason"] == reason
-        assert not record["support_evidence"]
-    plain = plain_support_reason(reason)
-    short = estimate.summary().note("experimental").text
-    assert "experimental" in short and "full summary gives the reason" in short
-    full = estimate.summary(detail="full")
-    detail = plain_support_reason(reason.replace(BINARY, "").strip())
-    assert f"Why {estimate.name} is experimental: {detail}" in full.section("Settings").lines
-    assert plain_support_reason(GAP) in detail
-    assert " ".join(full.as_text().split()).count(BINARY) == 1
+        assert (
+            "support" not in record
+            and "support_reason" not in record
+            and "support_evidence" not in record
+        )
+        assert "cautions" in record and "assumptions" in record
+    assert GAP in reason
+    for detail in ("short", "full"):
+        text = " ".join(estimate.summary(detail=detail).as_text().split())
+        assert "experimental" not in text
+        for c in estimate.cautions:
+            assert "".join(c.advice().split()) in "".join(text.split())
     fig = plotting.forest(estimate)
     try:
-        assert any(f"experimental. {plain}" in note for note in plotting.notes(fig))
+        for c in estimate.cautions:
+            assert any(
+                "".join(c.advice().split()) in "".join(note.split()) for note in plotting.notes(fig)
+            )
         (line,) = [
             artist
             for ax in fig.axes
@@ -439,10 +442,9 @@ def test_complete_draws_license_the_ate_alone(complete: bool) -> None:
         if not complete:
             assert "1 incomplete input row" in summary.support.reason
         for record in (est.to_dict(), est.to_frame(backend="pandas").iloc[0]):
-            assert record["bootstrap_support"] == "experimental"
-            assert record["bootstrap_support_reason"] == summary.support.reason
+            assert "bootstrap_support" not in record and "bootstrap_cautions" in record
             assert record["bootstrap_n_usable"] == summary.n_replicates
-            assert record["support"] == est.support.label
+            assert "support" not in record and "cautions" in record
 
 
 def test_only_positive_clustered_role_licenses_the_plugin(monkeypatch: pytest.MonkeyPatch) -> None:

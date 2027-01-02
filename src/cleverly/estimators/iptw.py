@@ -2178,8 +2178,85 @@ class AdaptiveIPTW(TMLE):
             ctx: _IptwContext, items: dict[str, ParameterEstimate], rows: IntArray | None
         ) -> dict[str, ParameterEstimate]:
             from ..inference._hidden import Node, PolicyRecord, Population
+            from ..inference._readings import annotate, design, read_record, with_readings
+            from ..inference.cluster import influence_variance
             from ..inference.results import attributable
+            from ..inference.thin_data import unseen_error
 
+            idx = np.arange(data.n) if rows is None else rows
+            binary = data.family == "binomial"
+            error = unseen_error(ctx.scaler.unscale_levels(ctx.scaled[ctx.observed]), binary=binary)
+            from .._cautions import _Reading
+
+            retained: dict[float, list[_Reading]] = {}
+            owner_readings = {}
+            levels = {
+                next(iter(read)): items[name]
+                for name, read in ctx.reads.items()
+                if read and len(read) == 1 and name in items and items[name].scale == "level"
+            }
+            for owner, mean in ctx.means.items():
+                pieces = [part for part in solved if part.spec.owner == owner]
+                if not pieces or error is None:
+                    continue
+                limited = np.column_stack([_ht_terms(part, self.form)[2][idx] for part in pieces])
+                unlimited = nuisance.propensity.values[idx]
+                for factor in (nuisance.missingness, nuisance.treatment_observation):
+                    if factor is not None:
+                        unlimited = unlimited * (
+                            factor[idx, None] if factor.ndim == 1 else factor[idx]
+                        )
+                raw = np.column_stack(
+                    [
+                        (unlimited * part.spec.arm_weights[idx]).sum(axis=1)
+                        if part.spec.arm_weights is not None
+                        else part.mechanism_initial[idx]
+                        for part in pieces
+                    ]
+                )
+                pred = np.column_stack([part.regression[idx] for part in pieces])
+                chance = np.ones_like(raw)
+                if regimes is not None:
+                    for j, part in enumerate(pieces):
+                        axes = part.spec.arm_weights
+                        if axes is not None and part.spec.kind == "regime_arm":
+                            chance[:, j] = (axes[idx] * regimes.column(owner)[idx]).sum(axis=1)
+                active = np.column_stack([part.spec.indicator[idx] > 0 for part in pieces])
+                taken = np.where(active.any(axis=1), active.argmax(axis=1), -1)
+                node = Node(taken, limited, raw, np.ones(ctx.n, bool))
+                pop = Population(
+                    idx, ctx.weights, np.where(ctx.observed, ctx.scaled, np.nan), (1, None), (node,)
+                )
+                record = PolicyRecord(pop, (chance,), (pred,), ())
+                se = float(
+                    np.sqrt(
+                        influence_variance(mean.influence_curve, ctx.cluster, centring=ctx.weights)
+                    )
+                )
+                from .._cautions import arm_name
+
+                owner_readings[owner] = read_record(
+                    record,
+                    f"plan {ctx.label(owner)}"
+                    if regimes is not None
+                    else arm_name(ctx.label(owner)),
+                    levels[owner].plugin_std_error if owner in levels else se,
+                    error,
+                    binary,
+                    ctx.cluster,
+                    retain=retained.setdefault(owner, []),
+                    overlap_se=levels[owner]._overlap_se if owner in levels else se,
+                    bias_chances=np.column_stack([part.mechanism_initial[idx] for part in pieces]),
+                )
+            for name, part_estimate in items.items():
+                part_estimate = design(part_estimate, ctx.cluster, binary)
+                for owner in sorted(ctx.reads.get(name) or ()):
+                    if owner in owner_readings:
+                        part_estimate = annotate(part_estimate, *owner_readings[owner])
+                        part_estimate = with_readings(
+                            part_estimate, (*part_estimate._readings, *retained[owner])
+                        )
+                items[name] = part_estimate
             if data.family != "binomial" or data.cluster is not None:
                 return items
             index = np.arange(data.n) if rows is None else rows
@@ -2279,6 +2356,9 @@ class AdaptiveIPTW(TMLE):
                     )
                     estimates[name] = replace(
                         estimates[name],
+                        _readings=estimate._readings,
+                        cautions=estimate.cautions,
+                        assumptions=estimate.assumptions,
                         _contrast=estimate._contrast,
                         _record=estimate._record,
                         _adaptive=estimate._adaptive,
@@ -2484,6 +2564,16 @@ class AdaptiveIPTW(TMLE):
                     name = f"ate_regime[{regimes.label(first)} vs {regimes.label(second)}]"
                     if stratum is not None:
                         name = stratum_alias(name, stratum)
+                    if name in out:
+                        from ..inference._readings import rows as read_rows
+
+                        changed = (
+                            regimes.values[rows, taken, int(first)]
+                            != regimes.values[rows, taken, int(second)]
+                        )
+                        out[name] = read_rows(
+                            out[name], int(np.count_nonzero(scope[rows] & changed)), 24, name
+                        )
                     if name in out and np.any(
                         scope[rows] & follows[:, int(first)] & follows[:, int(second)]
                     ):

@@ -821,7 +821,7 @@ class MSM:
         Gauss-Legendre nodes on each piece of a continuous projection's quadrature
         (:class:`MSMRule`), default :data:`DEFAULT_NODES_PER_PIECE`.  A setting of the
         computation, not of the estimand: the fit also projects on a rule with twice the
-        nodes, warns and labels the coefficients experimental when the two differ by more
+        nodes and warns when the two projections differ by more
         than :data:`QUADRATURE_SHIFT_LIMIT` standard errors.  The fit holds two ``(n, K)``
         arrays at the ``K`` nodes of both rules, so a larger value costs memory:
         the fit refuses, before any learner, a prediction
@@ -2518,6 +2518,8 @@ class WorkingModelMeans:
         The inference status at each level.
     support : tuple of Support
         The support record at each level.
+    predictors : tuple
+        Link-scale estimates with each level’s findings.
     """
 
     levels: tuple[Any, ...]
@@ -2531,6 +2533,7 @@ class WorkingModelMeans:
     reference_df: tuple[float | None, ...]
     inference: tuple[str, ...]
     support: tuple[Support, ...]
+    predictors: tuple[Any, ...]
 
     def to_frame(self, backend: str | None = None) -> Any:
         """One row per level: the fitted mean and its pointwise interval.
@@ -2688,4 +2691,5 @@ def working_model_means(result: Any, *, alpha: float | None = None) -> WorkingMo
         reference_df=tuple(item.stamped_df for item in predictors),
         inference=tuple(str(item.inference) for item in predictors),
         support=tuple(item.support for item in predictors),
+        predictors=tuple(predictors),
     )

@@ -1264,14 +1264,25 @@ def _three_arm_effect(*, cross_fit: bool = True, arms: int = 3, g_bounds: Any = 
         )
 
 
-def test_a_narrow_bound_makes_the_assessment_experimental() -> None:
-    """The scores divide by the propensity truncated at ``g_bounds`` (X182-F5)."""
-    assert _three_arm_effect(arms=2).status == "supported"
-    narrow = _three_arm_effect(arms=2, g_bounds=0.3)
-    assert narrow.status == "experimental"
-    assert "g_bounds" in narrow.status_reason
-    for _, _, estimate in narrow.rows():
-        assert estimate.support.label == "experimental"
+def test_a_narrow_bound_marks_the_assessment_when_it_binds() -> None:
+    from cleverly.effect_curves import score_assessment
+
+    for report in (_three_arm_effect(arms=2), _three_arm_effect(arms=2, g_bounds=0.3)):
+        assert not any(
+            c.code == "limits_bind" for e in report.estimates.values() for c in e.cautions
+        )
+        for text in (repr(report), str(report.summary()), str(report.to_frame())):
+            assert "supported" not in text
+    fit, data, frame = six(g_bounds=(0.3, 0.7))
+    report = score_assessment(fit, data, six_scores(frame, ("S", "SB")))
+    assert "supported" not in str(report.summary())
+    assert "treatment chances" in str(report.summary())
+    assert report.to_frame()["cautions"].str.contains("limits_bind").all()
+    assert [
+        round(c.count, 2)
+        for c in report.estimates["calibration[S]"].cautions
+        if c.code == "limits_bind"
+    ] == [1.00, 1.08]
 
 
 @pytest.mark.parametrize(
@@ -1384,7 +1395,7 @@ def test_t16_the_frame_has_one_row_per_parameter_with_its_score() -> None:
         "risk_difference[S - SB]",
     ]
     np.testing.assert_allclose(frame["psi"].to_numpy(float), values(assessment))
-    assert {"support", "support_reason", "std_err", "ci_lower", "ci_upper"} <= set(frame.columns)
+    assert {"cautions", "assumptions", "std_err", "ci_lower", "ci_upper"} <= set(frame.columns)
     single = law_effect().assess_score(
         "S", computed_from=["W"], score_kind="external", **law_oracle()
     )
@@ -1399,11 +1410,14 @@ def test_t16_the_report_names_the_method_the_pair_and_the_status() -> None:
     header = dict(summary.header)
     assert header["Method"].startswith("TMLE")
     assert "compared with SB" in header["Question"]
-    assert header["Status"] == "experimental"
+    assert "Status" not in header
     (table,) = summary.tables
-    assert table.columns[0] == "score" and table.columns[-1] == "status"
+    assert table.columns[0] == "score" and "status" not in table.columns
     assert len(table.rows) == 7
-    assert set(summary.note_codes) >= {"score_external", "score_paired", "score_experimental"}
+    assert set(summary.note_codes) >= {"score_external", "score_paired"}
+    for e in assessment.estimates.values():
+        for c in e.cautions:
+            assert "".join(c.advice().split()) in "".join(str(summary).split())
     full = str(assessment.summary(detail="full"))
     assert "P-values against 0" in full and "Model update" in full
     single = law_effect().assess_score(

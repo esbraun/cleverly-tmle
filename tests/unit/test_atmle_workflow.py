@@ -726,17 +726,18 @@ def test_trial_contrast_interval_target(form: str) -> None:
             finally:
                 plt.close(figure)
             assert row.estimand == (alias or derived.name)
-            note = next(text for text in notes if text.startswith(f"{row.estimand}:"))
-            for reason in (derived.support.reason, row.support_reason, note):
+            assert "experimental" in row.cautions
+            gap = "the theory does not establish the error rate of this interval for the working-model projection."
+            assert any(gap in line for line in notes)
+            for reason in (derived.support.reason,):
                 assert "function of the working-model projection" in reason
                 assert "same function of the trial effect" in reason
                 assert "oracle-approximation" in reason
-            # The default summary has its own plain sentences for the same two targets.
-            plain = derived.summary().note("experimental").text
-            assert "supplied function of the effect within the model" in plain
+            plain = derived.summary().note("interval_assumptions").text
+            assert gap in plain
             assert "valid for the trial effect itself" not in plain
     assert result.estimate.support.reason == base.support.reason
-    assert "valid for the trial effect itself" in base.summary().note("experimental").text
+    assert "the working-model projection" in base.summary().note("interval_assumptions").text
 
 
 def test_the_cv_form_reads_its_folds_centred(result: AdaptiveTMLEResult) -> None:
@@ -803,3 +804,40 @@ def test_the_fold_centred_terms_weight_each_fold_by_its_size() -> None:
     assert satterthwaite_df(unweighted, centered=False) != pytest.approx(
         satterthwaite_df(terms, centered=False), rel=1e-3
     )
+
+
+def test_trial_counts_read_difference(monkeypatch):
+    from cleverly import _cautions
+    from cleverly.inference import thin_data
+
+    frame = _frame()
+    captured = {}
+    limits = {}
+    original = _cautions.overlap_cautions
+    read = _cautions.limit_caution
+
+    def capture(where, f, s, share=None):
+        captured[where] = s
+        return original(where, f, s, share)
+
+    def bias(where, value):
+        limits[where] = value
+        return read(where, value)
+
+    monkeypatch.setattr(_cautions, "overlap_cautions", capture)
+    monkeypatch.setattr(_cautions, "limit_caution", bias)
+    result = _fit(frame)
+    trial = frame.S == 1
+    g = result.fit.treatment_probability[trial]
+    se = result["ate"].plugin_std_error
+    error = 2 * frame.Y[trial].std(ddof=0)
+    for arm, raw in enumerate((1 - g, g)):
+        limited = np.clip(raw, *result.fit.probability_bounds)
+        where = f"trial arm {arm}"
+        assert captured[where] == pytest.approx(
+            thin_data.one_follower_shift(1 / limited, raw, np.ones_like(raw), error, len(raw) * se)
+        )
+        assert limits[where] == pytest.approx(error * np.abs(1 - raw / limited).mean() / se)
+    captured.clear()
+    _fit(frame, population="pooled")
+    assert list(captured.values()) == [None, None]

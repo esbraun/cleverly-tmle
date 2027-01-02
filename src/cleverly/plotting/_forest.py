@@ -43,6 +43,7 @@ class _Row:
     estimand: str = ""
     #: Whether the row is a custom function whose quantity was never stated.
     unspecified: bool = False
+    annotation: Any = None
 
 
 def _null_defined(estimate: Any) -> bool:
@@ -64,6 +65,7 @@ def _row(label: str, estimate: Any, outcome: str | None, estimand: str | None = 
         str(estimate.scale),
         outcome,
         _null_defined(estimate),
+        annotation=estimate,
         unspecified=getattr(estimate, "_unspecified_contrast", False)
         and estimate.components is None,
         estimand=str(estimand if estimand is not None else getattr(estimate, "name", label)),
@@ -320,11 +322,9 @@ def forest(
 
     Notes
     -----
-    The figure carries no note text. It does not mark an experimental fit or band, one whose
-    interval has no checked coverage because no registered study covers it or a stated
-    condition applies, such as too few clusters: read :func:`~cleverly.plotting.notes` on
+    For cautions and assumptions, read :func:`~cleverly.plotting.notes` on
     the figure before you publish it. For this plot the notes give the reason for each
-    withheld interval, which rows are experimental and why, and on which side a no-effect
+    withheld interval, which rows carry cautions and why, and on which side a no-effect
     line left off the axis lies.
 
     Examples
@@ -477,15 +477,21 @@ def _draw_truth(
 
 def _merged_notes(rows: Sequence[_Row]) -> list[str]:
     """Each row's notes, with rows that share a statement named together once."""
+    from .. import _cautions as ca
+
+    items = [(row.label, row.annotation) for row in rows]
     names: dict[str, list[str]] = {}
     for row in rows:
+        grouped = ca.lines({row.label: row.annotation})
         for note in row.interval.notes:
+            if note in grouped:
+                continue
             statement = note.removeprefix(f"{row.label}: ")
             if statement == note:
                 names.setdefault(note, [])
             else:
                 names.setdefault(statement, []).append(row.label)
-    return [
+    return ca.lines(items) + [
         f"{', '.join(dict.fromkeys(labels))}: {statement}" if labels else statement
         for statement, labels in names.items()
     ]
@@ -514,6 +520,8 @@ def _number_texts(rows: Sequence[_Row]) -> dict[int, str]:
         for index, row in enumerate(group):
             if row.interval.drawn:
                 text = f"{texts[index]} [{texts[count + index]}, {texts[2 * count + index]}]"
+                if row.interval.caution_codes:
+                    text += "†"
             else:
                 text = f"{texts[index]} (no interval)"
             found[id(row)] = text
@@ -561,7 +569,8 @@ def _panel(
             marker="o",
             markersize=7,
             color=color,
-            markerfacecolor=color if interval.drawn else _core.FACE,
+            markerfacecolor=color if interval.drawn and not interval.caution_codes else _core.FACE,
+            label="Read the interval caution" if interval.caution_codes else "_nolegend_",
             markeredgewidth=1.5,
             linestyle="none",
             gid="cleverly-point",

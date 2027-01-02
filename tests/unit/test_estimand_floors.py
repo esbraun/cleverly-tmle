@@ -994,23 +994,18 @@ class TestNoSilentFallback:
         assert read["ate"] == _inference_status.CLUSTER_INTERVAL_FLOORS[family]
 
     @pytest.mark.usefixtures("without_sparse_arm_label")
-    @pytest.mark.parametrize("clusters", [FEW_CLUSTER_THRESHOLD - 1, FEW_CLUSTER_THRESHOLD])
-    def test_a_key_without_an_entry_reads_forty(self, clusters: int) -> None:
+    @pytest.mark.parametrize("clusters", [19, 20])
+    def test_a_key_without_an_entry_reads_the_common_line(self, clusters: int) -> None:
         result = point_fit("tmle_in_sample_known", clusters, estimands=BINARY, n_bootstrap=20)
         att = result["att"]
-        if clusters < FEW_CLUSTER_THRESHOLD:
-            assert att.inference == UNMEASURED_ESTIMAND_STATUS
-            assert result.estimand_floor_reasons["att"] == "no floor study"
-            assert (att.bootstrap.below_floor, att.bootstrap.cluster_floor) == (
-                True,
-                FEW_CLUSTER_THRESHOLD,
-            )
-            text = " ".join(str(result.summary()).split())
-            assert f"(floor {FEW_CLUSTER_THRESHOLD} clusters; no floor study)" in text
-        else:
-            assert att.inference == "influence_curve"
-            assert not att.bootstrap.below_floor
+        assert att.inference == UNMEASURED_ESTIMAND_STATUS
+        assert result.estimand_floor_reasons["att"] == "no floor study"
         assert result.estimand_floors["att"] == FEW_CLUSTER_THRESHOLD
+        assert (att.bootstrap.below_floor, att.bootstrap.cluster_floor) == (False, None)
+        for shown in (att, att.bootstrap):
+            assert [(c.count, c.line) for c in shown.cautions if c.code == "few_clusters"] == (
+                [(19, 20)] if clusters == 19 else []
+            )
 
     def test_an_entry_at_the_family_floor_keeps_the_fit_status_below(self) -> None:
         """One count below the family floor every estimate reads the fit's own label."""
@@ -2105,8 +2100,10 @@ class TestThePointModelScope:
         inside = self.fit(_model(), self.frame(), n_bootstrap=20)
         assert not inside["msm[aV]"].bootstrap.below_floor
         result = self.fit(_model(weights=self.by_row), self.frame(), n_bootstrap=20)
-        summary = result["msm[aV]"].bootstrap
-        assert (summary.below_floor, summary.cluster_floor) == (True, FEW_CLUSTER_THRESHOLD)
+        estimate = result["msm[aV]"]
+        assert (estimate.bootstrap.below_floor, estimate.bootstrap.cluster_floor) == (False, None)
+        for shown in (estimate, estimate.bootstrap):
+            assert not any(c.code == "few_clusters" for c in shown.cautions)
         assert result.inference_status == UNMEASURED_ESTIMAND_STATUS
         refusal = marginal_bound_refusal(result)
         assert refusal is not None and refusal == marginal_bound_refusal(inside)
@@ -2133,7 +2130,21 @@ class TestThePointModelScope:
             assert warned["a"] == f"{vocabulary.SPARSE_ARM_PROJECTION} {plain}"
         else:
             assert (warned["1"], warned["a"]) == (rows, plain)
-        assert vocabulary.SPARSE_ROWS in " ".join(str(result.summary()).split())
+        estimate = result["msm[1]"]
+        finding = next(c for c in estimate.cautions if c.code == "few_rows")
+        assert finding.count is not None and finding.line is not None
+        assert finding.count < finding.line
+        text = result.summary().note("interval_assumptions").text
+        worst = min(
+            c.count
+            for e in result.estimates.values()
+            for c in e.cautions
+            if c.code == "few_rows" and c.where == e.name and c.count is not None
+        )
+        assert any(
+            "msm[1]" in line and f"{worst:,.0f} effective rows" in line
+            for line in text.splitlines()
+        )
 
     def test_a_coefficient_below_its_entry_keeps_the_sparse_warning(
         self, monkeypatch: pytest.MonkeyPatch
@@ -2376,17 +2387,21 @@ class TestTheDerivedEstimates:
         assert ratio.inference == UNMEASURED_ESTIMAND_STATUS
         assert ratio.floor_reason == DERIVED
 
-    def test_the_bootstrap_carries_the_label(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    @pytest.mark.parametrize("clusters", [19, 20])
+    def test_the_bootstrap_carries_the_cluster_reading(
+        self, monkeypatch: pytest.MonkeyPatch, clusters: int
+    ) -> None:
         ship_point(monkeypatch, {("tmle_in_sample", "arm_mean"): 6})
         result = point_fit(
-            "tmle_in_sample_known", 8, estimands=("ate", "ey0", "ey1"), n_bootstrap=20
+            "tmle_in_sample_known", clusters, estimands=("ate", "ey0", "ey1"), n_bootstrap=20
         )
-        assert not result["ey1"].bootstrap.below_floor
         derived = result.contrast(lambda x: x[0] - x[1], ["ey1", "ey0"])
-        assert (derived.bootstrap.below_floor, derived.bootstrap.cluster_floor) == (
-            True,
-            FEW_CLUSTER_THRESHOLD,
-        )
+        for item in (result["ey1"], derived):
+            assert (item.bootstrap.below_floor, item.bootstrap.cluster_floor) == (False, None)
+            for shown in (item, item.bootstrap):
+                assert {c.count for c in shown.cautions if c.code == "few_clusters"} == (
+                    {19} if clusters == 19 else set()
+                )
 
     def test_a_derived_estimate_of_a_derived_estimate_keeps_the_label(self) -> None:
         from cleverly.inference.results import derived_floor

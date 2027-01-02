@@ -893,13 +893,12 @@ def test_a_rule_few_rows_follow_is_labelled_on_its_own_followers(
     that follow any rule of the fit would pass ``none``'s value unlabelled."""
     # The check for a level with one outcome value comes first (test_constant_level.py).
     monkeypatch.setattr(TMLE, "_check_levels", False)
-    from cleverly._summary import vocabulary
 
     fit = _level_fit(_following(12), _following(0, "none"), Static(0, name="ctrl"))
     few = fit["ey_regime[few]"]
     assert few.inference == SPARSE_ARM_STATUS and few.support.label == "experimental"
     assert "rows that follow the rule at the intermediate level" in few.support.reason
-    assert vocabulary.SPARSE_RULE_UNCORRECTED in fit.summary().note("experimental").text
+    assert "effective rows" in fit.summary().note("interval_assumptions").text
     assert fit["ey_regime[none]"].inference == SPARSE_ARM_STATUS
     assert fit["ey_regime[ctrl]"].inference != SPARSE_ARM_STATUS
 

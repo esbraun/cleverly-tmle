@@ -1,8 +1,8 @@
 # Read cleverly's output
 
 Every tutorial prints the same three kinds of output: the study description, the summary of the
-causal question, and the summary of an estimate. This page reads each one, and the support label
-that says whether a simulation study has checked an estimate's interval.
+causal question, and the summary of an estimate. Read the
+[cautions](#cautions) and assumptions under the table first.
 [Confidence intervals](inference.md) covers how the intervals are built, and [use and save a
 result](results-assessment.md) covers the result object in code.
 
@@ -128,18 +128,13 @@ Adjusted for:  discharge_risk,
 Method:        targeted maximum
                likelihood (TMLE)
 ==============================================================================
-      estimate   std. error           95% CI    p-value   support
+      estimate   std. error           95% CI    p-value
 ------------------------------------------------------------------------------
-ate      1.513        0.046   [1.422, 1.604]    <0.0001   experimental
+ate      1.513        0.046   [1.422, 1.604]    <0.0001
 ==============================================================================
 Notes:
-[1] This fit has a feature the validation study of its kind does not cover, so
-    cleverly marks ate experimental. ate: No outcome bounds were declared.
-    Rare costs or other extreme outcomes may be absent from this sample. The
-    interval can miss the target even when observed skew is small. Check the
-    outcome tails against independent evidence before relying on this
-    interval. The numbers are computed as for a validated fit; read the
-    interval with more caution. The full summary gives the reason.
+[1] Assumptions: No outcome bounds were declared. Unseen extreme values can
+    make the interval miss.
 [2] The interval of ate is widened on the side where a skewed outcome makes
     misses more likely, so it need not be centred on the estimate. Its t
     distribution has 250 or more degrees of freedom, so it is close to the
@@ -156,7 +151,7 @@ the true effect. This approximation needs accurate enough models and enough data
 to represent extreme scores.
 
 In words a manager can follow: offering navigation raised the mean score by about 1.5 points, and
-the experimental interval runs from 1.42 to 1.60 points. That sentence is causal only if
+the interval runs from 1.42 to 1.60 points. That sentence is causal only if
 the adjusted covariates include everything that drove both the offer and the score, and no data can
 check that. [Sensitivity analysis](sensitivity.md) asks how strong a missing one would have to be.
 
@@ -173,11 +168,11 @@ they got.
 while they stay narrow: at most one column in the outcome model for every 50 rows and, for a
 yes-or-no outcome, for every 12.5 events (or non-events, if they are rarer). A wider model
 partly fits the noise in its own rows, so its errors look smaller than they are and the interval
-comes out too narrow. The estimate then reads `experimental`, and the reason gives both counts. A
+comes out too narrow. Compare the number of columns with both counts. A
 treatment decided more than once has [fewer rows to count](longitudinal-plans.md#count-the-rows-behind-each-plan).
 
 With flexible models, such as random forests, boosting or the default library, fitting on
-every row can make the interval too narrow, so the estimate then reads `experimental`. For those, keep the default,
+every row can make the interval too narrow. Keep the default,
 cross-fitting: each row's predictions come from models trained without that row, like out-of-fold
 predictions in cross-validation. A cross-fitted continuous outcome needs the range its values can
 take by how it is measured, such as `q_bounds=(0, 100)` for a 0-to-100 score, passed to
@@ -188,10 +183,10 @@ The `Probability limits` cap each predicted chance, so that no patient gets an e
 the cap changes some patients' weights, a note says so; no such note prints here, so the cap changed
 no patient.
 
-Numbered notes follow the table, and they appear only when something changes how to read a number,
-with any warning first. The quickstart's first note explains why the interval is experimental.
-The second describes how skew affects its width. A note can also say that a row has no interval
-and why: where the effective number of clusters is the reason, the note gives that number. On the value
+The assumptions note explains why the quickstart score needs care.
+“No outcome bounds were declared. Unseen extreme values can make the interval miss.”
+Another note describes how skew affects the width. When the fit withholds an interval,
+look for the reason and the effective number of clusters below the table. On the value
 of the best possible rule, a note gives what the interval adds for the gap between the learned rules
 and the best rule, and the share of rows that are unsettled: the folds disagree so much there that
 the rule could go either way ([learned rules](learned-rules.md#learned-treatment-rules)). A `df`
@@ -233,8 +228,7 @@ If the control group costs nothing by design, the treated mean and the average e
 are equal. Use the treated mean's interval if the fit reports one. A sample with zero
 control costs alone cannot justify this step. See [rare outcomes](inference.md#when-rare-outcomes-are-missing).
 
-A `support` column appears when an estimate is `experimental`, and a note below the table says
-why. [Read the support label](#read-the-support-label) explains the two labels.
+Read the [cautions](#cautions) beside the intervals you plan to use.
 
 The word "licenses" in a warning means "covers". For example, the E-value says how strongly a
 missing confounder would need to be tied to both the treatment and the outcome, if the two links
@@ -256,29 +250,87 @@ fitted and scored on the same rows, that a cap on extreme weights (the inverse c
 some people's weights, or that an
 estimate's interval leans on few rows (`SparseInfluenceWarning`).
 
-### Read the support label
+## Cautions
 
-Every estimate carries a support label, `supported` or `experimental`. For intervals it says whether
-simulation evidence applies under the stated conditions. Coverage is
-the share of intervals that hold the true value across many simulated data sets; a 95% interval
-should cover about 95% of the time. The package keeps a fixed list of the setups its simulation
-studies checked, each one a combination of method, kind of treatment and data, and question. You do
-not request the label, and no argument turns it off.
+Look for a dagger (†) beside an interval. A caution leaves the numbers in place.
+An asterisk (`*`) indicates withheld uncertainty. Report the reason instead of
+calculating limits yourself.
 
-A `supported` label means that a simulation study checked this estimate in a setup like your fit and
-passed. The
-label names the study, and `result["ate"].support.limits` lists any conditions the study set, such
-as the smallest number of rows. Limits may also say which models the study used, as information
-about the study, not as a condition on your fit.
+Before quoting the limits, find the estimate or treatment plan below the table.
+Each caution names the estimates or plans it concerns. It names up to three and counts the
+rest, as in “and 7 more”. If the number differs between them, the line gives the worst
+one, and the export keeps each. For rows, events and clusters, the line also says what
+would have been enough, such as “this note appears below 20”.
 
-An `experimental` label means that the package computes the estimate but makes no coverage claim: no
-study checked this setup, or a stated condition applies, such as too few clusters (groups of related
-rows), fewer clusters than the study drew, clusters more unequal in size than the study drew
-(one cluster much larger than the rest; a study run on equal clusters covers only equal
-clusters), a number of cross-fitting folds the study did not cover, or a correction step that stopped before it solved its equation (`result.diagnostics.score_equations()`
-fails). The label carries the reason. A label belongs to one estimate, so one fit can hold both. On a
-risk curve, the study may have measured
-[some of the fit's estimates and not others](#why-a-difference-can-be-supported-and-its-risks-not).
+Suppose two dose windows on a curve have different numbers of effective rows. This count
+tells you how many equally weighted observations would carry as much information as the
+rows in the window. Unequal weights can make it much smaller than the number of people.
+
+| Dose window | Effective rows | What to report |
+| --- | ---: | --- |
+| Middle | At least 60 | Interval |
+| Upper | 36 | Interval † |
+
+Only the upper window has fewer than 60 effective rows. Its interval may be too narrow.
+Compare it with a wider window, keeping in mind that the wider window averages over more doses.
+
+The summary explains what happened in words. It rounds counts of people, rows,
+events and clusters to whole numbers. The export keeps the exact counts.
+Here is how to act on each kind of caution.
+
+- **Thin data**. Check the count by group, visit or fold.
+  Few events, non-events or independent groups may decide the estimate.
+  Even in a large sample, a few rows can account for most of the variance.
+  If a group of 240 people makes up 4% of the population and you expect only
+  one treated person in that group, a different effect there can make the interval miss.
+  Compare with an estimate for people who could receive either option.
+  For rare treatment levels, merge them or choose a population with more of them, if
+  that still answers your question. For a dose window, try a wider one. For a plan that
+  few people follow, compare with a plan that more people follow.
+- **Fit setting**. When the models predict their own training rows,
+  try cross-fitting. If the limits on treatment chances could shift the estimate by
+  1.1 standard errors, refit with different limits and compare. If the fit treats
+  estimated weights as known, the interval can be too narrow or too wide. Use `CoverageStudy` to examine the effect of estimating them.
+- **Unfinished calculation**. A step stopped short, had no finite
+  solution or left numerical error out of the interval. A remaining score of 0.02
+  standard errors tells you how far the calculation fell short. Check the named
+  step before using the limits.
+- **Gap in theory**. No count settles this question. Treat the marked
+  uncertainty as exploratory. This applies to the value of a learned or optimal rule
+  and comparisons with it, and to the working model used by adaptive TMLE with external
+  data. For a bootstrap after cross-fitting or an in-sample continuous-time fit, read the
+  mark on the bootstrap column. For Benjamini-Hochberg adjustments it belongs to the
+  adjusted p-values.
+
+With no caution, the counts `cleverly` could check are on the safe side of their cutoffs.
+Read the assumptions below the table even when there is no dagger. One note groups
+the assumptions and says which checks the fit could not make. A missing check alone
+gets no dagger. There is no guarantee that a 95% interval will contain the truth
+in 95 out of 100 samples.
+For example, with [no declared outcome bounds](inference.md#when-rare-outcomes-are-missing),
+a sample can miss rare large bills even if none of the bills you see stands out.
+
+To find the windows with few effective rows in an [export](results-assessment.md),
+look for `few_rows` in `cautions`. In `caution_counts`, find the record with that
+`code` and window (`where`). Compare the effective row count (`count`) with its
+cutoff (`line`). For checks that concern part of the population, `share` gives
+the fraction affected. The group or plan in `where` uses the label from your data or
+plan. When `non_events` is true, the count is of people without the event.
+For a constant outcome where the fit restored the interval, `level_outcome` gives
+the outcome value and the number of units in that group. A withheld interval
+shows only its reason. The export keeps the findings.
+
+A ratio, contrast, band or bootstrap carries the cautions of the estimates it uses.
+For a band, bootstrap or adjusted p-value, the summary refers back to shared
+cautions and spells out any additional concerns.
+A median over repeated splits reports a reason when it occurs in at least half the splits with intervals.
+One check is stricter: an estimate reports `few_events` as soon as one split had fewer than 10
+events or non-events when its predictions were adjusted. A contrast you take from it later follows
+the rule of half the splits, so it can lack that caution.
+
+If the summary suggests `result.check_interval()`, use it to
+[check the interval on data like yours](inference.md#check-the-interval-on-data-like-yours).
+It cannot clear a caution.
 
 For a difference between policies, read the reason before interpreting the interval.
 The fit can [flag the difference](inference.md#when-a-policy-difference-gets-a-flag)
@@ -286,19 +338,13 @@ when few people who matter most to the comparison show both outcomes.
 A median over repeated splits includes each split's own variance. A flag warns
 that few outcomes decide the comparison, even after the interval widens.
 
-The quickstart's `ate` reads `experimental` because the score has
-[no declared bounds](inference.md#when-rare-outcomes-are-missing).
+## Go deeper
 
-The number of folds counts because it sets how many rows each model learns from. With the default
-report, where all held-out rows are corrected together, a fit needs at least as many folds as the
-study used. More folds are fine: each model then learns from more rows. Two settings need the
-study's number exactly: `fold_evaluation=True`, which scores each fold on its own, and `repeats=`,
-which splits the data several times. cleverly reads the number of folds the split really has, which
-is lower than you asked for when there are few groups of related rows. Most studies used 10 folds,
-the default, so a fit with 5 or fewer often reads `experimental`, and the reason gives both numbers.
-[The technical
-reference](../technical-reference/cv-tmle.md#the-fold-count-in-the-support-label) gives the rule for
-each setting.
+### How much data goes into each fit?
+
+With `fold_evaluation=True`, check the rows in each fold separately. With related
+rows the split can have fewer folds than you requested. Check the actual number of
+folds for each split when you use `repeats=`.
 
 The main estimators refuse a single split into two, three or four folds. With two, each model learns
 from half the rows, and the answer can
@@ -310,141 +356,76 @@ default of ten when you can.
 For example, the [derivative collaborative TMLE study](../technical-reference/method-evidence/ctmle-derivative.md#theory-properties)
 checked the average treatment effect with two treatment options. With three options it checked
 only the second minus the first, in the order the fit uses. If the order is 0, 1, 2, the
-difference in risk between 1 and 0 can be `supported` while 2 versus 0 is `experimental`.
-Adding each option's risk, a risk ratio or an odds ratio leaves the difference's label
-unchanged. Those extra estimates are `experimental`.
+difference in risk between 1 and 0 was studied. The study did not check 2 versus 0 or the ratios.
 
 Check the note for a second reason. If [too few observations carry most of the weight](../technical-reference/inference.md#arm-leverage-correction)
-for either option, the interval for the difference is `experimental` even when the study
-checked that comparison.
+for either option, the difference can have a wide interval.
 
-Read a bootstrap interval's own label in `estimate.bootstrap.support.label`.
-For a [two-sided percentile interval](../technical-reference/inference.md#bootstrap), a covered fit
-also needs 95% confidence and 200 usable refits out of exactly 200 requested.
+For the [percentile interval](../technical-reference/inference.md#bootstrap), the study
+used 95% confidence and 200 usable refits out of exactly 200 requested.
 Compare `bootstrap_n_usable` with `bootstrap_n_requested` in `result.to_frame()`.
 Even if `bootstrap_n_failed` is zero, a refit can lack a finite value for this estimate.
-Read `bootstrap_support_reason` for the explanation.
-
-An `experimental` bootstrap can still show an interval beside a `supported` usual interval.
+Read the cautions for the bootstrap separately from those for the usual interval.
 If the table says `percentile range (diagnostic)`, use the range to describe how much the
 refits vary. It gives no confidence limits for the effect.
 
 You choose and [validate the models](../technical-reference/nuisance-learners.md#checks-of-one-fits-learners)
-for the outcome and treatment. A `supported` label does not certify them. The interval assumes
-their predictions get close to the truth fast enough as the sample grows.
-The reason of a `supported` interval from most methods says so and points to `result.assess()`,
-whose checks include how well those models predict rows they were not fitted on. A model that
-predicts poorly can make a `supported` interval wrong. [Choosing and checking
+for the outcome and treatment. The interval assumes their predictions get close
+to the truth fast enough as the sample grows. Use `result.assess()` to check
+predictions on rows the models did not see. [Choosing and checking
 learners](methods-learners.md#choosing-and-checking-learners) lists the checks.
 
-An `experimental` label does not mean the estimate is wrong. Report the reason
-alongside the interval. For example, "A study measured this method on a bounded score.
-For our costs, the sample might omit rare large payments." [Run a coverage study of your
-own setup](inference.md#run-a-coverage-study-of-your-own-setup) shows how to check it yourself. A `supported`
-label says how the interval behaved in simulations; it does not show that the effect is causal.
+Report the reason alongside the interval. [Run a coverage study of your
+own setup](inference.md#run-a-coverage-study-of-your-own-setup) shows how to check it yourself.
+Compare your design with the [validation grid](../technical-reference/method-evidence/validation-grid.md).
 
-Read the label with `result["ate"].support.label`, or in the `support` column of
-`result.to_frame()`. The summary adds a `support` column when any estimate is experimental.
-Even a supported interval can carry a note about what it assumes: the possible outcome values, or,
-with clusters, that the sample holds enough of [every kind of cluster that
-matters](inference.md#kinds-of-clusters-the-sample-can-miss). [Where the label appears](#where-the-label-appears) lists every place, and the
-[validation grid](../technical-reference/method-evidence/validation-grid.md) lists the studies
-behind the labels.
+### What did the study measure?
 
-## Go deeper
-
-### Where the label appears
-
-| place | what it shows |
-| --- | --- |
-| `repr(estimate)` | `experimental` for an experimental estimate and a short reminder of a condition: `binary only`, `true bounds` or `rare costs` for the outcome, `see cluster note` for an interval with clusters, and `one-sided rule` or `one treatment for all` for the value of the best rule |
-| `result.summary()` | a `support` column, only when an estimate is experimental, and an `experimental` note below the table that says in plain words why. `summary(detail="full")` prints each reason under Settings. With clusters, a `cluster_population` note gives the number of clusters behind each interval. For a learned plan, the note about dependence between folds gives the standard error without that addition when it increases the interval. For a learned rule that gives nearly every row the same treatment, a `one_sided_rule` warning says that its value may look too good, and a `one_treatment_rule` note marks a rule that treats all rows alike |
-| `estimate.support` | a `Support` record with `label`, `reason`, `evidence`, `row` (the support entry) and `limits` |
-| `estimate.to_dict()` and `result.to_frame()` | `support` on every row. An experimental row adds `support_reason` and `support_evidence`. A supported row with a condition on the outcome, on the clusters or on a rule the fit learned also includes `support_reason`. A row with limits adds `support_limits` |
-| `estimate.bootstrap.support` and `bootstrap_support` | the label of the percentile interval, which a support entry can cover apart from the usual interval built from the standard error (the Wald interval) |
-| `result.simultaneous.support` | the label of the band that covers several estimates at once. It can read `experimental` where every estimate reads `supported` |
-| `simultaneous_support` in `result.to_frame()`, `band_support` in the dose-response table, `curve()` tables and `TargetingCurve.to_frame()` | the same band label, beside the band's limits. `_reason`, `_evidence` and `_limits` columns follow it |
-| `result.config.support_key` | the key that matched the fit to a support entry. `result.save()` and `cleverly.load()` keep it with every label |
-
-The `evidence` of a `supported` estimate holds the short names of its studies. The `evidence` of an
-experimental estimate can hold the ids of the [roadmap](../roadmap.md) items, such as `X54`, that would
-supply the missing evidence. Read `estimate.support.row` to see the matched entry. In the quickstart
-it is `T01.continuous`, and `estimate.support.reason` explains why the study does not settle
-whether the interval covers the effect for a score with no declared range.
-
-### Why a difference can be supported and its risks not
+For a new fit, read the [cautions](#cautions) and check the assumptions about the population.
 
 A fit with several treatment decisions, or of [event risks over time](survival.md), reports each
 plan's result and the difference between plans, at every check time. Many simulation studies
-measured only some of these, often the difference at the last check. On such a fit the difference
-reads `supported` and the two risks it is built from read `experimental`. The difference does not
-vouch for the risks: a bias that both plans share cancels when one is subtracted from the other, and
+measured only some of these, often the difference at the last check. A bias
+that both plans share cancels when one is subtracted from the other, and
 stays in each risk. A one-time treatment fitted with both `targeting_scheme="fold"` and
 `fold_evaluation=True` reads the same way: only the difference between the treatments was measured.
 
-The label compares each risk or difference with what the study measured: the plans, the kind of
-event and the check time. Plans are matched by what they do, not by the names you give them, so
-"always treat" under any name matches the study's plan that always treats. A few rules decide the
-close cases.
-
-- `a - b` reads as `b - a` does, because reversing a difference only flips its sign. A ratio
-  reads the same in either direction too.
-- A check time between two that the study measured counts as measured. One before the first or
-  after the last does not.
-- A plan that reads the data, such as "treat if the score is high", matches the study's plan of the
-  same kind, whatever column it reads. The label's `limits` name the plan that the study used.
-- When a fit reports no interval, the label describes the estimate itself, which can still read
-  `supported`.
-
-For [structural nested mean models](../technical-reference/structural-dynamic-effects.md#support-label),
-the study must have checked each requested plan mean or difference for it to read `supported`.
-For example, with three yes/no decisions, the gain from always treating versus never treating
-can read `supported` while the mean under always treating reads `experimental`. For the
-individual effect coefficients and the reference mean (`ey_reference`, the mean under never
-treating), the label still describes the fit setup alone.
-
-Read `estimate.support.reason` for the alternatives the study checked or look up
-[what each study measured](../technical-reference/longitudinal-tmle.md#which-estimates-a-support-row-covers).
+Check the plans, kind of event and check time in
+[the study](../technical-reference/longitudinal-tmle.md). For example, with three
+yes/no decisions, the study may have checked the gain from always treating versus
+never treating without checking the mean under always treating.
 
 The same comparison applies to some fits of a one-time treatment with a yes/no outcome and no
 cross-fitting. These include `TMLE` or `DRTMLE` when both the treatment and the outcome are [missing
 for some rows](data-design.md#missing-outcomes-and-missing-treatments), and `DRTMLE` with two arms
 when only the outcome is missing and the treatment was not randomized. Such a fit reports each arm's
 average outcome, the differences and the ratios, and studies measured each of these. A comparison
-that you build yourself with `result.contrast(...)` is experimental there. Request the difference by
-name instead, with `ATE()`.
+that you build yourself with `result.contrast(...)` may answer a different question. Request the difference with `ATE()`.
 
-### Labels of ratios and other derived estimates
+#### Read the `support` label
+
+An older report may include a `support` column. Look up the comparison in the
+study itself before using that label to describe what the study measured.
+
+### Ratios and other derived estimates
 
 For a risk ratio of two fixed treatment levels, few people without the outcome in
 one group can make one end of the interval too short. The summary says when the
-interval widens that end. The estimate, standard error and support label stay the
-same. A supported comparison can still miss the true ratio too often in small groups.
+interval widens that end. The estimate and standard error stay the same.
 
 In `interval_scale`, `log_skew_t` means the interval allows for skew on the log
 scale before returning to a ratio. A transform name followed by `_skew_t` means
 the same adjustment on that scale. The attributable risk and fraction use `skew_t`
 on their own scales when the two means share rows and no separate reference applies.
 
-For a treatment given once, check the label on the comparison itself. Two risks can both
-read `supported` while their ratio reads `experimental`. A study must have checked that ratio
-for the same treatment groups and the same way of building the interval. For example, the
+Check which ratio the study measured and how it built the interval. The
 [binary outcome study](../technical-reference/method-evidence/canonical-point-treatment-tmle.md)
 checked risk and odds ratios with 95% intervals built on the log scale.
 
 Use [the fitted average effect or the built-in ratio](inference.md#ratios-differences-and-tests-of-estimates)
-when it answers your question. A function you pass to `result.contrast()` reads `experimental`,
-even if it reproduces a measured result on your data. Read `estimate.support.reason` for the
-gap and each input's `support.evidence` for the studies behind that input. The
-[bootstrap interval](inference.md#change-the-level-or-add-a-bootstrap) has its own label.
-
-For a fit with several treatment decisions or
-[risks over time](../technical-reference/longitudinal-tmle.md#which-estimates-a-support-row-covers),
-the study must have measured the ratio itself. A ratio checked at the last visit can read
-`supported` there even when the two risks alone read `experimental`. To compare two plans,
-name one as `reference=` when you fit. A function you pass to `contrast()` on such a fit
-reads `experimental`.
+when it answers your question. Check each input and read the
+[bootstrap interval](inference.md#change-the-level-or-add-a-bootstrap) separately.
+To compare two plans, name one as `reference=` when you fit.
 
 A restricted mean is the average time free of the event up to a set horizon. A mean read
-from a grid of visit times and a difference of two plans' means have separate support
-entries. A study that checked the difference need not have checked either mean alone.
+from a grid of visit times and a difference of two plans' means are separate questions.

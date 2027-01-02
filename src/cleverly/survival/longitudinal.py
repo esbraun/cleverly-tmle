@@ -24,10 +24,8 @@ baseline node every term of :math:`P_n D^*` is solved.
 
 Each estimate reads the influence-curve variance :math:`P_n \hat D^2` (display (27)); the
 switched variance of the baseline engine does not carry over, because the covariate term's
-predictable variation needs the law of :math:`L(s)` the method avoids.  A risk or risk
-difference reads supported inside the configuration the registered study
-``continuous-time-longitudinal`` measures
-(:func:`~cleverly.survival.longitudinal_result.continuous_longitudinal_support`).
+predictable variation needs the law of :math:`L(s)` the method avoids. The study
+``continuous-time-longitudinal`` measures risks and risk differences.
 """
 
 from __future__ import annotations
@@ -766,8 +764,6 @@ class ContinuousLongitudinalTMLE:
         ('never', 'always')
         >>> list(fit)[:2]
         ['risk_regimen[never @ t=2]', 'risk_regimen[never @ t=6]']
-        >>> fit["risk_regimen[always @ t=2]"].support.label
-        'experimental'
     """
 
     #: The targeting walk is priced apart from the learner slots, so every fit is cost-checked
@@ -2380,7 +2376,7 @@ class _Fit:
                 f"The initial hazard fits put a combined jump of one or more at {death_rows} "
                 f"node rows' death cells and a visit jump of one or more at {visit_rows} node "
                 "rows where some unit at risk did not visit; the engine bounded each at "
-                f"1 - {_chunked.JUMP_BOUND:g} and the fit's estimates read experimental.",
+                f"1 - {_chunked.JUMP_BOUND:g} to keep the jump below one.",
                 PositivityWarning,
             )
         if not converged:
@@ -2679,8 +2675,7 @@ class _Fit:
                 _warn(
                     f"{count} units follow regime {regime.label!r} at every decision visit and "
                     f"are at risk at the last target time {_t(last)}, fewer than {FEW_FOLLOWERS}: "
-                    "their inverse weights are large, and the regime's estimates read "
-                    "experimental.",
+                    "their inverse weights are large and their intervals can be too narrow.",
                     UserWarning,
                 )
         return tuple(out)

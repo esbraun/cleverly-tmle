@@ -404,16 +404,16 @@ def check_stored() -> None:
     assert interval_13 and float(interval_13[2].rstrip("]")) < 0
     assert "read it as descriptive" in bounds
 
-    # Dose: four rows, every one experimental with an interval below zero; the declared pooling
+    # Dose: four intervals below zero. The declared pooling
     # rule (df of 30 or more and moves of at most 0.5 standard errors) keeps four levels.
     dose = stored_output(NOTEBOOK, "dose")
     dose_rows = re.findall(
-        r"(?m)^(1-5|6-10|11-20|21\+)\s+(-\d+\.\d)\s+\[\s*(-\d+\.\d),\s*(-\d+\.\d)\]\s+(\d+)\s+(\w+)$",
+        r"(?m)^(1-5|6-10|11-20|21\+)\s+(-\d+\.\d)\s+\[\s*(-\d+\.\d),\s*(-\d+\.\d)\]\s+(\d+)$",
         dose,
     )
     assert [row[0] for row in dose_rows] == ["1-5", "6-10", "11-20", "21+"], dose_rows
     for row in dose_rows:
-        assert float(row[3]) < 0 and row[5] == "experimental" and int(row[4]) >= 30, row
+        assert float(row[3]) < 0 and int(row[4]) >= 30, row
     moves_in_se = [
         float(value) for value in re.findall(r"(?m)^0\.00\d+\s+\S+\s+\S+\s+(-?\d\.\d+)$", dose)
     ]

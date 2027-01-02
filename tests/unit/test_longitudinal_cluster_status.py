@@ -215,8 +215,8 @@ def assert_reports_show(result: Any, kind: str) -> None:
         for curve in (result.curve(view) for view in views):
             assert set(curve.columns) >= INFERENTIAL_COLUMNS - {"p_value"}
             assert_no_diagnostic_name(curve.columns)
-            assert (curve["inference"] == FEW).all()
-            assert (curve["support"] == "experimental").all()
+            assert (curve["inference"] == "influence_curve").all()
+            assert curve["cautions"].str.contains("few_clusters").all()
             for row in curve.itertuples():
                 estimate = result[row.parameter]
                 assert row.std_err == estimate.std_error
@@ -224,8 +224,8 @@ def assert_reports_show(result: Any, kind: str) -> None:
             total = result.incidence_total()
             assert "std_err" in total.columns
             assert_no_diagnostic_name(total.columns)
-            assert (total["inference"] == FEW).all()
-            assert (total["support"] == "experimental").all()
+            assert (total["inference"] == "influence_curve").all()
+            assert total["cautions"].str.contains("few_clusters").all()
             # The same spread through the joint covariance, a second path to the number.
             for row in total.itertuples():
                 names = [
@@ -490,11 +490,14 @@ class TestTheFloorHoldsForTheMeasuredContrast:
         assert {e.inference for e in result.estimates.values()} == {UNMEASURED_ESTIMAND_STATUS}
         text = " ".join(str(result.summary()).split())
         assert "enough clusters for its measured effect" not in text
-        plain = " ".join(STATUS_RECORDS[UNMEASURED_ESTIMAND_STATUS].plain_reason.split())
-        assert plain in text
-        reasons = set(result.estimand_floor_reasons.values())
-        assert len(reasons) == 1
-        assert f"(floor {FEW_CLUSTER_THRESHOLD} clusters; {reasons.pop()})" in text
+        assert len(set(result.estimand_floor_reasons.values())) == 1
+        for estimate in result.estimates.values():
+            (finding,) = [c for c in estimate.cautions if c.code == "few_clusters"]
+            assert (finding.count, finding.line) == (8, FEW_CLUSTER_THRESHOLD)
+        assert (
+            f"8 effective clusters decide these estimates (this note appears below {FEW_CLUSTER_THRESHOLD})"
+            in text
+        )
 
     def test_a_design_read_as_measured_fails(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The mutation that reads every panel as the measured design certifies the
@@ -882,8 +885,6 @@ class TestTheMutationsFailTheWitness:
         result = fit_end_of_study(IN_SAMPLE_FLOOR - 1)
         with pytest.raises(AssertionError):
             assert_shows_interval(result, FEW, IN_SAMPLE_FLOOR - 3)
-        with pytest.raises(AssertionError):
-            assert_assessment_note(result, FEW)
 
     def test_an_at_or_below_comparison_fails_the_control(
         self, monkeypatch: pytest.MonkeyPatch

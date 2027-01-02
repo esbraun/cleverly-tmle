@@ -1,5 +1,7 @@
 # Adaptive TMLE for a trial with external data
 
+Read the [caution](../user-guide/reading-output.md#cautions) on the working-model interval before interpreting it as a trial effect.
+
 ## What this solves
 
 A randomized trial identifies its own treatment effect without bias but with a wide interval when
@@ -407,8 +409,8 @@ index's regularity.
 
 When either trial arm has a single observed outcome value, the effect takes
 `constant_arm_cell_plugin` and has no interval, even if external outcomes vary.
-Otherwise the `atmle` estimate carries the status `working_model_projection`, under the experimental
-label. The interval covers $\Psi_w$ at the working models the fit selected. It covers $\Psi$
+Otherwise the `atmle` interval carries the `experimental` caution.
+It covers $\Psi_w$ at the working models the fit selected. It covers $\Psi$
 when the oracle-approximation condition of Theorem 1 holds (Theorem 2 for the CV form): the
 selected models approximate $\tau_A$ and $\tau_S$ well enough that the working-model bias is
 $o_P(n^{-1/2})$. No data check confirms that condition.
@@ -481,7 +483,7 @@ For a smooth contrast $f$, the delta-method interval targets $f$ of the working-
 projection. For example, doubling the estimate gives an interval for twice the projection.
 Interpreting it for twice the trial effect requires the same oracle-approximation condition
 as the original interval. The data cannot verify that condition. The contrast retains the
-`experimental` label and `working_model_projection` status.
+`experimental` caution.
 
 ## Differences from the published algorithm and the atmle package
 
@@ -542,9 +544,9 @@ blocks the method.
 ## Validation issues special to this method
 
 **Coverage of $\Psi$ rests on a condition no data check confirms.** Every fit carries the
-`working_model_projection` status under the experimental label. The interval covers $\Psi_w$, and
+`experimental` caution. The interval covers $\Psi_w$, and
 covers $\Psi$ only under the oracle-approximation condition ([Inference status](#inference-status)).
-A study can measure coverage of $\Psi$ only on its own laws, so no result moves the label.
+A study can measure coverage of $\Psi$ only on its own laws, so no result closes the theory gap.
 
 **The four diagnostic reports read the stored fit.** `result.assess()` collects `support()`,
 `score_equations()`, `nuisance_models()` and `corrections()`. The model inventory
@@ -599,10 +601,7 @@ The [named exception](method-evidence/adaptive-tmle-selective.md#the-accepted-re
 `tests/studies/evidence/red_cells.py` applies to the bias criterion alone. The rerun at
 `65a9ed7f` for the interval's degrees of freedom (X148-F11) still missed that criterion.
 
-The label of every fit stays
-experimental. No support row covers the method, and a row would not change the label: the
-`working_model_projection` status keeps an estimate experimental inside any row until F40 closes
-(see Inference status).
+Treat the interval as exploratory until F40 closes the gap for the target of interest.
 
 ### Studies
 

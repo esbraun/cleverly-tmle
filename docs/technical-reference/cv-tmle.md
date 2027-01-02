@@ -1,5 +1,7 @@
 # CV-TMLE and cross-fitting
 
+Check the [cautions](../user-guide/reading-output.md#cautions) for the held-out rows when a fold has its own update.
+
 ## What this solves
 
 You want to fit the nuisances with a flexible learner. A gradient-boosted outcome regression and a
@@ -32,7 +34,7 @@ The last condition is the one a *variant* of the estimator can weaken. That vari
 [DR-TMLE](dr-tmle/index.md).
 
 You choose the outcome and treatment learners and are responsible for validating them on
-your data. A support label does not certify either learner. Use the
+your data. Use the
 [learner checks](nuisance-learners.md#checks-of-one-fits-learners) in
 `result.diagnostics.learners()` to assess calibration and compare training and held-out
 performance. These checks cannot establish the product rate.
@@ -154,8 +156,8 @@ fold weights.
 The registered [stratified fold-evaluated study](method-evidence/fold-evaluated-strata.md)
 calibrates the interval of the arm means and the ATE at n = 1,000 with five folds and three strata,
 on a bounded and a binary outcome, rows only and with a known weight. Such a fit with `repeats=1`
-and pointwise intervals reads supported. A regime mean or contrast, `repeats` above 1 and the
-simultaneous band read experimental, because no cell measures them
+and pointwise intervals was measured. No cell measured regime means or contrasts,
+`repeats` above 1 or the simultaneous band
 ([X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata)). The key holds the five folds
 and not the stratum shares, so the row's limits state the measured size: about 17 treated rows per
 stratum-fold. With more folds or smaller strata a validation fold can lose a stratum-arm, and the
@@ -165,12 +167,12 @@ interval of that stratum under-covers, and the stacked stratified fit does alike
 The registered [learned-rule strata study](method-evidence/learned-rule-strata.md) calibrates the
 learned-rule value inside each stratum and marginally under the same construction, with the
 plug-in rule, at n = 1,000 with five folds and three strata, rows only and with a known weight.
-Such a fit with `repeats=1` and pointwise intervals reads supported. The study's laws put a
+Such a fit with `repeats=1` and pointwise intervals was measured. The study's laws put a
 margin at the rule boundary, where the five fold rules disagreed on about 8% (bounded) and 14%
 (binary) of the boundary stratum's rows. With a weaker margin the interval under-covers in every
 stratum, as the unstratified learned-rule fit does on the same draws
 ([F27](../roadmap.md#f27-learned-policy-value-outside-the-published-conditions)). A rule
-learner, `repeats` above 1 and the band with strata read experimental.
+learner, `repeats` above 1 and the band with strata were outside that study.
 
 The omitted-variable bound of a marginal target reads the fit's mixture estimate and curve under
 the feature `fold_evaluated_strata`, which no `ovb_limit` row covers, so its limits print as
@@ -198,7 +200,7 @@ also uses only training rows with positive weight when it infers an edge of the 
 | option | what it changes | is it a different estimator? |
 | --- | --- | --- |
 | `cross_fit=False` | one fold, no splitting. This is ordinary TMLE | **yes**. See [point-treatment TMLE](point-treatment-tmle.md) |
-| `n_folds=` | the outer split count. Default 10. The support key holds the count the split realizes, not this request. See [the fold count in the support label](#the-fold-count-in-the-support-label). For the value of the optimal rule, the [allowance for regret](point-treatment-tmle.md#learned-rules) is unreliable with fewer than 5 folds | no |
+| `n_folds=` | the outer split count. Default 10. Check the count the split realizes, which can differ from this request. See [fold counts in the studies](#the-fold-count-in-the-support-label). For the value of the optimal rule, the [allowance for regret](point-treatment-tmle.md#learned-rules) is unreliable with fewer than 5 folds | no |
 | `split_plan=` | replaces generated outer assignments with a realized plan. See [reusable outer split plans](#reusable-outer-split-plans) for the counts it must match and the rows it is bound to | no |
 | `learner_folds=` | model-selection folds inside an outer training set. Default 5. It reaches the Super Learner `cleverly` builds when you pass no learner. An explicitly supplied `SuperLearner` keeps its own `n_folds` | no |
 | `repeats=` | repeats the outer split, runs a complete estimator per draw, and reports the median over draws with split-adjusted variance. A learned-rule fit reports the mean over draws instead. The value must be at least 1, and a value above 1 requires `cross_fit=True`. The engine raises `ValueError` and `CrossFitting` raises `MethodConfigurationError`, both at construction | no. It is the same estimator over several draws |
@@ -300,8 +302,7 @@ point engine runs that bootstrap as a diagnostic.
 
 With `targeting_scheme="fold"` the interval of an arm mean, or of a difference or ratio of arm means, is
 too narrow when the validation folds hold few rows of an arm. Use `targeting_scheme="pooled"`, the
-default, or fewer folds. These fits read `experimental` where no study covers
-fold targeting, but no status names thin folds.
+default, or fewer folds. Check how many rows decide each fold update (`few_rows`).
 
 Each fold solves its own update on its own rows, so the variance of an arm's residuals shrinks by
 about one over the number of the arm's rows in the fold. The [arm leverage
@@ -355,13 +356,13 @@ estimates, the weighting difference is $O(1/n)$. It is first-order negligible, b
 
 The original pooled, fold-evaluated construction has published support. It remains a separate
 estimator because its fold plug-in and variance law differ. The fold-evaluated arm-indexed fit and
-the stacked natural-course fit of a continuous outcome run under the
-[experimental label](scope-and-refusals.md#experimental-compositions), because no study covers
-their scale transform or their fold law. The
+the stacked natural-course fit of a continuous outcome run as
+[combinations](scope-and-refusals.md#combinations-that-run) whose scale transform or
+fold law no study covers. The
 [X53](../roadmap.md#x53-missing-outcome-cv-tmle-variants) part (e) tracks both follow-ups.
 
 The package refuses fold-specific targeting on the stacked fits. It reports the median over
-repeated splits under the experimental label.
+repeated splits.
 
 Montoya, van der Laan, Skeem and Petersen (2023), Section 3.2, Step 2(c), fit the fold-specific
 update on the validation rows. Zheng and van der Laan (2011), Working Paper 273, choose one pooled
@@ -644,7 +645,7 @@ of the mean squared SE to the variance of the estimates reads 0.90 to 1.39 at 2 
 
 `MINIMUM_FOLD_TRAINING_CLUSTERS` keys the floor by mechanism (4 estimated, 4 known), and a fit
 whose smallest training complement holds fewer positive-mass clusters takes
-`"few_cluster_plugin"`. The whole-fit floor still applies. For the ATE it is 8 effective
+the internal status `"few_cluster_plugin"`. The whole-fit floor still applies. For the ATE it is 8 effective
 clusters, the larger of the counts from which
 [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md) (7) and
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) (8) pass a
@@ -670,7 +671,7 @@ clusters, in the fit or in the stratum an estimate reads, each estimate uses $t$
 $\max(K_{df}-2,1)$ degrees of freedom ($J-2$ at equal masses), and a fold-evaluated estimate uses
 $J-V$ at every count, or the stacked df when it is smaller. An estimate of inverse-propensity arms
 takes the smaller of that and the [degrees of freedom of its arms](inference.md#clustered-arm-estimates),
-at every count. Below the fit's interval floor the fit takes the
+at every count. Below the fit's interval floor the fit takes the internal
 `"few_cluster_plugin"` status. For the ATE the floor is 9 in sample, 9 stacked and 8
 fold-evaluated, the counts from which
 [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md),
@@ -688,7 +689,7 @@ means 15 in sample and stacked and 8 fold-evaluated, the ATT 15 in sample and st
 `"unmeasured_estimand_plugin"` below 40. The floor studies use parametric nuisance learners;
 [`few-cluster-adaptive-learners`](method-evidence/few-cluster-adaptive-learners.md) measures
 stacked `TMLE` with the default learner library at 10, 20 and 40 clusters. A fold-evaluated fit
-with a data-adaptive learner below 40 clusters is not measured and reads experimental.
+with a data-adaptive learner below 40 clusters is not measured.
 [Clusters](inference.md#clusters) gives the rules,
 [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) records the measured limits
 and keeps fits below 4, and
@@ -784,8 +785,8 @@ A learned-rule fit also learns the rule without each pair of folds, $V(V-1)/2$ m
 folds are correlated through the rules they learn from each other's rows. Its variance adds that
 covariance ([learned rules](point-treatment-tmle.md#learned-rules)). Two folds leave no rows outside a pair, so a
 2-fold fit reports the curve's variance. `LearnedRule(fold_covariance=False)`
-does the same at any number of folds. Every learned-rule value reads experimental ([the label](point-treatment-tmle.md#the-label-of-a-learned-rules-value)), and in
-these two cases the reason names the missing covariance.
+does the same at any number of folds. The interval for a learned rule's value is experimental ([the theory gap](point-treatment-tmle.md#the-label-of-a-learned-rules-value)), and in
+these two cases the assumptions name the missing covariance.
 
 A [learned regimen](longitudinal-tmle.md#learned-regimens) weights by fold size.
 Each pair refits the rules, the outcome recursion under those rules and the treatment and
@@ -797,7 +798,7 @@ values of $V$ different fold rules equally, and the pooled ratio would weight th
 which can change the target. The known-regime value
 (`ey_known_regime`) is reported on the same folds, so that its contrast with the learned rule
 (`ate_learned_rule`) differences two estimates of one fold set. All three keep the
-`unequal_clusters` qualifier and the experimental label at unequal sizes. A regime fit without
+same averaging rule at unequal sizes. A regime fit without
 `learned_rule=` and with `cv_evaluation=False` estimates the known-regime value with a pooled
 ratio.
 
@@ -805,14 +806,10 @@ The `fold_evaluated` diagnostic of
 `result.cv_targeting` on a fold-targeted fit with `cv_evaluation=False` also keeps the equal
 average and takes $t_{J-V}$; that fit's headline is the pooled value.
 
-`result.cv_targeting` holds two estimators, and the evidence label belongs to the one that the
-result reports, which its `headline` field names. The estimates of the other report read
-`experimental` on every fit. The estimates of the named report have the points of the result. They
-lack the
+`result.cv_targeting` holds two estimators. Its `headline` field names the one whose
+points appear in the result. The estimates in that report lack the
 [arm leverage correction](inference.md#arm-leverage-correction), so their intervals can be narrower than
-the interval of the result. None of them reads `supported` where the result's estimate is
-experimental. `cv_targeting.to_frame()` shows both labels, and
-`tests/unit/test_fold_targeted_support.py` checks them.
+the interval of the result. Compare the two reports in `cv_targeting.to_frame()`.
 
 ### The Super Learner inner split
 
@@ -856,21 +853,19 @@ The [validation grid](method-evidence/validation-grid.md) carries their verdicts
 
 ## The fold count in the support label
 
-A registered study measures its cells at one fold count. A cross-fitted fit reads that study's
-support row only where the measurement transfers to its own fold count. The support key therefore
-holds the realized fold count (`split_options` in `src/cleverly/_support.py`), and each
-cross-fitted row holds the count its study ran (`src/cleverly/_support_folds.py`).
+The old label recorded a study setting. Compare the realized number of folds with the count in the study. Training and
+evaluation sample sizes move in opposite directions when the count changes.
 
 | fit | option in the key | a row covers |
 | --- | --- | --- |
 | one split, pooled targeting: stacked CV-TMLE, a longitudinal fit, a blip projection, a single-split structural nested mean fit | `single_split_folds` | its count and every larger one |
 | one split whose folds also target or evaluate the estimate: `cv_evaluation=True` or `targeting_scheme="fold"` | `evaluation_folds` | its count alone |
 | `repeats=` above 1, median over the splits | `outer_folds` and `repeats` | the same `outer_folds`, and at least its `repeats` when that number is odd |
-| `repeats=` above 1, mean over the splits (a learned-rule value) | `outer_folds` and `mean_repeats` | none: every learned-rule value reads `experimental` |
+| `repeats=` above 1, mean over the splits (a learned-rule value) | `outer_folds` and `mean_repeats` | none. Intervals for learned-rule values are experimental |
 | in sample, `cross_fit=False` or one fold | none | not compared |
 
 With pooled targeting each nuisance trains on $n(V-1)/V$ units, so more folds train on more units.
-A measurement at $V$ folds is taken to carry to more under three conditions, which the label does not
+A measurement at $V$ folds is taken to carry to more under three conditions, which the fit cannot
 check:
 
 - the product of the nuisance errors meets the rate condition;
@@ -889,16 +884,16 @@ debiased-learning estimator that solves one pooled moment equation:
 The paper does not know whether deep networks are stable, and it notes that the ordering can fail in
 small samples. It treats no TMLE: the library takes pooled targeting to behave the same way.
 
-So the rule is an asymptotic argument and not a finite-sample guarantee. No support row was measured
+So the rule is an asymptotic argument and not a finite-sample guarantee. No study in this comparison ran
 above ten folds. In the study below, four estimators passed every gate at five folds against ten.
 On one coefficient of `BlipProjection`, two folds covered slightly more often than five (0.925
 against 0.920), while five and ten agreed. Its rows were measured at five and ten folds.
 
 Fewer folds can fail: one two-fold split lost coverage for three longitudinal estimators
 ([one split of two folds](#one-split-of-two-folds)), and for `StructuralNestedMean` on thin cells
-([its support label](structural-dynamic-effects.md#support-label)). Fold evaluation and fold
-targeting also run a step on $n/V$ units, and that number falls as $V$ grows, so neither direction
-is licensed. An even number of splits has no central split, and the median then averages two
+([the study settings](structural-dynamic-effects.md#support-label)). Fold evaluation and fold
+targeting also run a step on $n/V$ units, and that number falls as $V$ grows, so the study cannot justify extrapolating
+in either direction. An even number of splits has no central split, and the median then averages two
 influence curves.
 
 The realized count can be below `n_folds`. The number of units, the number of clusters and the PSUs
@@ -907,13 +902,10 @@ count of its frozen folds, and `TMLE._realized_n_folds` gives it before the draw
 
 The default point-treatment fit covers five folds or more, from the
 [five-fold study](method-evidence/five-fold-cvtmle.md). Many other shipped studies ran 10 folds, the
-default, so a five-fold fit of their configuration reads `experimental`. The reason names both counts: "The fit's split has 5 folds; the nearest row's
-study measured no fewer than 10." The label says that no registered cell measured the fit's fold
-count. It does not say that the interval under-covers.
+default. A five-fold fit then differs from the study. That difference alone does not
+establish undercoverage.
 
-Five labels come from their own functions and not from a support row, and each has its own floor. A
-cross-fitted fit below the floor reads `experimental`, and the reason names both counts. The same
-argument covers more folds, because each of these fits pools its rows.
+For the next five methods, the argument for more folds relies on pooling the rows.
 
 | label | fewest folds | constant |
 | --- | --- | --- |
@@ -923,10 +915,10 @@ argument covers more folds, because each of these fits pools its rows.
 | [a targeting curve](conditional-effects.md) | 10 | `TARGETING_MEASURED_FOLDS` |
 | [an EP curve](conditional-effects.md) | 5 | `EP_MEASURED_FOLDS` |
 
-The [continuous-time survival labels](continuous-time-survival.md) cover the default `n_folds=10`
+The [continuous-time survival studies](continuous-time-survival.md) cover the default `n_folds=10`
 alone, and [`rank_exposures`](validation-methods.md) covers exactly 5 folds.
 
-A row whose cells ran at more than one count takes, for each claim the label makes, the smallest
+A row whose cells ran at more than one count takes, for each claim, the smallest
 count of a passing cell that carries the claim, and then the largest of these over the claims.
 
 The number of splits a frozen refit combines is the number of distinct partitions among its frozen
@@ -1078,7 +1070,7 @@ missing-outcome CV-TMLE can share a limit while differing in finite samples. Eac
 | [stacked point-treatment CV-TMLE at five folds](method-evidence/five-fold-cvtmle.md) | no comparator. Repeats the row above at one five-fold split against known truth, with the default simultaneous band; every gate passes |
 | [clustered point-treatment CV-TMLE](method-evidence/clustered-point-treatment-cv-tmle.md) | comparator-backed, paired against pinned R `lmtp` and `ife` on identical grouped folds, with cluster-calibration evidence and an IID variance control |
 | [fold-evaluated point-treatment CV-TMLE](method-evidence/fold-evaluated-point-treatment-cv-tmle.md) | no comparator pairs a pooled update with fold evaluation, so the study records a zero-row equivalence artifact and rests on accuracy against known truth and on the theory properties |
-| [fold-targeted point-treatment CV-TMLE](method-evidence/fold-targeted-point-treatment-cv-tmle.md) | comparator-backed, paired against Python `zEpid` on identical equal two-fold assignments, where `cleverly`'s equal $1/V$ aggregation equals zEpid's size weighting; all property cells pass, and the report discloses zEpid's `ddof=1` fold variance. It scored the ATE alone, at two folds, so the arm means of such a fit read `experimental` |
+| [fold-targeted point-treatment CV-TMLE](method-evidence/fold-targeted-point-treatment-cv-tmle.md) | comparator-backed, paired against Python `zEpid` on identical equal two-fold assignments, where `cleverly`'s equal $1/V$ aggregation equals zEpid's size weighting; all property cells pass, and the report discloses zEpid's `ddof=1` fold variance. It scored the ATE alone, at two folds, so the arm means of such a fit fall outside that comparison |
 | [repeated point-treatment CV-TMLE](method-evidence/repeated-cross-fitting.md) | exact-truth and repeated-sampling evidence for the median report |
 | [stacked missing-outcome natural-course CV-TMLE](method-evidence/stacked-missing-outcome-natural-course-cvtmle.md) | comparator-backed, paired against the R `tmle` 2.1.1 population-mean path with the same stitched out-of-fold nuisance predictions, plus flexible-learner cross-fit versus in-sample controls |
 | [stacked arm-indexed missing-outcome CV-TMLE](method-evidence/stacked-arm-indexed-missing-outcome-cvtmle.md) | two-arm and three-arm means and contrasts, binary and bounded continuous, comparator-backed and paired against R `tmle` 2.1.1 with the same stitched out-of-fold nuisance predictions, plus calibration, band, union-model, and overfitting cells |
@@ -1116,14 +1108,13 @@ estimators, in a fit and in a refit on frozen splits. The message names `n_folds
 
 `TMLE.retarget` takes the nuisances of one split from the estimator that fitted them.
 It reports that split's estimate, [corrected interval](inference.md#arm-leverage-correction)
-and support label. It refuses a split of two to four folds. A sweep such as
+and cautions. It refuses a split of two to four folds. A sweep such as
 `truncation_curve()` combines all splits before applying the correction, so it can run
 on a repeated fit even when a call on one split would fail.
 
 Pass `conditions=result.config.support_conditions` to retain the fit's preflight findings.
 The default assumes none. If targeting reaches the iteration limit before convergence,
-the call reports `experimental` even when the fit's score check would pass. Check the
-returned fluctuations for other solver failures, which leave the label unchanged.
+check for `not_solved` and inspect the returned fluctuations for other solver failures.
 
 This study did not measure three and four folds. They are refused because they lie between a count that failed and one that
 passed. The refusal also covers the three-fold `TMLE` fit of the
@@ -1138,8 +1129,8 @@ The check reads the realized count, so ten folds over three clusters are refused
   [replicate-weight study](method-evidence/replicate-weight-tmle.md) measured. The three longitudinal estimators are
   refused there, because no study measured them;
 - the subclasses with another correction, such as `CTMLE`, `DRTMLE`, `SurvivalCTMLE`, `SurvivalDRTMLE` and
-  the Riesz estimators. This study did not measure them. A fit below the count that their own studies measured reads
-  `experimental`, and `SurvivalCTMLE` and `SurvivalDRTMLE` take the same split as `LTMLE`;
+  the Riesz estimators. This study did not measure them. `SurvivalCTMLE` and
+  `SurvivalDRTMLE` take the same split as `LTMLE`;
 - the nuisance fits inside an EP curve, a dose-response curve and a blip projection;
 - the refits inside a curve check on part of the clusters, which supply predictions and no interval.
 
@@ -1152,7 +1143,7 @@ two-fold excess over its five coefficients is 0.041, with an upper bound of 0.05
 0.04. The declared draws are used up, so the reading stays *undetermined*, which is no evidence of a loss and none of a
 pass. Two-fold coverage there is 0.925 to 0.942, against 0.919 to 0.947 at ten folds. With the adaptive
 learners of `blip:ad` two folds pass every gate. The fits that its
-[support rows](blip-projections.md#status) cover keep the fold counts of their own studies.
+[study rows](blip-projections.md#status) cover keep the fold counts of their own studies.
 
 **Design.** Each estimator has two deciding cells. A `cs` cell has correctly specified parametric
 nuisances: main-terms logistic models for `TMLE`, and saturated models on a finite two-node law for
@@ -1334,7 +1325,7 @@ Five folds pass for all four, so the refusal names five folds and not a repeated
   error of 18% of fits at ten folds, 26% at five, and 52% to 54% at two.
 - A training half can leave a learner's own cross-validation with one member of a class. One of 20,000 two-fold
   `ltmle:ad` fits (a censoring model) and one of 25,000 `sdr:ad` fits (an outcome regression) stopped with that error.
-- It is a decision study: it decided that a fit on one split of two to four folds is refused. No support row cites it, and a five-fold pass here does
+- It is a decision study: it decided that a fit on one split of two to four folds is refused. No study row cites it, and a five-fold pass here does
   not move a row whose own study ran ten folds.
 
 Keep the default of ten folds.

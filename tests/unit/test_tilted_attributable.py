@@ -43,8 +43,15 @@ def fit(i=0, prob=None, risk=0.05, n=2000, **kw):
 def test_two_successes():
     with warnings.catch_warnings(record=True) as seen:
         warnings.simplefilter("always")
-        result = missingness_tilt(fit(), [-1.0, 0.0, 2.0])
-    assert {w.category.__name__ for w in seen} == {"PositivityWarning", "OutcomeTailWarning"}
+        source = fit()
+        result = missingness_tilt(source, [-1.0, 0.0, 2.0])
+    assert {w.category.__name__ for w in seen} == {"PositivityWarning"}
+    assert {c.code for c in result.cautions} == {
+        c.code for name in result.estimands for c in source[name].cautions
+    }
+    assert set(result.assumptions) == {
+        note for name in result.estimands for note in source[name].assumptions
+    }
     frame = result.to_frame().tail(2)
     assert list(frame.interval_status) == ["targeted", "targeted_descriptive"]
     np.testing.assert_allclose(

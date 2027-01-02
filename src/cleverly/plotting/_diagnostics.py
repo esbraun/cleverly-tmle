@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
+from .. import _cautions as ca
 from .._refusal import RefusalReason
 from ..exceptions import CapabilityError
 from . import _core
@@ -477,9 +478,7 @@ def calibration(
 
     Notes
     -----
-    The figure carries no note text. It draws the fit's models or weights, not an estimate,
-    so it shows no support label: whether an estimate is experimental, with no checked
-    coverage, is in the result's ``summary()``. Read :func:`~cleverly.plotting.notes` on
+    For the model or weight diagnostics, read :func:`~cleverly.plotting.notes` on
     the figure before you publish it. For this plot the notes say the bins are descriptive,
     which predictions they use, and how the slope and intercept are computed. On a
     longitudinal fit they also say which cross-fitting draw and which regimen's outcome
@@ -934,9 +933,7 @@ def learners(
 
     Notes
     -----
-    The figure carries no note text. It draws the fit's models or weights, not an estimate,
-    so it shows no support label: whether an estimate is experimental, with no checked
-    coverage, is in the result's ``summary()``. Read :func:`~cleverly.plotting.notes` on
+    For the model or weight diagnostics, read :func:`~cleverly.plotting.notes` on
     the figure before you publish it. For this plot the notes say the risks are descriptive
     and what the criterion adds to the loss. On a longitudinal fit they also say that the
     weights are averaged over folds, which draw and which regimen's outcome regressions are
@@ -1211,11 +1208,9 @@ def repeats(
 
     Notes
     -----
-    The figure carries no note text. It does not mark an experimental fit or band, one whose
-    interval has no checked coverage because no registered study covers it or a stated
-    condition applies, such as too few clusters: read :func:`~cleverly.plotting.notes` on
+    For cautions and assumptions, read :func:`~cleverly.plotting.notes` on
     the figure before you publish it. For this plot the notes say the points are descriptive
-    and which estimates are experimental.
+    and which estimates carry cautions.
 
     Examples
     --------
@@ -1346,9 +1341,7 @@ class _Replicates:
 def _from_summary(name: str, estimate: Any) -> _Replicates:
     """The fit's own bootstrap summary, under the names its printed summary uses."""
     from .._inference_status import DEFAULT_POINT_INTERVAL_CLUSTERS
-    from .._summary._estimates import additional_support_reason, plain_support_reason
     from .._summary.vocabulary import BOOTSTRAP_DIAGNOSTIC
-    from .._support import stated_support, support_conditions
     from ..inference.influence import (
         BOOTSTRAP_INTERVAL_LABELS,
         bootstrap_diagnostic_reason,
@@ -1367,17 +1360,9 @@ def _from_summary(name: str, estimate: Any) -> _Replicates:
         spread_word, limits_word = "bootstrap SD", f"{kind} range (diagnostic)"
     else:
         spread_word, limits_word = "bootstrap SE", f"{_core.level_text(level)} {kind} interval"
-        if summary.support.label == "experimental":
-            detail = additional_support_reason(summary.support.reason)
-            found.append(f"{name}: the bootstrap interval is experimental. {detail}".strip())
-    stated, reason = stated_support(estimate.support)
-    if reason:
-        found.append(f"{name}: experimental. {plain_support_reason(reason)}")
-    # A condition that the estimate's own reason already gives is not repeated.
-    conditions = dict.fromkeys([*stated, *support_conditions(summary.support.reason)])
-    for text in conditions:
-        if text not in reason:
-            found.append(f"{name}: {text}")
+    found.extend(ca.lines({name: estimate}))
+    if estimate.supplies_inference:
+        found.extend(ca.lines({name + " bootstrap": summary}, above=[estimate], target="bootstrap"))
     return _Replicates(
         np.asarray(summary.draws, dtype=float),
         low,
@@ -1465,7 +1450,7 @@ def bootstrap(
     From a fit the limits, the spread and their names are the fit's own, as its summary
     prints them: the percentile or BCa interval, or a range marked diagnostic when the fit
     withholds the interval, declares its bootstrap a diagnostic or has too few clusters,
-    and the experimental label when no validation study covers the interval. A bare
+    and any cautions for the interval. A bare
     ``BootstrapResult`` draws the percentile limits of its replicates.
 
     Parameters
@@ -1518,12 +1503,9 @@ def bootstrap(
 
     Notes
     -----
-    The figure carries no note text. It does not mark an experimental fit or band, one whose
-    interval has no checked coverage because no registered study covers it or a stated
-    condition applies, such as too few clusters: read :func:`~cleverly.plotting.notes` on
+    For cautions and assumptions, read :func:`~cleverly.plotting.notes` on
     the figure before you publish it. For this plot the notes say the histogram is
-    descriptive, how rows were resampled, and whether the bootstrap interval is
-    experimental.
+    descriptive, how rows were resampled, and whether the bootstrap interval carries a caution.
 
     Examples
     --------
@@ -1997,9 +1979,7 @@ def influence(
 
     Notes
     -----
-    The figure carries no note text. It does not mark an experimental fit or band, one whose
-    interval has no checked coverage because no registered study covers it or a stated
-    condition applies, such as too few clusters: read :func:`~cleverly.plotting.notes` on
+    For cautions and assumptions, read :func:`~cleverly.plotting.notes` on
     the figure before you publish it. For this plot the notes say the curve is descriptive,
     whether influence values are summed within clusters, when the curve is not the
     reported variance, and how many points the line passes through when ``max_points``

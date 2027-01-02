@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pytest
 
 from tests.documents import ROOT
 from tests.unit.tutorial_semantics import assert_protocol_recorded, figure_title
@@ -200,32 +201,43 @@ def _check_assessment(namespace: dict[str, Any]) -> None:
 
 
 def _check_support(namespace: dict[str, Any]) -> None:
-    """Both 30% pairs fall below the floor of 60 and read experimental; the rest are supported."""
+    """Only the two windows at 30% fall below 60 effective rows."""
     support, result, curve = namespace["support"], namespace["result"], namespace["curve"]
     assert curve.support_floor == 60.0
-    low = support[support["low_support"]]
+    low = support[support["kish"] < curve.support_floor]
     assert set(zip(low["bandwidth"], low["dose"], strict=True)) == {(2.5, 30.0), (5.0, 30.0)}
     # "with 34.2 and 27.8 effective rows out of 372 and 671"
     assert (low["kish"] < curve.support_floor).all() and (low["kish"] < low["rows"]).all()
-    assert set(low["status"]) == {"low_dose_support_plugin"}
-    assert set(low["label"]) == {"experimental"}
-    rest = support[~support["low_support"]]
+    assert set(low["status"]) == {"influence_curve"}
+    assert len(low) == 2
+    rest = support[support["kish"] >= curve.support_floor]
     assert len(rest) == 10 and (rest["kish"] >= curve.support_floor).all()
     assert set(rest["status"]) == {"influence_curve"}
-    assert set(rest["label"]) == {"supported"}
-    # "Both pairs at 25% off are such pairs", and the band holds every pair's own interval here.
+    assert len(low) + len(rest) == len(support)
+    # The window count and the curve degrees of freedom describe different pairs.
     few = {
         pair
         for pair, name in zip(curve.pairs, curve.names, strict=True)
         if name in result.few_rows_pairs
     }
-    assert few == {(2.5, 25.0), (5.0, 25.0)}
+    assert few == {(2.5, 30.0), (5.0, 30.0)}
     lean = rest["dose"] == 25.0
     assert (rest.loc[lean, "effective_df"] < 35.0).all()
     assert (rest.loc[~lean, "effective_df"] > 250.0).all()
     assert result.band_shortfalls == ()
     assert result.quadrature_shift < 0.05, "below the level at which the fit warns"
-    assert result.band.support.label == "experimental", "the band holds the flagged pairs"
+    expected = {}
+    for (h, dose), name in zip(curve.pairs, curve.names, strict=True):
+        records = result.estimate(h, dose).cautions
+        if (h, dose) in few:
+            (record,) = records
+            assert (record.code, record.where, record.line) == ("few_rows", name, 60)
+            assert record.count == pytest.approx({2.5: 34.2, 5.0: 27.8}[h], rel=0.03)
+            expected[name] = record
+        else:
+            assert not records
+    assert len(result.band.cautions) == 2
+    assert {c.where: c for c in result.band.cautions} == expected
     assert figure_title(namespace["figure"]) == "Smoothed dose-response curve"
 
 

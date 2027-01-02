@@ -322,7 +322,7 @@ class TestPerArmInSample:
         """At gamma = 1 the set interval is a confidence interval for the estimate itself."""
         result = self._fit(self._frame())
         assert result[estimand].inference == "constant_arm_cell_plugin"
-        with pytest.raises(CapabilityError, match="constant_arm_cell_plugin") as raised:
+        with pytest.raises(CapabilityError, match="single observed outcome value") as raised:
             marginal_sensitivity_bounds(result, gamma=(1.0, 2.0), estimand=estimand)
         assert raised.value.refusal.reason is RefusalReason.INFERENCE_GAP
         # Nonzero witness: the arm that fitted a learner keeps its bounds and interval.
@@ -347,7 +347,7 @@ class TestPerArmInSample:
         )
         result = estimator.fit(self._frame(), outcome="Y", treatment="A").single()
         assert "ate" not in result.estimates
-        with pytest.raises(CapabilityError, match="constant_arm_cell_plugin"):
+        with pytest.raises(CapabilityError, match="single observed outcome value"):
             marginal_sensitivity_bounds(result, gamma=(1.0,), estimand="ate")
 
     @pytest.mark.filterwarnings("ignore::cleverly.exceptions.ConvergenceWarning")

@@ -1,12 +1,13 @@
 # Continuous-time longitudinal TMLE
 
+Check the [cautions](../user-guide/reading-output.md#cautions) for the number of followers and any extrapolated jumps.
+
 `ContinuousLongitudinalTMLE` in `cleverly.survival` estimates the absolute risk of each cause of a
 competing-risks outcome at declared times under a treatment regime, when the treatment and the
 covariates change at visits that fall at irregular, random times. It is the TMLE of Rytgaard,
 Gerds and van der Laan (2022) in continuous time, with no time grid. The registered study
 [continuous-time longitudinal TMLE](method-evidence/continuous-time-longitudinal.md) measures its
-default cross-fitted fit, and a risk or risk difference reads `supported` inside the configuration
-that study measures (see [Labels](#labels)). With a treatment fixed at baseline, use
+default cross-fitted fit for risks and risk differences (see [study conditions](#event-counts-and-study-conditions)). With a treatment fixed at baseline, use
 [continuous-time survival](continuous-time-survival.md); on a time grid, use the
 [longitudinal TMLE](longitudinal-tmle.md#survival-and-competing-risks).
 
@@ -23,7 +24,7 @@ risks are positive, its risk ratio over the reference. Other ratios, including t
 two non-reference regimes, are computed on request. Their default labels start with `derived:`
 when another comparison could have the same name. A custom `ratio(..., name=...)` labels the
 returned estimate only and raises `ValueError` if it names a different stored estimate.
-Reversing a stored risk ratio preserves that pair's support, even with a custom label.
+Reversing a stored risk ratio preserves that pair's cautions, even with a custom label.
 
 ## Data
 
@@ -218,7 +219,7 @@ training rows the design is $x_k$ alone, so the fit reduces to the baseline engi
 A visit jump of one or more is kept at one only at a time where every row at risk whose own
 fitted jump reaches one exits there (a scheduled visit). Elsewhere it is bounded at
 $1 - 10^{-8}$, as a combined death jump of one or more is, with a `PositivityWarning`; the record
-keeps both shares and the estimates name the bound in their label.
+keeps both shares. Check how often the bound applies.
 
 ## Targeting
 
@@ -248,17 +249,22 @@ display (27)) and a Wald interval, on the logit scale for a risk. The switched v
 baseline engine does not carry over: its predictable variation of the covariate term needs the
 law of $L(s)$, which this method does not model. A ratio reads the delta method on the log
 scale. `simultaneous=True` adds a sup-t band over every risk and risk difference. `curve()`, `to_frame()`
-and `to_dict()` carry its limits and its label
+and `to_dict()` carry its limits and its cautions
 ([the band's columns](inference.md#simultaneous-bands)).
 
-## Labels
+## Event counts and study conditions
 
-`continuous_longitudinal_support` labels each estimate. A risk or a risk difference reads
-`supported`, with the evidence `continuous-time-longitudinal`, when every condition below holds.
+A risk or contrast carries `few_events` when fewer than 10 observed events of its
+cause occurred by the target time. The study range of 9.2% to 24.4% describes
+the simulated samples. Crossing either end of that range alone adds no caution.
+
+### Labels
+
+The `continuous-time-longitudinal` study measured risks and risk differences under these conditions.
 The constants are read from the study's committed `floors.csv`, and
 `tests/unit/test_continuous_longitudinal_design.py` checks each against it.
 
-| condition | supported when | constant |
+| condition | study range | constant |
 | --- | --- | --- |
 | nuisances | cross-fitted, with the default settings (`norm`, `g_bounds`, `max_iter`, `step_size`, `tol`, `n_folds`, `learner_folds`, `alpha`); the learners are not read (see below) | `LONGITUDINAL_DEFAULTS` |
 | causes | two | `LONGITUDINAL_CAUSES` |
@@ -271,12 +277,9 @@ The constants are read from the study's committed `floors.csv`, and
 | weight floor | the floor raised at most 0.19% of the weighted cells at risk, the largest share any gated fit saw | `LONGITUDINAL_BOUNDED_SHARE` |
 | jump bounds | the engine bounded no hazard jump and no visit jump | |
 
-Otherwise the estimate reads `experimental`, and the reason names every condition that fails. The
-label does not read the hazard, visit, censoring or treatment learners: the analyst judges them,
-and the study measured the default libraries. Its limits state the double-robustness condition
-and the study's reading with both sides wrong (standardized bias up to 0.84 SD). The ratio,
-smooth contrasts and the band read experimental with reasons of their own: no study measures
-them. The study fits one law, so its limits travel with every label: about two visits per unit
+The study used default learners. Check the double-robustness condition. With both sides
+wrong, standardized bias reached 0.84 SD. No study measured the ratio, smooth contrasts
+or band. The study fits one law with about two visits per unit
 over 30 days, two causes and censoring that depend on the covariate and the treatment, always and
 never treat and one rule, and three target times fitted jointly.
 
@@ -299,7 +302,7 @@ The diagnostics read `record` and refit nothing:
 `cleverly.survival.longitudinal_diagnostics`, and `tests/unit/test_continuous_longitudinal.py`
 checks each against the record.
 
-You choose and validate the learners. A support label does not certify them.
+You choose and validate the learners.
 `result.diagnostics.learners()` runs the calibration slope and a per-visit history test of the
 treatment mechanism on the units deciding at each visit, with no refit; it reads
 `record.treatment_rows`, the decision-visit rows of the treatment model at the largest cap with
@@ -428,8 +431,8 @@ refuses such data and names the first units.
 
 A target time off the grid is refused with the
 nearest grid times named, never moved. The record keeps `resolution` and `treatment_changes`
-beside `dropped_visits`, the summary prints them, and the label's limits gain the line "Coarsened
-times". Coarsening whole-day data to $h = 1$ changes nothing.
+beside `dropped_visits`. The summary reports all three. Coarsening whole-day data
+to $h = 1$ changes nothing.
 
 One draw of the study's law at $n = 4{,}000$ (`sample_ct`, seed 20261219, the X171 audit's
 coarsening probe) shows the size of the change. The

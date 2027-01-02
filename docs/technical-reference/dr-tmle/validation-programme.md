@@ -1,5 +1,7 @@
 # What the validation programme established
 
+A passing study cannot clear the [cautions](../../user-guide/reading-output.md#cautions) on an individual fit.
+
 The active registered [canonical DR-TMLE study](../method-evidence/canonical-dr-tmle.md)
 now adds a theory-first comparison with pinned R `drtmle` on the paper's binary complete-data law.
 Most paired cells establish bounded equivalence, but none establishes the prespecified
@@ -62,11 +64,11 @@ five to twenty quantile pieces showed no clear loss relative to four **with one 
 slot at a time** at 500, 1,000 and 4,000 rows. With twenty pieces in all three regressions
 of an in-sample 1:1 trial at 500 rows and estimated probabilities, only 257 of 300
 nominal 95% ATE intervals covered. The mean SE was 0.734 of the empirical spread.
-All 300 had qualified for support. The four-piece version covered 287 of 300.
+All 300 met the study conditions. The four-piece version covered 287 of 300.
 
 These paired experiments motivate caution, without establishing a safe dimension.
 The [trial fixture](https://github.com/esbraun/cleverly-tmle/blob/main/tests/unit/test_drtmle_flexible.py)
-checks the label on a single draw.
+checks the fit on a single draw.
 
 The same restriction would discard evidence for isolated foldwise regressions.
 At ten folds with estimated probabilities, exploratory coverage was 189/200 for trees

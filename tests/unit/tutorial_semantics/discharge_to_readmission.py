@@ -123,7 +123,7 @@ def _check_first_fit(namespace: dict[str, Any]) -> None:
     }
     assert_protocol_recorded(NOTEBOOK, "protocol", protocol, result)
     assert namespace["design"].grid == (15.0, 30.0, 60.0, 90.0)
-    # "Every row reads experimental (note [1])": the study scored the difference at its last check.
+    # The study scored only the last difference. Keep the internal classifier check.
     for name in result.to_frame()["estimand"]:
         support = result[name].support
         assert support.label == "experimental" and support.row == "G14.continuous_time"
@@ -220,11 +220,7 @@ def _check_teams(namespace: dict[str, Any]) -> None:
 
 
 def _check_few_teams(namespace: dict[str, Any]) -> None:
-    """ "With fewer than 40 teams the interval widens ..., and with very few teams `cleverly`
-    labels it experimental or reports none".  On this contrast the floor is 5 teams, and the
-    t reference starts at 3.  The page's own five-fold method labels 5 teams experimental and
-    refuses 4, which make four folds at most.  In sample, 3 teams are experimental and 2 give no
-    interval."""
+    """Check both the few-team caution and the two limits on fitting."""
     from dataclasses import replace
 
     from cleverly import CausalStudy, CrossFitting, RegimeContrast
@@ -248,8 +244,14 @@ def _check_few_teams(namespace: dict[str, Any]) -> None:
 
     with pytest.raises(MethodConfigurationError, match="one split of 4 folds"):
         first_teams(4, method)
-    for estimate in (first_teams(5, method), first_teams(3, in_sample)):
-        assert estimate.support.label == "experimental" and estimate.std_error > 0
+    for count, chosen in ((5, method), (3, in_sample)):
+        estimate = first_teams(count, chosen)
+        assert estimate.std_error > 0
+        assert estimate.support.label == "experimental"
+        assert estimate.effective_clusters == pytest.approx(count)
+        assert [
+            c.count for c in estimate.cautions if c.code == "few_clusters" and c.where == target
+        ] == ([3] if count == 3 else [])
     with pytest.raises(CapabilityError, match="fewer than 3 effective clusters"):
         first_teams(2, in_sample).std_error  # noqa: B018
 
@@ -267,7 +269,7 @@ def _check_evalue(namespace: dict[str, Any]) -> None:
     # "the missing confounder does not change who leaves follow-up"; "read it as a description".
     assert "does not affect censoring" in bound.note
     assert "read it as descriptive" in str(bound.summary())
-    # "0.714 times ... (95% CI 0.650 to 0.784)"; the ratio "reads `experimental`".
+    # The risk ratio is 0.714 with limits 0.650 and 0.784.
     ratio = namespace["risk_ratio"]
     assert ratio.psi == pytest.approx(bound.risk_ratio, rel=1e-9)
     assert ratio.ci[1] == pytest.approx(bound.risk_ratio_ci[1], rel=1e-9)
@@ -397,7 +399,7 @@ def _check_restricted(namespace: dict[str, Any]) -> None:
         namespace["grid_risks"], namespace["exact_risks"], strict=True
     ):
         assert abs(grid_risk - exact_risk) < 0.001
-    # The hazard fit "cannot fall", agrees to 0.0003, and reads experimental for its options;
+    # The hazard fit cannot fall and agrees to 0.0003.
     # isotonic moves none.
     hazard, both = namespace["hazard_result"], namespace["both"]
     assert float((both["hazard fit"] - both["default"]).abs().max()) == pytest.approx(

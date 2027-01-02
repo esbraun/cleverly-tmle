@@ -227,7 +227,7 @@ def jump_bound_text(
         "event times it reaches one only where the model extrapolates: usually at the unit's "
         "counterfactual arm, for covariates outside the range that arm's units cover. That is "
         f"a positivity signal. The engine scaled each such jump to 1 - {_bound_text()}, "
-        "keeping each cause's share, and the fit's estimates read experimental."
+        "keeping each cause's share. Check how the limit affects the estimate."
     )
     if at_risk:
         text += (
@@ -298,7 +298,7 @@ class ContinuousSurvivalRecord:
         :math:`1 - 10^{-8}`, each cause keeping its share (the jump bound).
         Under a Cox model with distinct event times such a cell is an extrapolation: a unit read
         at its counterfactual arm, or after it left follow-up.  A fit with a nonzero share
-        reads experimental and warns.
+        raises a warning.
     jump_bound_at_risk_share : float
         The share of (unit, arm) pairs, over both arms, with such a cell at the unit's received
         arm while it is at risk, which under a Cox model needs tied event times; the rest of
@@ -783,7 +783,7 @@ class ContinuousSurvivalTMLE:
         and with ``simultaneous=True`` the result adds a studentized bootstrap band over every
         risk and risk difference.  When more than 1% of the refits fail, every bootstrap
         interval is withheld with a :class:`~cleverly.exceptions.ConvergenceWarning`, and the
-        Wald intervals stand.  No bootstrap interval of this engine reads supported.
+        Wald intervals stand. The bootstrap interval carries an experimental caution.
     bootstrap_interval : {"percentile", "bca"}
         The bootstrap interval each estimate carries: the percentile interval of the replicate
         estimates, or the bias-corrected and accelerated interval, with the acceleration read
@@ -2436,6 +2436,10 @@ class ContinuousSurvivalTMLE:
             alpha=self.alpha,
             support=support,
             restricted=restricted,
+            event_shares=initial.shares,
+            jumps=bounded_pairs,
+            solved=result.converged,
+            same_rows=not self.cross_fit and not nuisances_donsker,
             predictable=predictable,
         )
         return estimates, record, covariance

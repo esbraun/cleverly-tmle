@@ -556,6 +556,32 @@ def test_early_group_and_last_level_overlap():
         assert 8 * reference_quantile(0.05) * np.sqrt(amount) >= 5 * 0.975
 
 
+def test_one_restored_level_reading():
+    from tests.unit.test_constant_level import _positive_pair, _transform_fit
+
+    def contrasts(hit):
+        fit = _transform_fit("long", hit)
+        names = _positive_pair(fit)
+        yield next(e for e in fit.estimates.values() if e.scale == "difference")
+        for kind in ("rr", "or"):
+            yield fit.ratio(*names, kind=kind)
+
+    records = []
+    for e in contrasts(True):
+        assert e._restored
+        [record] = [v for v in e.cautions if v.code == "few_events"]
+        assert record.count == 0 and "level 1" in record.where
+        assert "Nobody among the 300" in record.sentence()
+        assert not any("unseen outcomes" in note for note in e.assumptions)
+        records.append(record)
+        assert record not in replace(e, _level_loss=None).cautions
+    assert records[0] == records[1] == records[2]
+    for e in contrasts(False):
+        assert not e._restored and e._added
+        assert "Variance for unseen outcomes was added." in e.assumptions
+        assert records[0] not in e.cautions
+
+
 def _gain(estimates, order, weight):
     from cleverly.inference.results import linear_functional
 
@@ -968,3 +994,29 @@ def test_survival_and_time_lost_are_mirrors(spaced, d):
         gain = r.rmst(a, horizon, versus=b)
         assert gain.ci == (-loss.ci[1], -loss.ci[0])
         assert gain._added == loss._added > 0
+
+
+def test_transformed_pair_keeps_records_without_printing_bootstrap_cautions(spaced):
+    from cleverly import _cautions as ca
+    from cleverly.inference import Transform
+    from cleverly.inference.results import transform_estimate
+
+    result, _ = spaced
+    names = [f"risk_regimen[{plan} @ t=1]" for plan in ("mix", "fixed")]
+    risk = result[names[0]]
+    mark = ca.Caution("thin_data", "few_rows", 8, 10, "arm 1")
+    marked = replace(risk, cautions=(*risk.cautions, mark))
+    result = replace(result, estimates={**result.estimates, names[0]: marked})
+    transform = Transform.range_logit(-1, 1)
+
+    def difference(x):
+        return x[0] - x[1]
+
+    plain = result.contrast(difference, names)
+    assert plain._restored and any(c.level_outcome for c in plain.cautions)
+    direct = result.contrast(difference, names, transform=transform)
+    assert direct.bootstrap is not None and mark in direct.bootstrap.cautions
+    for held in (direct, transform_estimate(plain, transform)):
+        assert not held.supplies_inference
+        assert "8 effective rows" not in " ".join(str(held.summary()).split())
+        assert set(plain.cautions) <= set(held.cautions)

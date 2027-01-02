@@ -73,7 +73,7 @@ MEASURED: dict[str, tuple[str, dict[str, Any]]] = {
 @pytest.mark.parametrize("kind", ["shift+tuned+atoms", "ltmle_tuned_atoms", "ltmle_fitted"])
 def test_an_unmeasured_composition_does_not_read_supported(kind: str) -> None:
     result, _ = _fit(kind)
-    labels = set(result.to_frame()["support"])
+    labels = {e.support.label for e in result.estimates.values()}
     assert "supported" not in labels, labels
 
 
@@ -136,7 +136,7 @@ def test_declared_atoms_at_an_untuned_node_are_keyed() -> None:
         options = dict(key.options)
         assert options["dose_atoms"] is True
         assert options["tuned_cap"] is True and options["tuned_atoms"] is False
-    assert "supported" not in set(result.to_frame()["support"])
+    assert "supported" not in {e.support.label for e in result.estimates.values()}
     for key, other in zip(keys, plain, strict=True):
         assert dict(other.options)["dose_atoms"] is False
         assert {k: v for k, v in key.options if k != "dose_atoms"} == {

@@ -47,7 +47,6 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 import cleverly
 from cleverly import _support
 from cleverly._summary import vocabulary
-from cleverly._summary._estimates import plain_support_reason
 from cleverly._support import UNCLASSIFIED, SupportRow, structural_key
 from cleverly.exceptions import CapabilityError, MethodConfigurationError, RefusalReason
 from cleverly.learners import GLM
@@ -121,7 +120,7 @@ class TestTheStudyRowsCoverTheFit:
     def test_every_estimate_but_an_unscored_difference_is_supported(self, result: Any) -> None:
         _assert_labels(result, "G42.two_nodes", set())
         _assert_zero_plan_is_the_reference(result, "never")
-        assert set(result.to_frame()["support"]) == {"supported"}
+        assert "support" not in result.to_frame()
         mixed = fit(regimens=WITH_LATE)
         _assert_labels(mixed, "G42.two_nodes", {LATE})
         for name, estimate in mixed.estimates.items():
@@ -129,10 +128,8 @@ class TestTheStudyRowsCoverTheFit:
                 "structural-nested-mean",
                 "structural-nested-mean-repeated",
             ), name
-        assert list(mixed.to_frame()["support"]) == [
-            estimate.support.label for estimate in mixed.estimates.values()
-        ]
-        assert LATE in mixed.summary().note("experimental").text
+        assert "support" not in mixed.to_frame()
+        assert "experimental" not in str(mixed.summary())
 
     def test_the_band_is_experimental_because_the_row_licenses_no_band(self, result: Any) -> None:
         assert result.simultaneous is not None
@@ -308,29 +305,25 @@ class TestAnUncoveredFitReadsExperimental:
             assert support is not UNCLASSIFIED
 
     def test_the_repr_and_the_frame_carry_the_label(self, uncovered: Any) -> None:
-        assert repr(uncovered["ey_regimen[always]"]).count(", experimental") == 1
+        assert ", experimental" not in repr(uncovered["ey_regimen[always]"])
         frame = uncovered.to_frame()
-        assert set(frame["support"]) == {"experimental"}
-        assert all(str(reason).startswith(NO_STUDY) for reason in frame["support_reason"])
+        assert {"cautions", "assumptions"} <= set(frame) and "support" not in frame
 
     def test_the_summary_prints_the_column_and_one_note_per_reason(self, uncovered: Any) -> None:
         summary = uncovered.summary(detail="full")
-        assert summary.table("estimates").columns[-1] == vocabulary.SUPPORT
-        assert summary.note_codes.count("experimental") == 1
-        reasons = [
-            line
-            for line in summary.section(vocabulary.SECTION_SETTINGS).lines
-            if line.startswith("Why the rows are experimental:")
-        ]
-        assert len(reasons) == 1
-        reason = uncovered["ey_regimen[always]"].support.reason
-        assert plain_support_reason(reason) in reasons[0]
+        assert "support" not in summary.table("estimates").columns
+        assert "experimental" not in str(summary)
+        for e in uncovered.estimates.values():
+            for c in e.cautions:
+                assert "".join(c.advice().split()) in "".join(str(summary).split())
 
     def test_the_bands_and_a_contrast_carry_the_label(self, uncovered: Any) -> None:
         assert uncovered.simultaneous is not None
         assert uncovered.simultaneous.support.label == "experimental"
         bands = uncovered.summary().note("simultaneous_bands").text
-        assert vocabulary.NOTE_TEXTS["bands_experimental"] in bands
+        assert "experimental" not in bands
+        for c in uncovered.simultaneous.cautions:
+            assert "".join(c.advice().split()) in "".join(bands.split())
         derived = uncovered.contrast(
             lambda psi: psi[0] - psi[1],
             ["ey_regimen[always]", "ey_regimen[never]"],
@@ -450,7 +443,7 @@ class TestARowCoversTheKey:
             assert estimate.support.row == "SNM-TEST"
             assert estimate.support.evidence == ("structural-nested-mean-test",)
         assert covered.simultaneous.support.label == "supported"
-        assert set(covered.to_frame()["support"]) == {"supported"}
+        assert all(e.support.label == "supported" for e in covered.estimates.values())
         derived = covered.contrast(
             lambda psi: psi[0] - psi[1], ["ey_regimen[always]", "ey_regimen[never]"]
         )
@@ -518,7 +511,7 @@ class TestTheStatusesKeepTheirIntervals:
         with pytest.raises(CapabilityError):
             _ = estimate.ci
         assert two.simultaneous is None
-        assert "support" in two.summary()
+        assert "no_inference" in two.summary().note_codes
 
     def test_two_clusters_cross_fitted_over_eleven_splits_are_refused(self) -> None:
         """Two clusters realize two folds and admit one partition: one split is refused for
@@ -552,8 +545,7 @@ class TestTheModelCheckCarriesTheLabel:
         check = result.check_model(q_bounds=BOUNDS)
         assert check.support.label == "experimental"
         assert NO_STUDY in check.support.reason
-        text = check.summary().note("experimental").text
-        assert plain_support_reason(check.support.reason) in text
+        assert "experimental" not in str(check.summary())
 
     def test_a_check_on_a_few_cluster_fit_runs_under_the_label(self) -> None:
         few = fit(_simulated(clusters=8), id="id", simultaneous=False)

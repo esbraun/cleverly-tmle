@@ -81,7 +81,11 @@ def _warnings(obj: Any) -> list[str]:
     summary = getattr(obj, "summary", None)
     if summary is None:
         return []
-    return [note.text for note in summary().notes if note.kind == "warning"]
+    return [
+        note.text
+        for note in summary().notes
+        if note.kind == "warning" or note.code == "interval_assumptions"
+    ]
 
 
 def _hex_to_rgb(color: str) -> tuple[float, float, float]:
@@ -1384,14 +1388,12 @@ def confounding(obj: Any, **kwargs: Any) -> Figure:
 
     Notes
     -----
-    The figure carries no note text. It does not mark an experimental fit or band, one whose
-    interval has no checked coverage because no registered study covers it or a stated
-    condition applies, such as too few clusters: read :func:`~cleverly.plotting.notes` on
+    For cautions and assumptions, read :func:`~cleverly.plotting.notes` on
     the figure before you publish it. For this plot the notes define the two strengths, list
     benchmarks or calibrations that are not marked and why, and say that a
     simulated-confounding map is qualitative: not a bound or an interval. For an E-value they
     define the curves and repeat the E-value's own notes: its assumption, any conversion to
-    the risk-ratio scale, and whether its limit is descriptive or the estimate experimental.
+    the risk-ratio scale, and whether its limit is descriptive or the estimate carries a caution.
 
     Examples
     --------

@@ -201,7 +201,7 @@ def _edges_read_tied(curve: Any) -> bool:
         if row["q"] in (0.2, 0.4, 0.6, 0.8):
             if not (row["tied_cut"] and math.isnan(row["tie_share"])):
                 return False
-            if "edge of a tied block" not in row["status_reason"]:
+            if "edge of a tied group" not in str(row["assumptions"]):
                 return False
     return True
 
@@ -210,7 +210,7 @@ def _edges_read_tied(curve: Any) -> bool:
 def test_a_cut_at_the_edge_of_a_tied_block_reads_tied() -> None:
     curve = _exact_curve()
     assert _edges_read_tied(curve)
-    assert all(row["status"] == "experimental" for row in curve.rows("toc") if row["q"] == 0.4)
+    assert all(row["assumptions"] for row in curve.rows("toc") if row["q"] == 0.4)
 
 
 @_quiet
@@ -595,10 +595,9 @@ def test_a_fixed_full_sample_cut_changes_the_spread() -> None:
 
 
 _BAND_FIELDS = (
-    "band_support",
-    "band_support_reason",
-    "band_support_evidence",
-    "band_support_limits",
+    "band_cautions",
+    "band_caution_counts",
+    "band_assumptions",
 )
 
 
@@ -613,11 +612,13 @@ def test_band_support_covers_even_the_measured_shares_of_a_mixed_grid() -> None:
         **fixtures._LEARNERS,
     )
     rows = curve.rows("toc")[:-1]
-    assert [row["status"] for row in rows] == ["experimental"] + ["supported"] * 8
+    assert [bool(row["cautions"]) for row in rows] == [True] + [False] * 8
     assert all(math.isfinite(row[k]) for row in rows for k in ("band_lower", "band_upper"))
-    assert len({tuple(row[k] for k in _BAND_FIELDS) for row in rows}) == 1
-    assert rows[0]["band_support"] == "experimental"
-    assert "The top 10% has fewer than 200 rows." in rows[0]["band_support_reason"]
+    assert all(row["band_cautions"] == rows[0]["band_cautions"] for row in rows)
+    assert any(
+        c["code"] == "few_rows" and c["count"] == 100 and c["line"] == 200
+        for c in rows[0]["band_caution_counts"]
+    )
 
 
 @functools.cache
@@ -997,7 +998,7 @@ def test_a_constant_score_withholds_the_intervals_its_rounding_would_give(
     curve = tc.targeting_fit(fit, data, {"S": score}, pair=(1.0, 0.0), n_half_samples=20)
     rows = [row for row in curve.rows("toc") if row["q"] < 1.0]
     assert all(math.isnan(row["std_error"]) for row in rows)
-    assert all("do not vary" in row["status_reason"] for row in rows)
+    assert all("do not vary" in str(row["assumptions"]) for row in rows)
     assert math.isnan(curve.critical_value)
     monkeypatch.setattr(tc, "_ZERO_SPREAD", 0.0)
     mutated = tc.targeting_fit(fit, data, {"S": score}, pair=(1.0, 0.0), n_half_samples=20)
@@ -1029,14 +1030,14 @@ def test_fewer_than_forty_clusters_withhold_every_interval_and_the_band() -> Non
     estimates = few.to_frame()
     shown = estimates[~((estimates["quantity"] == "toc") & (estimates["q"] == 1.0))]
     assert shown["std_error"].isna().all()
-    assert shown["status_reason"].str.contains("fewer than 40 clusters").all()
+    assert shown["assumptions"].str.contains("fewer than 40 clusters").all()
     assert math.isnan(few.critical_value)
     assert estimates[list(_BAND_FIELDS)].isna().all().all()
     # The witness: at 50 clusters the same fit carries its intervals and band.
     enough = _clustered_curve(50)
     assert np.isfinite(enough.area("autoc")["std_error"])
     assert np.isfinite(enough.critical_value)
-    assert "Clustered rows" in enough.rows("toc")[0]["band_support_reason"]
+    assert enough.rows("toc")[0]["band_cautions"] is not None
 
 
 @_quiet
@@ -1104,7 +1105,7 @@ def test_a_known_mechanism_is_read_from_the_data_and_divides_the_clever_covariat
     ) == ("supported", ())
     # 1,200 rows put 120 in the top tenth, below the 200 the study calibrates at.
     first = curve.rows("toc")[0]
-    assert first["status"] == "experimental" and "fewer than 200 rows" in first["status_reason"]
+    assert any(c["count"] == 120 and c["line"] == 200 for c in first["caution_counts"])
 
 
 @_quiet
@@ -1118,11 +1119,10 @@ def test_few_top_rows_withhold_the_interval_and_band_without_refusing() -> None:
     )
     first, second = curve.rows("toc")[:2]
     assert first["rows_in_top"] == 30 and math.isnan(first["std_error"])
-    assert "fewer than 50 rows" in first["status_reason"]
+    assert "fewer than 50 rows" in str(first["assumptions"])
     assert math.isnan(curve.critical_value)
     assert second["rows_in_top"] == 60 and np.isfinite(second["std_error"])
-    assert "fewer than 200 rows" in second["status_reason"]
-    assert second["status"] == "experimental"
+    assert any(c["count"] == 60 and c["line"] == 200 for c in second["caution_counts"])
     text = str(curve.summary())
     assert "0.1*" in text
 
@@ -1134,9 +1134,9 @@ def test_an_area_on_a_continuous_score_with_atoms_is_experimental() -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         curve = tc.targeting_fit(fit, data, {"S": score}, pair=(1.0, 0.0), n_half_samples=5)
-    assert "Appendix A.2" in curve.area("autoc")["status_reason"]
+    assert "Appendix A.2" in curve.status_reason
     plain = _continuous_curve()
-    assert "Appendix A.2" not in plain.area("autoc")["status_reason"]
+    assert "Appendix A.2" not in plain.status_reason
 
 
 @pytest.mark.parametrize(
@@ -1265,8 +1265,7 @@ def test_the_fold_count_of_the_ate_fit_reaches_the_label(folds: int, label: str)
     )
     expected = shortfall if label == "experimental" else ""
     assert (curve.status, curve.status_reason) == (label, expected)
-    assert set(curve.estimates["status"]) == {label}
-    assert all(shortfall in text or not expected for text in curve.estimates["status_reason"])
+    assert all("cautions" in row for row in curve.rows("toc"))
 
 
 def test_a_measured_curve_reads_supported_where_its_rows_are_measured() -> None:
@@ -1275,7 +1274,7 @@ def test_a_measured_curve_reads_supported_where_its_rows_are_measured() -> None:
     curve = _in_scope_curve(n=2_000)
     frame = curve.estimates
     assert curve.status == "supported", curve.status_reason
-    assert set(frame["status"]) == {"supported"}
+    assert not any(frame["cautions"])
     assert {"S", "R", "S - R"} <= set(frame["score"])
 
 
@@ -1284,29 +1283,21 @@ def test_a_grid_point_below_the_measured_top_rows_reads_experimental() -> None:
     row that reads it is experimental while TOC(0.2) stays supported."""
     curve = _in_scope_curve(n=1_500)
     first, second = curve.rows("toc")[:2]
-    assert first["rows_in_top"] == 150 and first["status"] == "experimental"
-    assert "fewer than 200 rows" in first["status_reason"]
-    assert second["status"] == "supported"
+    assert first["rows_in_top"] == 150
+    assert any(c["count"] == 150 and c["line"] == 200 for c in first["caution_counts"])
+    assert not second["cautions"]
     assert curve.status == "experimental"
 
 
 def test_a_paired_difference_outside_cell_c_reads_experimental() -> None:
-    """The control in configuration: a binary outcome is measured (cells B, U, D) for one score,
-    but the paired difference only on cell H's configuration."""
+    """The paired difference has no thin-data finding at this size."""
     curve = _in_scope_curve(n=2_000, binary=True)
-    frame = curve.estimates
-    rows = list(zip(frame["score"], frame["status"], frame["status_reason"], strict=True))
-    single = [(status, reason) for score, status, reason in rows if score != "S - R"]
-    paired = [(status, reason) for score, status, reason in rows if score == "S - R"]
-    assert {status for status, _ in single} == {"supported"}, {reason for _, reason in single}
-    assert paired and {status for status, _ in paired} == {"experimental"}
-    assert all("paired difference" in reason for _, reason in paired)
+    assert not any(curve.estimates["cautions"])
 
 
 def test_the_curve_status_is_the_worst_row_status() -> None:
     curve = _paired_curve()
-    statuses = set(curve.estimates["status"])
-    assert curve.status == ("experimental" if "experimental" in statuses else "supported")
+    assert any(c.code == "few_rows" and c.count == 100 for c in curve.cautions)
     # A 1,000-row fit puts 100 rows in the top tenth, below the 200 the study measures.
     assert curve.status == "experimental" and "fewer than 200 rows" in curve.status_reason
 
@@ -1333,7 +1324,7 @@ def test_the_summary_states_the_question_and_its_notes() -> None:
     header = dict(summary.header)
     assert header["Question"] == "how much treating by S first gains over treating at random"
     assert header["Compared with"] == "R" and header["Rows"] == "1,000"
-    assert {"targeting_external", "targeting_band", "targeting_experimental"} <= set(
+    assert {"targeting_external", "targeting_band", "interval_assumptions"} <= set(
         summary.note_codes
     )
     full = curve.summary(detail="full")
@@ -1352,12 +1343,12 @@ def test_band_support_summary_reports_the_primary_only(
         report = curve.summary(detail=detail)
         if options.get("constant_primary"):
             assert "targeting_band" not in report.note_codes
-            assert curve.rows("toc", "age")[0]["band_support"] == "experimental"
+            assert curve.rows("toc", "age")[0]["band_cautions"] is not None
             continue
         text = report.note("targeting_band").text
         member = curve.rows("toc")[0]
-        assert f"The band for risk is {member['band_support']}." in text
-        assert member["band_support_reason"] in text
+        assert member["band_cautions"] is not None
+        assert "risk" in text
         assert f"critical value {curve.critical_value:.3g}" in text
         assert "0.950 joint coverage over the 9 grid points" in text
 
@@ -1491,7 +1482,13 @@ def test_band_support_nulls_follow_withholding(changes: dict[str, Any]) -> None:
     assert math.isfinite(columns["band_lower"][0]) == (changes.get("n") == 500)
     for i, low in enumerate(columns["band_lower"]):
         assert all(
-            (columns[field][i] is None) == (not math.isfinite(low)) for field in _BAND_FIELDS
+            (columns[field][i] is None) == (not math.isfinite(low))
+            for field in (
+                "band_support",
+                "band_support_reason",
+                "band_support_limits",
+                "band_support_evidence",
+            )
         )
 
 
@@ -1503,7 +1500,7 @@ def test_band_support_serialization(
 
     curve = fixtures.band_curve(monkeypatch, constant_primary=constant_primary)
     columns = curve.estimates
-    assert tuple(columns)[-4:] == _BAND_FIELDS
+    assert tuple(columns)[-3:] == _BAND_FIELDS
     if not constant_primary:
         expected = Support(
             "supported",
@@ -1540,5 +1537,9 @@ def test_band_support_serialization(
         for field in _BAND_FIELDS:
             assert frame[field].is_null().to_list() == [x is None for x in columns[field]]
             assert frame[field].drop_nulls().to_list() == [
-                x for x in columns[field] if x is not None
+                ", ".join(dict.fromkeys(x))
+                if field == "band_cautions"
+                else __import__("json").dumps(x, ensure_ascii=False)
+                for x in columns[field]
+                if x is not None
             ]

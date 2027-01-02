@@ -44,11 +44,11 @@ exact_risks = CausalStudy(exact, design=exact_design).estimate(
 )
 for time in (0.5, 2):
     difference = exact_risks[f"ate_regimen[treated vs control, relapse @ t={time}]"]
-    print(time, round(difference.psi, 3), difference.support.label)
+    print(time, round(difference.psi, 3), difference.cautions)
 ```
 
 Each line is the difference in the risk of relapse between treating everyone and no one, by
-time 0.5 and by time 2, with its label. The fit models each event's rate over time with Cox
+time 0.5 and by time 2, with its cautions. The fit models each event's rate over time with Cox
 regressions and the treatment with logistic regression, picks among a few of each by
 cross-validation, and fits each person's predictions on the other rows. It then nudges the
 predicted rates, in small steps, until the risks satisfy the equations that make their intervals
@@ -92,30 +92,28 @@ with one and with three kinds of event. The
 share in the table counts every observed event of any kind together, and leaves out people who
 left follow-up.
 
-| the fit, with the default settings | an estimate reads `supported` when |
+| the fit, with the default settings | what the study checked |
 | --- | --- |
 | two kinds of event, `cross_fit=True` | n is at least 500, 40% to 85% of the events have happened by its time, and its interval does not lean on a few people (its `variance_rel_sd` is at most 0.246) |
 | one or three kinds of event, `cross_fit=True` | the same, from 1,000 people, with no restricted mean |
 | two kinds of event, `cross_fit=False` | the same, from 1,000 people, with no restricted mean |
-| two kinds of event, `cross_fit=True`, one cut-off in `restricted_horizons=` | the same, from 1,000 people; `rmst` and `rmtl` also need 67% to 85% of the events by the cut-off, and the risk ratio of the two arms reads `supported` only in such a fit |
+| two kinds of event, `cross_fit=True`, one cut-off in `restricted_horizons=` | The study checked the risk ratio from 1,000 people. For `rmst` and `rmtl`, 67% to 85% of events had occurred by the cut-off. |
 
 Any other setting you change from its default, such as `n_folds=` or
-`variance="influence_curve"`, makes the estimate `experimental`, and so does a fit with four or
-more kinds of event. The label does not check how well your models fit. The studies used the
+`variance="influence_curve"`, differs from the study, and so does a fit with four or
+more kinds of event. Check how well your models fit. The studies used the
 default models, so if you pass your own, check that they predict the event, censoring and
 treatment well on your data: the interval is valid only when they do. The event and censoring
 models are fitted on follow-up up to the last time in `horizons=` (or the cut-off, if later), and
 a common end of follow-up at that time does not count as censoring, so follow-up after it does
 not change the estimates.
 
-With `cross_fit=False` the label reads one thing about your models: an event or censoring model
+With `cross_fit=False`, an event or censoring model
 more flexible than a regression with fixed terms (a Cox model, Nelson-Aalen in a few groups, a
-penalized regression) makes the estimate `experimental`, because a flexible model fitted and
-checked on the same people can make the interval too narrow. Each estimate's `support.reason` names the condition it missed, and the
+penalized regression) needs care because a flexible model fitted and
+checked on the same people can make the interval too narrow. The
 [Evidence](../technical-reference/continuous-time-survival.md#evidence) section gives every
-condition. In the example, about a fifth of the events had happened by time 0.5, so the first line
-reads `experimental`. The treated arm's risk of death by time 2, and the difference in that risk,
-read `experimental` too, because their intervals lean on a few people.
+condition. About a fifth of the events had happened by time 0.5. Few people decide the treated risk of death by time 2 and the difference in that risk.
 
 `exact_risks.assess()` checks the fit after it runs. It reports how far the predicted chances of
 each treatment, and of staying in follow-up, come from 0, which models the fit chose, and whether
@@ -175,7 +173,7 @@ Each risk is a point at a time in `horizons=` with its 95% interval, and nothing
 those times, because the fit estimates no risk there. Brackets at each time mark the
 simultaneous band, which covers all the reported risks and differences at once. A study fit
 computes it by default, and a direct `ContinuousSurvivalTMLE` fit needs `simultaneous=True`. No
-study has measured this band yet, so it reads `experimental`. `curve(..., band="none")` leaves it
+study has measured this band yet. `curve(..., band="none")` leaves it
 out, and `band="bootstrap"` draws the bootstrap band of a fit with `n_bootstrap=`.
 
 `overlap` shows each person's predicted chance of being treated. With `censoring=True` it adds,
@@ -223,7 +221,7 @@ Such people can also push the event-rate model past what it can predict. A perso
 lie outside the range seen in one treatment group can get, under that treatment, a predicted chance
 of an event at a single time of one or more. The fit then caps that chance just below one, keeping
 each event type's share of it, and goes on. It warns with `PositivityWarning`, naming the treatment
-and how many people it capped, and marks every estimate `experimental`, because no study measured a
+and how many people it capped. No study measured a
 fit where this happened. `result.record.jump_bound_share` gives the share of person and treatment
 pairs it capped; check `overlap` and consider a model without the treatment interaction.
 When the cap acts at many times for one person, that person's predicted chance of staying free
@@ -258,7 +256,7 @@ lost = exact_fit.rmtl("treated", 2.0, "relapse", versus="control")
 ratio = exact_fit.ratio(
     "cif_regimen[treated, relapse @ t=2]", "cif_regimen[control, relapse @ t=2]"
 )
-print(round(gained.psi, 3), round(lost.psi, 3), round(ratio.psi, 2), ratio.support.label)
+print(round(gained.psi, 3), round(lost.psi, 3), round(ratio.psi, 2), ratio.cautions)
 ```
 
 The first number is the time without relapse or death that treating everyone adds, on average,
@@ -266,15 +264,14 @@ over the first 2 time units. The second is the change in time lost to relapse ov
 window, negative when treatment saves time. The third
 is the ratio of the two risks of relapse by time 2. Each has an interval in `.ci`.
 
-The ratio reads `supported`. A [simulation study](../technical-reference/method-evidence/continuous-survival-functionals.md)
+A [simulation study](../technical-reference/method-evidence/continuous-survival-functionals.md)
 with one cut-off at the last target time found the restricted means unbiased and their 95%
 intervals covering 94% to 95% of the time. It measured a cut-off by which three quarters of the
 events had happened, and a mean up to an earlier cut-off leans more on the early times, where
-intervals ran narrow. So `rmst` and `rmtl` read `supported` only at a cut-off by which 67% to 85%
-of the events have happened. By time 2 here 62% had, so the first two read `experimental`. The
-study's [limits](../technical-reference/method-evidence/continuous-survival-functionals.md#limits)
-give the other conditions, among them that a cut-off past the last target time reads
-`experimental`.
+intervals ran narrow. Compare cut-offs by which 67% to 85% of events have happened.
+By time 2 here 62% had. Read the study's
+[limits](../technical-reference/method-evidence/continuous-survival-functionals.md#limits)
+before choosing a cut-off past the last target time.
 
 The fit adjusts its predicted event rates until each reported number satisfies the equation its
 interval rests on. A cut-off it was not told about was never part of that adjustment, so `rmst`
@@ -286,13 +283,12 @@ from those of a fit without them.
 
 `ratio`, `rmst` and `rmtl` work as in the grid fits above, except that `rmst` and `rmtl` read
 only a cut-off declared in `restricted_horizons=`. A fit with exact times also reports the
-risk ratio of the two arms beside each difference, under `rr_regimen[...]`, and these read
-`supported` only in a fit with one cut-off. Its other calls:
+risk ratio of the two arms beside each difference, under `rr_regimen[...]`. The study used one cut-off. Its other calls:
 
 | call | what it gives |
 | --- | --- |
-| `curve()` | the risks and their differences with intervals for each kind of event and time, and the band with its label when the fit has one |
-| `contrast(function, names)` | any smooth function of reported estimates, with its interval; it always reads `experimental` |
+| `curve()` | the risks and their differences with intervals for each kind of event and time, and the band with its cautions when the fit has one |
+| `contrast(function, names)` | any smooth function of reported estimates, with its interval and the cautions of its inputs |
 | `to_frame()`, `to_dict()` | every estimate as a table or a dictionary |
 
 To read one time, use `exact_fit.curve(times=[0.5])`. Each row's `parameter` gives the name to
@@ -347,7 +343,7 @@ own_models = CausalStudy(exact, design=exact_design).estimate(
     censoring_library=(StratifiedNelsonAalen(),),
     random_state=0,
 )
-print(own_models["ate_regimen[treated vs control, relapse @ t=2]"].support.label)
+print(own_models["ate_regimen[treated vs control, relapse @ t=2]"].cautions)
 ```
 
 `CoxHazard(terms, penalty=)` takes `"treatment"`, `"main"` or `"interaction"`, and a ridge
@@ -358,7 +354,7 @@ fits on the same people at risk; mixing in `StratifiedNelsonAalen` is refused. A
 either model, say one that changes how it predicts, is fitted as that subclass, provided its
 `__init__` stores each argument under the argument's own name, as scikit-learn requires; one
 that does not is refused with a `TypeError`. Any library other
-than the default makes every estimate `experimental`, as this one prints.
+than the default differs from the study.
 
 A Cox fit can fail to settle when a covariate sorts the event times perfectly, or a kind of
 event is missing from one arm in a training fold. The fit may then warn with a
@@ -367,3 +363,5 @@ most such cases, not all. Its message gives the two remedies: a `penalty=` on `C
 `StratifiedNelsonAalen(by=...)` stratified on a discrete column that separates the data.
 [Initial fits](../technical-reference/continuous-time-survival.md#initial-fits) gives the
 selection rule, and [Settings](settings.md#models-and-learners-modelspec) lists both arguments.
+
+Before reporting an interval, read the [cautions](reading-output.md#cautions) for your fit.

@@ -8,7 +8,7 @@ checks. Use this strategy when adding or changing a method-level row in the
 
 ## Begin with the scientific claim
 
-Record the identified parameter, estimator construction, governing source, supported
+Record the identified parameter, estimator construction, governing source, planned
 compositions, and inference rule before choosing a comparator. Agreement with an R package is
 acceptance evidence for the claims the comparison covers, as
 [Theory and comparators](../architecture-invariants.md#theory-and-comparators) states.
@@ -742,13 +742,38 @@ another stack still runs: it warns, notes each difference in `run.log`, and reco
 stack and the differences under `generated_with.declared_stack`. Read a regenerated artifact
 against any stack difference as well as against the code change.
 
+### When a change needs a study
+
+Register a study for a new estimator, a new term in an influence curve, variance or critical
+value, or a changed default. Check each term independently. For a new caution threshold,
+declare a reanalysis of committed rows if they answer the question. Otherwise run a study.
+
+For a new quantity or a combination that changes which rows decide it, check the exact law
+and run a screen. Examples include a ratio, a policy contrast and a median over splits.
+Name one ordinary law and one thin law in advance. Commit the screen without registering it.
+Use 1,000 draws per law.
+
+- On the ordinary law require coverage of at least 0.925 and a standard error within 7% of
+  the true spread.
+- On the thin law require coverage of at least 0.90 among samples without a caution.
+  If too few qualify or either result is near the line, draw more. Repair a clear miss or
+  investigate it in a study.
+
+When only the number of arms, folds, repeats, visits or clusters changes and the deciding
+rows and dependence stay the same, test that the fit runs and agrees with its parts.
+Do the same for two options that do not interact.
+
+Treat coverage below 0.90 without a caution in plausible data as urgent. Try an existing
+caution first. A known missing variance term always needs a repair at ordinary priority.
+Record other shortfalls between 0.90 and 0.95 on the evidence page.
+
 ### When a study reruns
 
 A registered study keeps its result until there is a reason to rerun it. There are two:
 
 | reason | what it takes |
 | --- | --- |
-| fix | the change is meant to fix the study: it targets a red cell, a row of the red-cell owners table, a failed comparator agreement, or a withheld or experimental label that the rerun's evidence would lift |
+| fix | the change targets a red cell, an entry in the red-cell owners table or a failed comparator agreement |
 | invalidated | strong reason to believe a passing verdict is false for the code that ships now: a defect in what the study measured that its verdict could depend on (a truth wrong beyond its Monte Carlo error, a wrong comparator, a seed collision, a cell that measured the wrong thing, a variance or influence-curve error on the gated path); a change whose effect on the gated statistic at the study's n is comparable to the verdict's margin, argued from theory; or a probe that projects a failed verdict |
 
 That a change *can* move a study's numbers is not a reason. None of these reruns a study on its
@@ -759,10 +784,10 @@ own:
 - an interval shape asymptotically equivalent to the one measured, such as range-logit, MOVER or
   skew-t in place of Wald, on a verdict that passed with margin;
 - a truth recomputed within its Monte Carlo error;
-- any change to a `reporting` study that licenses no label.
+- a change in how a `reporting` study is presented.
 
 When the library now refuses a fit or withholds an interval that a study measured, the claim
-follows the code: the support rows drop what the library no longer ships. The study does not rerun
+follows the code. Describe what changed on the evidence page. The study does not rerun
 to measure a route that no longer exists.
 
 **The probe.** When theory does not settle a case, fit the gated cell paired at the base and at the
@@ -771,11 +796,11 @@ Add the paired shift to the committed statistic. Rerun when the projected value 
 declared reading. Otherwise the result stands.
 
 **Who decides.** The pull request that makes the change classifies each registered study on the
-changed path as *rerun* (with its reason), *stands* (with the judgement: theory, a probe, or no
-label), or *unaffected*, and the implementation review checks each one. With no evidence either
+changed path as *rerun* (with its reason), *stands* (with the reason from theory, a probe or the
+scope of the change), or *unaffected*, and the implementation review checks each one. With no evidence either
 way, the result stands. A study that stands gets a row in
 [`tests/canonical/recorded-before.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
-and a **Recorded before** note in its method-evidence section; its labels, verdicts and grid row
+and a **Recorded before** note in its method-evidence section; its verdicts and grid row
 do not change. `tests/unit/test_recorded_before.py` holds the row, the note and the pinned manifest
 together.
 
@@ -881,9 +906,10 @@ artifacts, or provenance conventions for each comparison.
 5. **Name every key in plain English.** Add each new scenario, estimand, property family and
    cell to `tests/studies/evidence/descriptions.py`. A key the module does not describe fails
    the gate, so a study cannot publish a row whose meaning a reader cannot recover.
-6. **Declare the blind spots.** The limitations cell is the column the grid exists for. A
-   composition the study does not reach is a separate row, not an implied one. Cross-fitting,
-   weights, clustering, missing outcomes, and a flexible learner are each such a composition.
+6. **Declare the blind spots.** State which laws, sample sizes, learners and combinations the
+   study measured, and where it missed. A passing cell licenses no other claim and never
+   removes a [caution](../user-guide/reading-output.md#cautions). Apply the
+   [evidence rule](#when-a-change-needs-a-study) to combinations the study did not measure.
 7. **Link it from the matrix.** Add the page to its family's row of the implementation matrix in
    `docs/technical-reference/index.md`, after the word for its publication policy.
    `test_the_matrix_links_every_registered_study` fails while a registered page has no link.

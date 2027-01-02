@@ -419,13 +419,15 @@ def check(namespace: dict[str, Any]) -> None:
     tilts = incremental.report("support")
     assert tilts["double odds"].guaranteed == pytest.approx((0.5, 2.0))
 
-    # The support labels the readings name: all three experimental. The raise learns its density,
-    # and the rows that cover a shift (T21, T22) give the method the exact density.
-    assert set(namespace["incremental_result"].to_frame()["support"]) == {"experimental"}
-    assert set(namespace["shift_result"].to_frame()["support"]) == {"experimental"}
-    (reason,) = set(namespace["shift_result"].to_frame()["support_reason"])
-    assert "Nearest row: T21" in reason
-    assert set(namespace["regime_result"].to_frame()["support"]) == {"experimental"}
+    # The shift learns its density. Keep the internal classifier checks until X414.
+    for key in ("incremental_result", "shift_result", "regime_result"):
+        fit = namespace[key]
+        for row in fit.to_frame().itertuples():
+            point = fit[row.estimand]
+            assert point.support.label == "experimental"
+            assert point.ci == (row.ci_lower, row.ci_upper)
+            if key == "shift_result":
+                assert "Nearest row: T21" in point.support.reason
     # The screen's fit declares q_bounds, so its outcome-axis cells move the score on the logit
     # scale of [0, 1], and the reading reads them through the induced correlation.
     assert namespace["regime_result"].estimator.q_bounds == (0.0, 1.0)

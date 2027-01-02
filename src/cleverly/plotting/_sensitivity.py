@@ -70,7 +70,11 @@ def _warnings(obj: Any) -> list[str]:
     summary = getattr(obj, "summary", None)
     if summary is None:
         return []
-    return [note.text for note in summary().notes if note.kind == "warning"]
+    return [
+        note.text
+        for note in summary().notes
+        if note.kind == "warning" or note.code == "interval_assumptions"
+    ]
 
 
 def _tilt_of(tilt: Any, estimand: str) -> Any:
@@ -269,22 +273,19 @@ def truncation(
         f"{_core.estimand_words(chosen)} re-estimated at each limit; {used}",
     )
     found = []
-    supports = pick("support")
-    reasons = pick("support_reason")
-    experimental = [
-        str(reason)
-        for label, reason in zip(supports, reasons, strict=True)
-        if label == "experimental"
+    import json
+    from types import SimpleNamespace
+
+    from .. import _cautions as ca
+
+    readings = [
+        ca.Caution(ca.CODES[r["code"]][0], **r)
+        for cell in pick("caution_counts")
+        for r in json.loads(cell or "[]")
     ]
-    if experimental:
-        from .._summary._estimates import plain_support_reason
-
-        found.append(f"{chosen}: experimental. {plain_support_reason(experimental[0])}")
-    else:
-        from .._support import support_conditions
-
-        for text in support_conditions(str(reasons[0])):
-            found.append(f"{chosen}: {text}")
+    conditions = [text for cell in pick("assumptions") for text in json.loads(cell or "[]")]
+    if has_ci:
+        found.extend(ca.lines({chosen: SimpleNamespace(cautions=readings, assumptions=conditions)}))
     if not has_ci:
         found.append(
             "No interval is drawn: the fit's inference status supplies none, so the curve "
@@ -292,7 +293,9 @@ def truncation(
         )
     if not any(fitted):
         found.append("The limit the fit used is not on this grid.")
-    _core.add_notes(bottom, [*found, *_warnings(curve), _others(estimands, chosen) or ""])
+    _core.add_notes(
+        bottom, [*dict.fromkeys(found), *_warnings(curve), _others(estimands, chosen) or ""]
+    )
     return fig
 
 
@@ -559,9 +562,7 @@ def sensitivity(obj: Any, **kwargs: Any) -> Figure:
 
     Notes
     -----
-    The figure carries no note text. It does not mark an experimental fit or band, one whose
-    interval has no checked coverage because no registered study covers it or a stated
-    condition applies, such as too few clusters: read :func:`~cleverly.plotting.notes` on
+    For cautions and assumptions, read :func:`~cleverly.plotting.notes` on
     the figure before you publish it. For this plot the notes name the estimands not drawn,
     say when no validation study licenses an interval (read it as descriptive), and give the
     sign convention of the sensitivity parameter.

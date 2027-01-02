@@ -77,8 +77,9 @@ def test_the_density_family_reads_the_marker_then_the_learner_family(
 
 
 def test_a_known_density_reads_supported() -> None:
-    frame = _fit(bins=320).to_frame()
-    assert set(frame["support"]) == {"supported"}
+    result = _fit(bins=320).single()
+    assert {e.support.label for e in result.estimates.values()} == {"supported"}
+    assert "support" not in result.to_frame()
 
 
 def test_a_coarse_known_density_stays_on_t21() -> None:
@@ -97,9 +98,9 @@ def test_a_coarse_known_density_stays_on_t21() -> None:
     ],
 )
 def test_a_learned_density_reads_experimental_beside_t21(learner: Any, family: str) -> None:
-    frame = _fit(learner).to_frame()
-    assert set(frame["support"]) == {"experimental"}
-    reasons = set(frame["support_reason"])
+    result = _fit(learner).single()
+    assert {e.support.label for e in result.estimates.values()} == {"experimental"}
+    reasons = {e.support.reason for e in result.estimates.values()}
     assert len(reasons) == 1
     (reason,) = reasons
     assert "Nearest row: T21" in reason

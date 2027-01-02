@@ -346,11 +346,15 @@ AREAS: tuple[Area, ...] = (
     _area(
         "inference statuses and intervals",
         (
+            S + "_cautions.py",
+            S + "_signature.py",
+            S + "inference/thin_data.py",
             S + "_inference_status.py",
             S + "_longitudinal_floors.py",
             S + "_model_scope.py",
             S + "inference/*",
             "tests/studies/*_interval.py",
+            "tests/canonical/caution_counts/*",
             "tests/canonical/level_means/*",
             "tests/unit/test_level_mean*.py",
             "tests/unit/test_level_loading.py",
@@ -370,7 +374,13 @@ AREAS: tuple[Area, ...] = (
             TR + "method-evidence/correlated-contrast-interval.md",
             TR + "scope-and-refusals.md",
         ),
-        guards=("tests/unit/test_inference_status_registry.py",),
+        guards=(
+            "tests/unit/test_inference_status_registry.py",
+            "tests/unit/test_thin_data.py",
+            "tests/unit/test_cautions.py",
+            "tests/unit/test_caution_display.py",
+            "tests/unit/test_caution_sites.py",
+        ),
     ),
     # ---- nuisance learning and targeting ----------------------------------------------------
     _area(

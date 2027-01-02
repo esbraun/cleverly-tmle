@@ -5,7 +5,7 @@ For that design, [adaptive TMLE](trial-with-external-data.md) (`"atmle"`) is the
 and the only available method.
 
 Where you have a choice, the methods estimate the same quantity. Some search over treatment
-models or give extra protection when one model is wrong. Find your data's shape among the
+models or use known treatment probabilities. Find your data's shape among the
 three headings below. The first two match the headings of the
 [examples](../examples/index.md). Each lists the methods that fit it and links to where each one
 is explained. The sections after them, from
@@ -24,7 +24,7 @@ The
 | --- | --- | --- | --- |
 | `TMLEMethod` | `"tmle"` | the default: TMLE, with the outcome model corrected by the treatment model | [why TMLE](../getting-started/quickstart.md#why-tmle-with-these-settings) |
 | `CollaborativeTMLEMethod` | `"collaborative_tmle"` | let the data choose which covariates the treatment model uses | [collaborative TMLE](#collaborative-tmle) |
-| `DRTMLEMethod` | `"drtmle"` | keep the interval valid when the outcome model or the treatment model, but not both, is wrong | [DR-TMLE](#dr-tmle) |
+| `DRTMLEMethod` | `"drtmle"` | use known treatment probabilities or fit extra correction models | [DR-TMLE](#dr-tmle) |
 | `AdaptiveIPTWMethod` | `"adaptive_iptw"` | weight by the treatment model alone, adapted to the outcome | [adaptive-propensity IPTW](#adaptive-propensity-iptw) |
 | `EPMethod` | `"ep"` | a conditional effect curve without choosing a basis | [efficient plug-in learner](#efficient-plug-in-learner) |
 | `RieszTMLEMethod` | `"riesz_tmle"` | learn the weights of the correction directly, without a treatment model | [weights learned without a treatment model](capabilities.md#weights-learned-without-a-treatment-model) |
@@ -101,10 +101,9 @@ the arm means, the risk ratio and the odds ratio, and refuses it for PAR and PAF
 A fit outside these conditions, for example one with `split_plan=`, keeps its point estimates and
 reports no interval. `cleverly.estimators.ctmle.per_arm_parametric_support(estimator, data)` names
 the first condition that a configuration misses. Studies cover in-sample fits and five-fold
-cross-fitted fits with two or three arms. Other fold counts, and four or more arms, print the
-interval under the `experimental` label.
+cross-fitted fits with two or three arms. Other fold counts and four or more arms go beyond that study.
 [Parametric per-arm intervals](../technical-reference/collaborative-tmle.md#parametric-per-arm-intervals)
-gives each condition and the support table.
+gives each condition and the study settings.
 
 When outcome predictions are close together, `ParametricMechanism` can retry the fit after
 centering and scaling their log odds. If you use the learner directly, call `predict` or
@@ -202,15 +201,16 @@ instrument law. There the nested terminal rises by about 0.2%, and the `W1` cand
 
 ### DR-TMLE
 
+The interval needs both the outcome model and the treatment, missingness or censoring
+model to be close to right. With all mechanisms known, the outcome model can be wrong.
+
 Keep the default cross-fitting to train the extra models separately for each fold.
 If you turn it off or pool predictions across folds, a flexible extra model can
 [change the result](../technical-reference/dr-tmle/index.md#which-guard-runs).
 With known treatment probabilities the fit then uses ordinary TMLE. With estimated
 probabilities the interval may be too short. Both fits warn you.
 
-`DRTMLEMethod` solves extra equations beside the one TMLE solves. They are meant to keep the
-interval valid when one of the two models is wrong, under conditions on the models that a fit
-cannot check ([DR-TMLE](../technical-reference/dr-tmle/index.md) states them). For guarded arm means the fit repeats the reduced regressions on the
+[DR-TMLE](../technical-reference/dr-tmle/index.md) solves extra equations. For guarded arm means the fit repeats the reduced regressions on the
 current outcome and treatment predictions at each round. A projection uses one pass.
 
 On a cross-fitted fit each fold refits its own reduced regressions so that the fold's own data never
@@ -232,7 +232,7 @@ Choose learners for its reduced regressions
 functional: it weights each row by its fitted chance of treatment, with that chance adapted to
 the outcome, and fits no outcome regression. Its `reduced_outcome_learner` fits the regression of
 the outcome on the fitted propensity, and it falls back to `models.outcome_learner`. The estimator
-reports a point estimate for every supported fit.
+reports a point estimate for every eligible fit.
 
 A standard error, an interval and a p-value need a known treatment mechanism: the design declares
 `treatment_probabilities=`, and no outcome or treatment value is missing. Other fits keep their
@@ -246,8 +246,8 @@ A cross-fitted fit refits each estimated mechanism once for each unordered pair 
 `n_folds=10` adds 45 fits per estimated factor. With the default learner library, a fit takes
 about 20 minutes at 3,000 rows and five covariates with a binary outcome on one core.
 `effect.planned_fits(method=...)` states the count before the fit, so pass explicit learners when
-the cost matters. Fitting in sample (`cross_fit=False`) is faster too, but with a flexible learner such as the default library its interval reads
-`experimental`.
+the cost matters. Fitting in sample (`cross_fit=False`) is faster too, but with a flexible learner such as the default library its interval can be
+too narrow.
 
 ```python
 from cleverly import AdaptiveIPTWMethod
@@ -283,7 +283,7 @@ workflow.
 | --- | --- | --- | --- |
 | `TMLEMethod` | `"tmle"` | the default: longitudinal TMLE for treatments over time, and the risk-curve fits | [longitudinal TMLE](longitudinal-estimators.md#longitudinal-tmle-the-default), [risks at set check times](survival.md) |
 | `CollaborativeTMLEMethod` | `"collaborative_tmle"` | a risk curve with the treatment and censoring models built one covariate at a time | [collaborative TMLE of a risk curve](#collaborative-tmle-of-a-risk-curve) |
-| `DRTMLEMethod` | `"drtmle"` | a risk curve whose interval holds when the event model, or the treatment and censoring models, are wrong | [keep the interval when one set of models is wrong](survival-fitting.md#keep-the-interval-when-one-set-of-models-is-wrong) |
+| `DRTMLEMethod` | `"drtmle"` | use known treatment and censoring probabilities | [conditions for the risk interval](survival-fitting.md#when-can-you-use-the-dr-tmle-interval) |
 | `SDRMethod` | `"sdr"` | the sequentially doubly robust estimator over time | [sequentially doubly robust estimator](#sequentially-doubly-robust-estimator) |
 | `IPSIMethod` | `"ipsi"` | an incremental change in the odds of treatment over time | [incremental estimator](#incremental-estimator) |
 | `GComputationMethod` | `"gcomp"` | sequential g-computation over time, a reference estimator | [report the sequential baselines](longitudinal-estimators.md#report-the-sequential-baselines) |
@@ -305,7 +305,7 @@ who drops out) one covariate at a time. Each step adds the covariate whose model
 penalized fit of the event data once the risk curve is updated to it, and cross-validation picks
 how many steps to keep. It reports point estimates of the risk only. A
 [simulation study](../technical-reference/method-evidence/survival-ctmle.md) measured those points
-with a correct outcome model and `hazard_pooling="pooled"`; other settings are marked experimental
+with a correct outcome model and `hazard_pooling="pooled"`; other settings differ
 ([time-to-event outcomes](../technical-reference/collaborative-tmle.md#time-to-event-outcomes)).
 
 Through `CausalStudy` the starting outcome model is cross-fitted with 10 folds, the `CrossFitting`
@@ -352,7 +352,7 @@ walks through a fit.
 external outcomes differ from the trial's with a lasso (a regression that drops unneeded terms) over covariate terms, and it removes that
 difference. `form="cv"` (the default) selects those terms on the other folds. `form="pooled"`
 selects them on every row and runs faster. Its interval is for the effect within the selected
-model, so every result is labelled experimental, although a [simulation
+model, so the interval carries the experimental caution, although a [simulation
 study](../technical-reference/method-evidence/adaptive-tmle-trial.md) checks it. [A small trial with external data](trial-with-external-data.md)
 walks through a fit and its options `working_basis=`, `source_learner=` and `force_arm=`, and the
 [technical page](../technical-reference/adaptive-tmle.md) states what the interval covers.
@@ -549,12 +549,9 @@ Choose [learners](#learner-choices) that can use your data and weights, then che
 they fit your data. The default library is a starting point.
 
 The package validates the method. Its simulation studies show that an estimator's interval covers
-the truth when the outcome and treatment models are good enough. So a `supported` label says the
-method passed its study for a fit set up like yours. It does not say that your learners are good
-enough ([support label](reading-output.md#read-the-support-label)). The learner changes the label
-only where the theory needs a property of the learner, such as a simple enough model when you fit
-and predict on the same rows, or where no theory covers the setup, such as fewer than 40 clusters
-([few clusters](../technical-reference/inference.md#few-clusters)).
+the truth when the outcome and treatment models are good enough. Check your learners
+and read the [cautions](reading-output.md#cautions) about predictions on training rows
+and [few clusters](../technical-reference/inference.md#few-clusters).
 
 "Good enough" has a precise meaning. The interval assumes that the errors of the outcome model and
 the treatment model shrink fast enough that their product vanishes faster than one over the square
@@ -567,13 +564,11 @@ one data set proves the condition holds
 Cross-fitting is the default because it removes a second condition. A model fitted and scored on the
 same rows can memorize them, and the interval then needs the model to come from a simple enough
 family, which a forest or a boosted tree does not. With cross-fitting each row's prediction comes
-from models that never saw it. With `cross_fit=False` and a flexible learner the estimate reads
-`experimental`, its interval is still shown, and the reason says to cross-fit; a cross-fitted
+from models that never saw it. With `cross_fit=False` and a flexible learner, try cross-fitting. A cross-fitted
 continuous outcome then needs `q_bounds`.
 
 A linear or logistic regression is simple enough only while it is narrow. In a fit without
-cross-fitting, an outcome model with more than one column for every 50 rows also reads
-`experimental`, because its interval can be too narrow. A model of a yes-or-no outcome also needs at
+cross-fitting, an outcome model with more than one column for every 50 rows can give too narrow an interval. A model of a yes-or-no outcome also needs at
 least 12.5 events for every column, or non-events if they are rarer: 200 events allow at most 16
 columns, even with many thousands of rows. When the outcome is almost settled for most people and
 uncertain for a few, cross-fit even inside both limits.
@@ -616,7 +611,7 @@ Before you report, check your learners on your data with these tools:
   standard error.
 
 Where the package's own studies found a learner failing on their laws, the technical reference
-says so beside the method, as information. It is not a rule the label applies to your fit.
+says so beside the method, as information.
 
 ### Run the learner checks
 
@@ -970,11 +965,11 @@ network per fold, the Deep LTMLE joint learner. The network reads each person's 
 order and predicts, at every time point, the treatment probability, the censoring probability and
 the expected outcome under each regimen. `cleverly` then corrects those predictions with its usual
 targeting step. It needs the optional extra (`pip install cleverly[torch]`). A fit with the network
-alone is marked experimental: in the package's simulation its standard error came out 8 to 16% too
+alone needs care. In the package's simulation its standard error came out 8 to 16% too
 large on average, so its intervals were wider than needed and covered the truth 95.4 to 96.4% of the
 time ([the Deep LTMLE joint
 learner](../technical-reference/longitudinal-tmle.md#the-deep-ltmle-joint-learner)). The stacked fit
-described below is supported on a survival panel of five time points, cross-fitted on five folds or more, for always and
+described below was studied on a survival panel of five time points, cross-fitted on five folds or more, for always and
 never treating at times 3 to 5.
 
 Pass a `TDTransformer` as `joint_learner=`. Its keywords set the network's size and training,
@@ -1043,19 +1038,15 @@ losses.
 
 The stacked fit has a registered simulation study: a five-time-point survival law at 2,000
 people, the five-network ensemble and a quadratic logistic chain, with 3,600 simulated data sets
-([the study](../technical-reference/method-evidence/deep-ltmle-stack.md)). Its estimates carry
-the `supported` label, with two limits stated on it. The standard error of the always-treat risk
+([the study](../technical-reference/method-evidence/deep-ltmle-stack.md)). The standard error of the always-treat risk
 runs about 5 to 6% too large (up to 9% within the study's uncertainty), so that interval is
 slightly wide. The always-treat risk at the last time point and both risk differences kept a bias
 of about 0.15 to 0.22 of the estimate's standard deviation, from the network's prediction error,
-and the interval does not account for it. A joint fit without the stack stays `experimental`.
+and the interval does not account for it.
 
-The label reads only the structure of the fit: a survival outcome with censoring, one yes-or-no
-treatment at each of five time points, cross-fitting on five folds or more, any static plan or known rule (the study
-measured always and never treat), the Wald interval, and the stack. Any such fit carries
-`supported`, whatever its network, chain of regressions, sample size or data. The study measured
+The study measured Wald intervals for always and never treating with one yes-or-no treatment at each of five time points, censoring, cross-fitting and the stack. It used
 one network, one chain, 2,000 people and one simulated population, so check your own learners'
-fit before you lean on the label.
+fit before relying on the interval.
 
 For lower-level control, `module=` builds the network itself from a `JointSpec`, the shapes the
 fit needs, and the fit's random generator. `TDTransformerModule` with your own `encoder=` keeps
@@ -1238,8 +1229,7 @@ in sample with `CrossFitting(enabled=False)`. Never use the observed range
 as population bounds.
 
 For ordinary TMLE with two treatment choices, the in-sample interval
-for an arm mean or contrast without declared continuous bounds reads
-[experimental](inference.md#when-rare-outcomes-are-missing). Selecting `gaussian` tells
+for an arm mean or contrast without declared continuous bounds can miss [rare outcomes](inference.md#when-rare-outcomes-are-missing). Selecting `gaussian` tells
 the fit to use regression. It cannot tell you whether the population has normal errors.
 
 The outcome model of a continuous outcome must be a regression model, such as `LinearRegression()`
@@ -1265,7 +1255,7 @@ observations at the rare level.
 | missing-outcome fit | what it needs beyond the rules above | contract table |
 | --- | --- | --- |
 | binary `NaturalCourseMean`, stacked | a binary outcome, pooled targeting, and one repeat | [natural-course contracts](../technical-reference/scope-and-refusals.md#missing-outcome-natural-course-contracts) |
-| arm-indexed means and contrasts, cross-fitted | ordinary TMLE. `ATT` and `ATC` run under the experimental label | [arm-indexed contract](../technical-reference/scope-and-refusals.md#missing-outcome-arm-indexed-contract) |
+| arm-indexed means and contrasts, cross-fitted | ordinary TMLE. `ATT` and `ATC` also run | [arm-indexed contract](../technical-reference/scope-and-refusals.md#missing-outcome-arm-indexed-contract) |
 | arm-indexed means and contrasts, per-arm `CTMLE(strategy="oat")` | a respondent in each arm and stratum of each training complement, and a nonrespondent in each complement. The fit reports a point estimate only | [per-arm design contract](../technical-reference/collaborative-tmle.md#baseline-strata-and-missing-data-in-the-per-arm-design) |
 | shift, incremental, regime, MSM, and controlled-direct-effect targets, cross-fitted | no contract. The fit refuses them before the first learner | [not written yet](../technical-reference/scope-and-refusals.md#not-written-yet) |
 
@@ -1309,8 +1299,7 @@ together ([what the interval allows for](learned-rules.md#what-the-interval-allo
 point-treatment settings. Under
 `fold_evaluation=True` the risk ratio, odds ratio and MSM coefficients are refused;
 [variations](../technical-reference/cv-tmle.md) gives the estimators and their refusals. With both
-settings together, the validation study measured the average treatment effect alone, so the average
-outcome under each treatment is marked `experimental`.
+settings together, the validation study measured the average treatment effect alone.
 
 ## Reuse an outer split
 
@@ -1369,19 +1358,18 @@ the whole contract: the counts, the row binding, what validation checks, and eve
 
 `g_bounds="auto"` chooses target-aware treatment-mechanism truncation. The bound changes the
 finite-sample estimating procedure and should be reported with support diagnostics. A fixed bound
-narrower than both the bound the fit's studies ran and `"auto"` at the fit's sample size makes
-the fit experimental. Such a bound truncates the propensity inside the range of its true values,
+narrower than both the bound the studies ran and `"auto"` at this sample size truncates the propensity inside the range of its true values,
 which leaves a first-order remainder that the interval does not include, so the estimate is no
-longer doubly robust. The support label names the bound.
+longer doubly robust.
 
 Keep `submodel_alpha="auto"`. The logistic correction works on a scale from 0 to 1 and needs
 starting predictions away from both ends. The default reads how far away from the observed
 outcomes: at most 0.0005, and less when events are rare or when `q_bounds` is wide against
 the outcomes. So you can declare the largest cost that could occur without moving the estimate.
 
-When fewer than about ten events support such predictions, the result reads experimental. For
+When fewer than about ten events support such predictions, the interval can be too narrow. For
 treatments over time, only the estimates that use those predictions do. A number sets a fixed
-limit, as the R package `tmle` does, and makes the whole result experimental. The linear
+limit, as the R package `tmle` does. The linear
 correction ignores this setting.
 Use `g_bounds` to limit treatment probabilities and `alpha` to choose the confidence level.
 
@@ -1401,8 +1389,8 @@ The [per-arm study](../technical-reference/method-evidence/option-outcome-by-arm
 checked the average treatment effect (ATE) interval in sample and across folds.
 With separate regressions by arm or either
 [stopping rule](../technical-reference/point-treatment-tmle.md#stopping-rules-step-bound-and-best-iterate)
-above, intervals for a continuous outcome without declared bounds read `experimental`.
-The same label applies to the ATT and ATC with those options.
+above, intervals for a continuous outcome without declared bounds can miss rare outcomes.
+The same risk applies to the ATT and ATC with those options.
 
 `PointTreatment(treatment_adjustment=[...])` restricts the treatment model to a subset of
 the adjustment variables. This changes the [statistical model](../technical-reference/point-treatment-tmle.md#treatment-mechanism-covariates).
@@ -1410,19 +1398,15 @@ The [study of this restriction](../technical-reference/method-evidence/option-tr
 checked the ATE interval for binary outcomes in sample and across folds.
 
 With either option on its own, request `ate` alone or with the arm means. Both studies
-checked intervals for the arm means only for binary outcomes in sample. When you combine
-predictions across folds, the arm mean intervals read `experimental` even when the ATE
-interval is supported. Adding a risk or odds ratio makes every estimate in the request
-`experimental`, including the ATE. Ratios and contrasts calculated after fitting also
-read `experimental`.
+checked intervals for the arm means only for binary outcomes in sample. Check the assumptions separately for ratios and contrasts.
 
 You [pick and check the learners](#choosing-and-checking-learners) for your data.
-Use `result.assess()` for diagnostics. A supported interval does not certify the learners.
+Use `result.assess()` for diagnostics.
 
 `CollaborativeTMLEMethod(patience=p)` stops the search over treatment models early, once `p`
 candidates after the best one so far fail to beat its cross-validated fit. With a search whose order is fixed in
-advance (`"ordered"`, `"discrete"`, `"lasso"` or `"learners"`), the result keeps the experimental
-label for good. A fixed order can put a covariate the outcome model needs after `p` covariates
+advance (`"ordered"`, `"discrete"`, `"lasso"` or `"learners"`), check the search
+order. A fixed order can put a covariate the outcome model needs after `p` covariates
 that only add noise, and the early stop then leaves the estimate biased at any sample size.
 [Patience](../technical-reference/collaborative-tmle.md#patience) gives the details.
 

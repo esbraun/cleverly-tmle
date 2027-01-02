@@ -1,5 +1,7 @@
 # The theorem-backed contract
 
+The rate conditions still apply when a fit has no [cautions](../../user-guide/reading-output.md#cautions).
+
 This page carries what Theorem 1 states, the objects it is stated over, and the conditions it
 rests on. [Targeting and cross-fitting](targeting.md) carries what the implementation chooses where
 the theorem is silent. Every source and locator is in
@@ -759,7 +761,7 @@ above is for the univariate reduction only.
 
 ### The release claim
 
-The interval is valid when both nuisances are consistent at the product rates, under DR-TMLE's own reduced-regression
+Both models must be close to right. The interval is valid when both nuisances are consistent at the product rates, under DR-TMLE's own reduced-regression
 and solve conditions. With one nuisance inconsistent, the two extra equations remove the part of
 the first-order remainder that is a function of the consistent nuisance. The rest, `R_{3,n}` or
 `R̃_{5,n}`, can stay first order.
@@ -828,22 +830,21 @@ The registered study [drift-corrected survival TMLE](../method-evidence/survival
 measures the fit with ten folds and per-node logistic models on one two-covariate law at
 n = 1,000 to 16,000. It gates every nuisance estimated, every mechanism declared with the hazard
 model wrong, two robustness cells with one side wrong and an all-wrong control, and the risk
-difference's calibration. Its slow-nuisance and in-sample cells are descriptive. Those fits read
-supported from rows `G51`; every other composition reads experimental.
+difference's calibration. Its slow-nuisance and in-sample cells are descriptive.
+The study measured the configurations in `G51`.
 
 `guard=()` runs hazard `LTMLE` and subtracts nothing. Its estimates, intervals and inference
 statuses are those of `LTMLE(survival_model="hazard")` at the same settings and the same
 `horizons=`. The defaults differ: `SurvivalDRTMLE` reports the visits at which both arms have an
-event, and `LTMLE` reports every visit. The support label follows the algorithm too:
+event, and `LTMLE` reports every visit. The studies differ by algorithm.
 
-| guard | mechanisms | support evidence |
+| guard | mechanisms | study configuration |
 | --- | --- | --- |
 | `("Q", "g")` | all estimated | `G51.estimated` |
 | `("Q", "g")` or `()` | treatment declared, and censoring declared at every visit where anyone is censored | `G51.declared`. The correction subtracts nothing, so both guards solve one score equation and differ only in the stopping rule. The study scored both |
 | `("Q", "g")` | treatment declared, censoring estimated at one visit or more | no row. The curve subtracts $D_R$ at the estimated visits, a mixture the study did not measure. Beside declared visits the key names each estimated one, `estimated_censoring@t` |
 | `()` | any factor estimated | the row hazard `LTMLE` reads |
 
-A row covers a fit only inside its own configuration and targets. Both `G51` rows need a panel with
-some censoring, so a corrected fit without any reads experimental.
+Both `G51` rows measured panels with some censoring. Neither measured a panel without it.
 `tests/unit/test_survival_guard_support.py` compares the empty guard with hazard `LTMLE` and
 separates the two guards.

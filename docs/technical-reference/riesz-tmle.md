@@ -1,5 +1,7 @@
 # Riesz-representer TMLE
 
+A missing overlap count cannot establish overlap. See [cautions](../user-guide/reading-output.md#cautions).
+
 ## What this solves
 
 `method="riesz_tmle"` (`RieszTMLEMethod`) estimates a linear functional of a chain of outcome
@@ -155,7 +157,7 @@ their common rate. `DirectRiesz(penalty=c1)` fixes $c_1$.
 unit-second-moment columns. `tuning="appendix"` adds CNS Appendix A.1.1's data-driven loadings,
 the $+0.2I$ offset, $c_3 = 0.1$ on the cell column and at most ten reweighting passes by default, with A.1.2's
 grid $\{5/4, 1, 3/4, 1/2\}$ and the replication code's start (D13, D22). No theorem read covers
-the loadings, so the appendix tuning is experimental.
+the loadings, so the appendix tuning lacks calibration.
 
 **Default dictionary.** $b_j = \text{cell}_j \cdot q_j(h)$, where $\text{cell}_j$ is the stage's
 intervention-cell indicator and $q_j$ is the cell column followed by the full tensor product of the
@@ -189,7 +191,7 @@ same support condition, because the theory below does not depend on $d_c$ beyond
 | kind | when | Assumption 1 | interval |
 | --- | --- | --- | --- |
 | `sieve` | the default dictionary | dense, columns bounded uniformly in $p$ | shown under the rate conditions |
-| `saturated` | a full cell-indicator basis with declared levels for an all-categorical history, supplied directly | holds exactly | shown, experimental |
+| `saturated` | a full cell-indicator basis with declared levels for an all-categorical history, supplied directly | holds exactly | shown |
 | `fixed` | every user `Sieve` and every other basis outside the two cases above | approximation not established | withheld under `riesz_fixed_dictionary_plugin` |
 
 For a declared `Sieve`, the fit uses `dictionary.at(n_train)` on the raw history values.
@@ -426,12 +428,12 @@ representer even when it randomizes treatment at only one visit. Calling `RieszL
 directly checks the regimen before fitting any learner, as does `fit_regimen_riesz` for
 a resolved plan (`tests/unit/test_riesz_refusals.py`).
 
-Supported means the estimator and this configuration passed a registered study (`riesz-point`,
+Compare your configuration with the registered studies (`riesz-point`,
 `riesz-direct`, `riesz-regimen` or `riesz-weak-overlap`). The interval assumes nuisance fits that
 meet the rate and product condition above, which you check for your learner with
 `result.diagnostics.nuisance_models()`, the `refute` simulated-outcome and plasmode checks, and
 `CoverageStudy`, as [nuisance learners](nuisance-learners.md) describes. An analytic fit whose
-numbers equal a shipped engine's takes that engine's support row: the covariate point fit equals
+numbers equal a shipped engine's shares its evidence. For example, the covariate point fit equals
 `method="tmle"`, the weighted point fit equals `TMLE(target_weights=True)`, and the weighted
 regimen fit equals `LTMLE`.
 
@@ -451,7 +453,7 @@ survives a wrong outcome regression: its D-Qwrong cells are reported with no ver
 interval's control-variate SE ratio sits below 1 at these sizes and rises with n, the
 finite-sample shrinkage of a learned representer.
 
-Support rows `RZ01` to `RZ03` cover a cross-fitted, unweighted, unclustered point fit with one
+Study rows `RZ01` to `RZ03` cover a cross-fitted, unweighted, unclustered point fit with one
 fold draw, the covariate submodel and the direct representer on the default dictionary and
 tuning: the arm means, ATE, RR and OR of a binary outcome (`riesz-point`, `riesz-direct`,
 `riesz-weak-overlap`), the binary arm mean with the outcome missing at random, and a modified
@@ -462,7 +464,7 @@ unweighted, unclustered censored two-node regimen fit with one fold draw, the co
 and the logistic fluctuation: `RZ04` with the analytic representer, `RZ05` with the direct
 representer on the default dictionary and tuning, each for the regimen means and their contrast.
 A longitudinal Riesz key names the representer, submodel, dictionary, tuning and fluctuation, so
-a regimen fit on any other configuration reads experimental. The analytic weighted fit is the
+a regimen fit on any other configuration falls outside that study. The analytic weighted fit is the
 exact twin of `LTMLE` and takes the shipped row, and with it the
 [`truncated_cumulative_plugin`](longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm)
 status when its cumulative bound leaves too much out or its admitted weights are sparse. A direct fit divides by
@@ -475,7 +477,7 @@ any of them keys as `user`.
 The dictionary key `declared_sieve` records a callable or mapping
 schedule, including one on a partial tensor or spline. An integer size keys as `fixed`.
 Both forms of user `Sieve` have fitted kind `fixed`. No study row covers these declarations
-or the changed tuning, so they read experimental. The fitted kind determines whether the
+or the changed tuning. The fitted kind determines whether the
 dictionary permits inference independently of that label.
 
 The unit evidence is in `tests/unit/test_riesz_exact.py` (exact laws, Gateaux derivatives and
@@ -508,6 +510,6 @@ engines), `test_riesz_direct.py`, `test_riesz_nested.py`, `test_riesz_mar.py`,
 | D19 | shipped engines | an unconverged fluctuation keeps its interval | `riesz_score_unsolved` withholds it |
 | D20 | CNS A.1.1 and code | the code penalizes half the printed $r$ | printed formula, grid widened to six values |
 | D21 | CNS Assumption 5 and A.1.1 | the tuned $r$ fails $\varepsilon_n = o(r)$ | $r$ times $l(n)$ |
-| D22 | CNS Theorems 1 to 3 and A.1.1 | the appendix's loadings have no theorem | scalar penalty by default; loadings experimental |
+| D22 | CNS Theorems 1 to 3 and A.1.1 | the appendix's loadings have no theorem | scalar penalty by default; loadings unmeasured |
 | D23 | CNS A.1.1 and code | the text warm starts, the code restarts at zero | warm start; the problem is convex |
 | D24 | CNS (3.3) and A.1.1 | (3.3) adds an unpenalized global constant | none; the cell column carries the constant |

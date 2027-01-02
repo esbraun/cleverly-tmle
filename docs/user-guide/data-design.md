@@ -21,7 +21,7 @@ at which inference is independent. A cross-fitted fit needs each treatment arm i
 those units, because a split moves whole units. It also needs the outcome's known support when the
 outcome is continuous.
 [Fold and outcome-scale rules](../technical-reference/cv-tmle.md#fold-and-outcome-scale-rules)
-gives both requirements and their refusals. Missing values are supported only in roles whose design
+gives both requirements and their refusals. Missing values are allowed only in roles whose design
 explicitly models missingness; a missing adjustment or treatment value is not silently imputed.
 
 ### Edit the data after a study is built
@@ -91,8 +91,7 @@ study = CausalStudy(
   such as a nonresponse model, also pass `weights_estimated=True`. That changes no estimate or
   standard error, because cleverly never sees the weight model and treats the weights as fixed
   numbers. The standard error therefore leaves out the error of the weight model, and the
-  summary's Weights line says the weights were estimated. Some fits then carry the
-  `experimental` label (the status table in [inference](../technical-reference/inference.md)).
+  summary's Weights line says the weights were estimated. Check whether the interval treats them as known.
 
   [An interview of a sample of patients](../examples/sampling-weights.ipynb) weights a sample
   drawn with known chances, and reports effects for two risk groups with `strata`.
@@ -112,17 +111,13 @@ study = CausalStudy(
   Clusters may differ in size. Below 40 clusters that hold at least one row with a nonzero
   weight, a clustered fit reports a Student t interval with the cluster count minus 2 degrees of
   freedom. When a few clusters hold most of the weight, or most of one treatment arm, these rules
-  count the effective number of clusters instead, which is smaller, so the interval is wider and
-  the label stricter ([the effective number of clusters](../technical-reference/inference.md#the-effective-number-of-clusters)).
+  count [effective clusters](../technical-reference/inference.md#the-effective-number-of-clusters) instead. Unequal weights can widen the interval.
   The interval describes the population your clusters were drawn from. It can miss if a kind of
   cluster where the treatment acts differently is absent from the sample, or drawn too few times
   ([kinds of clusters the sample can miss](inference.md#kinds-of-clusters-the-sample-can-miss)).
 
-  Below the fit's floor the interval carries the `experimental` label, and below 3
-  clusters the fit reports no interval. The floor is 10 clusters for most fits of a treatment given
-  once and 20 for fits over time. It differs only for the estimates a simulation study measured at
-  few clusters for that kind of fit: the treatment effect, which can hold from fewer clusters, and
-  the mean outcome under each treatment, which can need fewer or more. For TMLE and DR-TMLE these
+  Look for a caution below 20 effective clusters or 15 design degrees of freedom.
+  Below 3 effective clusters the fit reports no interval. For TMLE and DR-TMLE these
   rules also apply to each reported stratum ([clusters](inference.md#clusters),
   [few clusters](../technical-reference/inference.md#few-clusters)).
 
@@ -144,8 +139,8 @@ study = CausalStudy(
   and a learned rule's value, on complete data without `cluster=`. A
   [simulation study](../technical-reference/method-evidence/fold-evaluated-strata.md) checks the
   option means and the average effect with a single draw of five folds (`n_folds=5`, `repeats=1`),
-  so those read `supported`. The means under plans, more than one draw, and the band that covers every estimate
-  at once read `experimental`. Running the correction step separately inside each fold
+  leaving the means under plans, more than one draw and the band over every estimate
+  outside that study. Running the correction step separately inside each fold
   (`targeting_scheme="fold"`) refuses strata.
   [Point-treatment TMLE](../technical-reference/point-treatment-tmle.md), section "Weights,
   strata, and clusters", lists every case and refusal.
@@ -160,7 +155,7 @@ study = CausalStudy(
   interval support requires that no other outcome is possible in the population. The
   [outcome warning](inference.md#when-rare-outcomes-are-missing) applies whether you specify
   the binary type or let the fit infer it.
-- `intermediate` and explicit missingness roles activate supported controlled-direct-effect and
+- `intermediate` and explicit missingness roles activate controlled-direct-effect and
   missing-outcome compositions. The intermediate takes two values, in any coding (0/1, 1/2,
   strings); a controlled direct effect names the value to hold in that coding. The next section
   gives the two missingness roles.
@@ -214,7 +209,7 @@ trial = CausalStudy(
 
   Knowing the assignment chances cannot rule out
   [rare outcomes](inference.md#when-rare-outcomes-are-missing). With two treatment
-  choices and a continuous outcome without declared bounds, the interval reads experimental.
+  choices and a continuous outcome without declared bounds, check for unseen extremes.
 
 [Known treatment mechanism](../technical-reference/point-treatment-tmle.md#known-treatment-mechanism)
 gives the forms, the curves and the refusals. `LongitudinalTreatment` takes the same declaration
@@ -348,8 +343,7 @@ A declared missing treatment supports the arm means and their contrasts on in-sa
 `DRTMLE` fits. In-sample `TMLE` fits also support regime means and arm-indexed `msm=` coefficients. Each arm uses the composite indicator: the treatment and the outcome are recorded,
 and the treatment is that arm. The recording of the treatment may depend on the treatment, so the
 ATT, the ATC and the population-intervention targets are not identified and are refused.
-A comparison that you build from such a fit with `result.contrast(...)` has its own
-[support label](reading-output.md#read-the-support-label), which reads `experimental`.
+A comparison built with `result.contrast(...)` carries its inputs’ [cautions](reading-output.md#cautions).
 
 ```python
 import numpy as np
@@ -594,15 +588,13 @@ interval.
 
 Both designs require point `TMLE`. You can also request effects on the treated or untreated
 and shifts of a continuous dose. For a binary outcome, the
-two-phase support label covers in-sample fits of the arm means and their contrasts for a binary
+two-phase study checked in-sample fits of the arm means and their contrasts for a binary
 treatment, and a dose shift with a known dose density.
 
-For case-control samples, support requires a binary treatment, exact prevalence and an
+For case-control samples, the study used a binary treatment, exact prevalence and an
 in-sample fit. The study measured only the two arm means, the average treatment effect and
 the risk ratio. When both fitted risks and the 95% interval qualify, the built-in
-[`ratio()`](inference.md#ratios-differences-and-tests-of-estimates) can report a supported
-risk ratio in either direction. The odds ratio and custom functions passed to `contrast()` remain
-`experimental`, even when both risks are supported.
+[`ratio()`](inference.md#ratios-differences-and-tests-of-estimates) reports a risk ratio in either direction. The study did not check odds ratios or custom functions.
 
 Matched samples also need at least 2,000 sets and must pass the checks on differences in set
 size. Without matching, intervals ran slightly wide for the untreated mean at one and three
@@ -610,7 +602,7 @@ controls per case and for the risk ratio at one control per case
 ([study limits](../technical-reference/method-evidence/case-control-known-prevalence.md#limitations)).
 
 You [choose and validate the learners](methods-learners.md#choosing-and-checking-learners)
-for your data. A support label does not certify them.
+for your data.
 [Two-phase and case-control samples](../technical-reference/point-treatment-tmle.md#two-phase-and-case-control-samples)
 gives the estimator, its conditions and every refusal.
 
@@ -771,18 +763,18 @@ and at least 15 design degrees of freedom. The study checked BRR, Fay, JKn, JK1 
 On the study design the bootstrap needs more than 15 strata to reach that many degrees of freedom.
 
 The study also measured BRR, Fay and JKn in sample by both variance methods, and the
-bootstrap by the default method. Those fits lacked declared bounds, so their intervals read
-[experimental](inference.md#when-rare-outcomes-are-missing). A binary outcome also reads
-experimental because the [study](../technical-reference/replicate-weights.md#validation)
+bootstrap by the default method. Those fits lacked declared bounds. Check for
+[rare outcomes](inference.md#when-rare-outcomes-are-missing). The
+[study](../technical-reference/replicate-weights.md#validation)
 measured continuous outcomes only.
 
-A second study, `replicate-weight-ltmle`, supports
+A second study, `replicate-weight-ltmle`, checked
 `LTMLE` over time in sample on BRR and JKn by either variance, with fixed weights, no dropout, two
 yes-or-no treatment decisions, a yes-or-no outcome at the end and fixed treatment plans.
-Other replicate fits read experimental
+Compare other replicate fits with that study
 ([which fits it covers](../technical-reference/replicate-weights.md#validation)).
 
-With `weights_estimated=True`, a replicate fit reads experimental. Its interval needs each
+With `weights_estimated=True`, the interval needs each
 replicate column to repeat the whole weighting that made the weights, such as recalibrating to
 the same totals, and cleverly cannot check that. The study measured post-stratified weights
 only: with every replicate recalibrated the interval was calibrated, and without recalibration

@@ -493,7 +493,7 @@ class TestTheLimitNearATie:
         assert after.support.reason.count(POLICY_TIE) == 1
         other = result.contrast(lambda x: x[0] - x[1], [fixed, "ey_regimen[a]"])
         assert POLICY_TIE not in other.support.reason
-        assert "experimental" in repr(result[fitted])
+        assert "experimental" not in repr(result[fitted])
         note = result.summary().note("policy_tie")
         assert note.text.count(POLICY_TIE) == 1
         assert fitted in note.text and "ey_regimen[b]" not in note.text

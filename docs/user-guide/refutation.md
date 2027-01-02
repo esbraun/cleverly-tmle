@@ -124,16 +124,16 @@ test                     mean         SD   expected           result
 ------------------------------------------------------------------------------
 shuffled treatment    -0.0320     0.2372   about 0            no pass or fail
 added noise column     1.2870     0.0094   about 1.286        no pass or fail
-random subsamples      1.2713     0.0735   SD about 0.08448   no pass or fail
+random subsamples      1.2713     0.0735   SD about 0.08619   no pass or fail
 ==============================================================================
 Test statistics
 test                 statistic                                value   p-value
 ------------------------------------------------------------------------------
 shuffled treatment   t of the refits against 0               -0.603    0.5534
-shuffled treatment   mean std. error / refit SD               0.660         -
+shuffled treatment   mean std. error / refit SD               0.679         -
 added noise column   shift, in std. errors                    0.004         -
-added noise column   SD of the shifts, in std. errors         0.073         -
-random subsamples    spread ratio (refit SD / expected SD)    0.870    0.4760
+added noise column   SD of the shifts, in std. errors         0.072         -
+random subsamples    spread ratio (refit SD / expected SD)    0.852    0.4096
 ```
 
 All three tests look healthy. The header gives the estimate under test, 1.286, which is also what
@@ -144,15 +144,15 @@ the noise column should leave unchanged. Compare each `mean` (or `SD`, for the s
   agree with no effect. Beside it, `mean std. error / refit SD` compares the standard errors the
   shuffled refits reported with how much they actually varied; near 1 the two agree, and below 1
   the standard errors are smaller than the real spread. It has no p-value, and 20 refits measure a
-  spread only roughly, so 0.66 is not yet a warning. Rerun the placebo with more refits first:
+  spread only roughly, so 0.68 is not yet a warning. Rerun the placebo with more refits first:
   `ate_result.diagnostics.refute(tests=("placebo",), n_replicates=200, random_state=21)` reads 0.93
   on this fit. A value that stays well below 1 says the standard error may be too small; check the
   `subset` ratio below, which tests it on your real treatment.
 - The noise column moved the estimate by 0.004 standard errors, and `SD of the shifts` says how much
   the 20 refits' shifts varied. Both are in standard errors, and the interval spans about four
   standard errors, so shifts of a few hundredths are negligible.
-- The subsample refits spread 0.87 times as much as the standard error predicts, with a p-value of
-  0.48, so the standard error is about the right size.
+- The subsample refits spread 0.85 times as much as the standard error predicts, with a p-value of
+  0.41, so the standard error is about the right size.
 
 A placebo mean far from 0, or a spread ratio far from 1, each with a small p-value (say below 0.05),
 would point to a problem in the analysis. Then run the checks on [Check a fitted
@@ -207,8 +207,8 @@ this small fit takes a few seconds. Its summary reads, shortened:
 test               reading    estimate           95% CI  allowed band  inside
 ------------------------------------------------------------------------------
 simulated outcome  std. bias     0.015  [-0.083, 0.113]   [-0.2, 0.2]     yes
-simulated outcome  SE ratio      0.978   [0.911, 1.050]  [0.85, 1.15]     yes
-simulated outcome  coverage      0.940   [0.912, 0.961]  [0.88, 0.99]     yes
+simulated outcome  SE ratio      0.996   [0.928, 1.069]  [0.85, 1.15]     yes
+simulated outcome  coverage      0.943   [0.915, 0.963]  [0.88, 0.99]     yes
 ```
 
 Each test reads up to three numbers against the true value. The bias is the mean error of the 400
@@ -296,10 +296,10 @@ negative-control outcome     0.1082          -   about 0    no pass or fail
 Test statistics
 test                       statistic                        value    p-value
 ------------------------------------------------------------------------------
-negative-control outcome   z of the estimate against 0      0.784     0.4330
+negative-control outcome   z of the estimate against 0      0.766     0.4435
 ```
 
-The estimate of 0.11, with a p-value of 0.43, agrees with no effect. A clearly nonzero estimate
+The estimate of 0.11, with a p-value of 0.44, agrees with no effect. A clearly nonzero estimate
 flags leftover bias, or a bad control: one the treatment can affect after all, or one that does not
 share your outcome's confounding. The test cannot say which, and a zero estimate does not prove
 that nothing is missing.
@@ -688,3 +688,5 @@ run resumes.
 | [Flexible models and shared teams](../examples/cross-fitting.ipynb) | random common cause and subset with varied fold seeds, and a known answer on clustered data |
 | [Missing survey answers](../examples/survey-nonresponse.ipynb), [A trend across three contact schedules](../examples/msm-projections.ipynb) | the default checks and the generated-outcome checks |
 | [Readmission by day 30, 60 and 90](../examples/discharge-to-readmission.ipynb), [Readmission when death can come first](../examples/longitudinal-survival.ipynb) | the default checks and generated outcomes on survival fits; the second also checks stability on bootstrap samples |
+
+Before reporting an interval, read the [cautions](reading-output.md#cautions) for your fit.

@@ -88,3 +88,5 @@ levels, and the fixed functions of them that the working model is built from.
    cleverly.bases.UserBasis
    cleverly.bases.Basis
 ```
+
+If a model predicts its training rows, check the [cautions](../user-guide/reading-output.md#cautions) after fitting.

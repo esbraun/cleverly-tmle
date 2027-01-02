@@ -312,7 +312,7 @@ def tilt_ratio(intervention: Incremental, levels: Sequence[Any] | None = None) -
     """The largest level factor of a tilt over its smallest: what bounds its clever covariate.
 
     Shared rather than exported, like :func:`refuse_continuous_tilt`: the support keys read it
-    (X157-F3), so a tilt reads ``supported`` only inside the range its study measured.  A level
+    (X157-F3) to check the range its study measured. A level
     the tilt leaves alone has factor 1.  The ratio does not change when every factor is scaled
     by one number, which leaves the tilt itself unchanged.
 

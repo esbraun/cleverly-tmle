@@ -19,7 +19,6 @@ from typing import Any
 import pytest
 
 from cleverly import _support as support_module
-from cleverly._summary._estimates import plain_support_reason
 from tests.unit import test_patience as patience_module
 from tests.unit import test_stopping_rule_engines as engines
 from tests.unit import test_stopping_rule_longitudinal as longitudinal
@@ -99,12 +98,10 @@ def test_a_declared_stopping_rule_lands_on_its_t52_row(
     assert reason.startswith("No registered study covers this configuration.")
     assert reason.count(UNBOUNDED) == 1
     assert f"stopping={rule!r}" in reason
-    assert "experimental" in stripped.summary().note_codes
-    settings = stripped.summary(detail="full").section("Settings").lines
-    assert stripped.summary(detail="full").note("experimental").text.count(UNBOUNDED) == 1
-    assert all(UNBOUNDED not in line for line in settings)
-    other = reason.removesuffix(f" {UNBOUNDED}")
-    assert any(plain_support_reason(other) in line for line in settings)
+    assert "experimental" not in stripped.summary().note_codes
+    summary = stripped.summary(detail="full")
+    assert summary.note("interval_assumptions").text.count("Unseen extreme values") == 1
+    assert all(UNBOUNDED not in line for line in summary.section("Settings").lines)
 
 
 @pytest.mark.parametrize("settings", [{"step_bound": 0.25, "max_iter": 500}, {"iterate": "best"}])

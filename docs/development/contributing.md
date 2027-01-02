@@ -284,7 +284,7 @@ is not written. It is earned by registering a study.
 
 Decide plot and assessment support for every new estimator, target or option before you write
 it, and record the decision in the plan. Each public plot and each refutation, validation and
-sensitivity operation is either supported, with a test that draws or runs it, or refused with a
+sensitivity operation is either available, with a test that draws or runs it, or refused with a
 `Refusal` whose code and text say why. A refusal for missing work (`IMPLEMENTATION_GAP` or
 `INFERENCE_GAP`) also names its roadmap item. `tests/unit/test_sweep_coverage.py` fails when a
 fit result class, fitted method, engine, target family, registered estimand or support-key value
@@ -346,7 +346,7 @@ The project has no issue templates yet. Include these items in the issue.
 | item | why it is needed |
 | --- | --- |
 | the `cleverly` version and commit hash | a release can differ from later Git snapshots |
-| your Python version | the supported versions are 3.11, 3.12, and 3.13 |
+| your Python version | the library runs on 3.11, 3.12, and 3.13 |
 | your dataframe backend | some code paths differ between pandas and polars |
 | the learners you passed | estimator behaviour depends on the learner, not on `cleverly` alone |
 | a runnable script, with compact data | a reproducer that runs in seconds gets a faster answer |

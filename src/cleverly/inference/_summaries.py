@@ -14,7 +14,8 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from .._inference_status import DEFAULT_POINT_INTERVAL_CLUSTERS
+from .. import _cautions as ca
+from .._inference_status import DEFAULT_POINT_INTERVAL_CLUSTERS, display_status
 from .._summary import (
     Cell,
     Detail,
@@ -36,12 +37,9 @@ from .._support import (
     BOUNDS_ASSUMPTION,
     CLUSTER_POPULATION,
     POLICY_TIE,
-    RULE_CONDITIONS,
     RULE_ONE_TREATMENT,
     RULE_SELECTION,
     UNDECLARED_BOUNDS,
-    outcome_conditions,
-    support_conditions,
 )
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -160,7 +158,7 @@ def estimate_summary(estimate: ParameterEstimate, detail: Detail) -> Summary:
     Summary
         The summary.
     """
-    from .._summary._estimates import additional_support_reason, estimates_table
+    from .._summary._estimates import estimates_table
     from .influence import bootstrap_is_diagnostic
 
     # A binary outcome takes the skew-widened t only when the estimate declares it, and its curve
@@ -180,18 +178,13 @@ def estimate_summary(estimate: ParameterEstimate, detail: Detail) -> Summary:
     ]
     if estimate.n_clusters != estimate.n:
         header.append((vocabulary.CLUSTERS, count_text(estimate.n_clusters)))
-    if (
-        estimate.bootstrap is not None
-        and estimate.bootstrap.support.label == vocabulary.EXPERIMENTAL
-    ):
-        notes.append(
-            note(
-                "bootstrap_experimental",
-                vocabulary.NOTE_TEXTS["bootstrap_experimental"].format(names=estimate.name)
-                + " "
-                + additional_support_reason(
-                    estimate.bootstrap.support.reason, estimate.support.reason
-                ),
+    if estimate.bootstrap is not None and estimate.supplies_inference:
+        notes.extend(
+            ca.display_notes(
+                {estimate.name + " bootstrap": estimate.bootstrap},
+                code="bootstrap_cautions",
+                above=[estimate],
+                target="bootstrap",
             )
         )
     sections: list[SummarySection] = []
@@ -217,13 +210,11 @@ def estimate_summary(estimate: ParameterEstimate, detail: Detail) -> Summary:
                 )
             else:
                 lines.append(
-                    f"Bootstrap SE {spread}; {kind} {level} CI {limits}, from "
+                    f"Bootstrap SE {spread}; {kind} {level} CI {limits}"
+                    + ("†" if summary.cautions else "")
+                    + ", from "
                     f"{count_text(summary.n_replicates)} replicates."
                 )
-        if estimate.support.label == vocabulary.EXPERIMENTAL and (
-            reason := additional_support_reason(estimate.support.reason)
-        ):
-            lines.append(f"Why {estimate.name} is experimental: {reason}")
         sections.append(SummarySection(vocabulary.SECTION_SETTINGS, tuple(lines)))
     return Summary.build(
         title=vocabulary.ESTIMATE_ONE_TITLE.format(name=estimate.name),
@@ -259,7 +250,7 @@ def estimate_repr(estimate: ParameterEstimate) -> str:
         For example ``ParameterEstimate(ate=1.513, 95% CI [1.422, 1.604], n=2000)``.
     """
     facts: list[tuple[str, Any]] = []
-    if estimate.supplies_inference:
+    if display_status(estimate.inference) == "influence_curve":
         decimals = decimals_for([estimate.std_error])
         low, high = estimate.ci
         facts.append((estimate.name, number_text(estimate.psi, decimals)))
@@ -273,16 +264,31 @@ def estimate_repr(estimate: ParameterEstimate) -> str:
     else:
         decimals = decimals_for([estimate.plugin_std_error])
         facts.append((estimate.name, f"{number_text(estimate.psi, decimals)} (no interval)"))
+        from .._inference_status import status_record
+
+        facts.append(("", status_record(str(estimate.inference)).plain_reason))
     mark = (
-        [("", vocabulary.EXPERIMENTAL)] if estimate.support.label == vocabulary.EXPERIMENTAL else []
+        [("", "† Read the caution for this interval.")]
+        if estimate.supplies_inference and estimate.cautions
+        else []
     )
-    marks = [("", _CONDITION_MARKS[text]) for text in support_conditions(estimate.support.reason)]
-    # A long name drops the row count, then the marks of the standing conditions, then the
-    # interval. The experimental mark always stays: the summary states every condition.
+    marks = (
+        [
+            (
+                "",
+                "see cluster note"
+                if CLUSTER_POPULATION in estimate.assumptions
+                else "see assumptions",
+            )
+        ]
+        if estimate.assumptions
+        else []
+    )
     for kept in (
         [*facts, *mark, *marks, ("n", estimate.n)],
         [*facts, *mark, *marks],
         [*facts, *mark],
+        [*facts, ("", "†")] if mark else facts,
         [facts[0], *mark],
     ):
         text = short_repr("ParameterEstimate", kept)
@@ -582,11 +588,10 @@ def bootstrap_summary_summary(summary: BootstrapSummary, detail: Detail) -> Summ
                 Cell(vocabulary.REPLICATES_ROW, vocabulary.REPLICATES_ROW),
                 number_cell(summary.std_error, decimals),
                 number_cell(low, decimals),
-                number_cell(high, decimals),
+                _upper(high, decimals, bool(summary.cautions) and not diagnostic),
             ),
         ),
     )
-    from .._summary._estimates import additional_support_reason
 
     requested = summary.n_requested
     header = [
@@ -622,24 +627,12 @@ def bootstrap_summary_summary(summary: BootstrapSummary, detail: Detail) -> Summ
         notes.append(_failed_note(summary.n_failed_refits, requested))
     if summary.withheld_reason is not None:
         notes.append(_withheld_note(summary.withheld_reason))
-    if conditions := outcome_conditions(summary.support.reason):
-        notes.append(note("outcome_assumption", " ".join(conditions)))
-    if CLUSTER_POPULATION in summary.support.reason:
-        notes.append(note("cluster_population", CLUSTER_POPULATION))
-    if POLICY_TIE in summary.support.reason:
-        notes.append(note("policy_tie", POLICY_TIE))
-    notes += [
-        note(c, text) for text, c in RULE_CONDITIONS.items() if text in summary.support.reason
-    ]
-    if summary.support.label == vocabulary.EXPERIMENTAL:
-        notes.append(
-            note(
-                "bootstrap_experimental",
-                vocabulary.NOTE_TEXTS["bootstrap_experimental"].format(names="this row")
-                + " "
-                + additional_support_reason(summary.support.reason),
-            )
+    notes.extend(
+        ca.display_notes(
+            {"bootstrap": summary},
+            mark=bool(summary.cautions) and not diagnostic and math.isfinite(high),
         )
+    )
     sections: list[SummarySection] = []
     if detail == "full":
         lines = [
@@ -664,6 +657,11 @@ def bootstrap_summary_summary(summary: BootstrapSummary, detail: Detail) -> Summ
     )
 
 
+def _upper(high: float, decimals: int, mark: bool) -> Cell:
+    cell = number_cell(high, decimals)
+    return Cell(cell.value, cell.text + "†") if mark and math.isfinite(high) else cell
+
+
 def bootstrap_summary_repr(summary: BootstrapSummary) -> str:
     """The one-line repr of one estimate's bootstrap interval.
 
@@ -677,19 +675,6 @@ def bootstrap_summary_repr(summary: BootstrapSummary) -> str:
     str
         For example ``BootstrapSummary(sd=0.046, percentile [1.42, 1.60], replicates=200)``.
     """
-    if summary.interval == "percentile" and summary.support.label == vocabulary.EXPERIMENTAL:
-        details = [
-            ("", f"experimental percentile {summary.level * 100:.16g}%"),
-            ("", f"{summary.n_replicates} usable of {summary.n_requested} requested"),
-        ]
-        if summary.diagnostic or summary.below_floor:
-            details.append(("", "diagnostic"))
-        if summary._measured is not None:
-            count, alpha = summary._measured
-            details.append(("", f"study {count} at {level_text(alpha)}"))
-        else:
-            details.append(("", "see summary()"))
-        return short_repr("BootstrapSummary", details)
     decimals = decimals_for([summary.std_error])
     low, high = summary.ci
     facts: list[tuple[str, Any]] = [
@@ -703,8 +688,8 @@ def bootstrap_summary_repr(summary: BootstrapSummary) -> str:
     ]
     if summary.diagnostic or summary.below_floor:
         facts.append(("", "diagnostic"))
-    if summary.support.label == vocabulary.EXPERIMENTAL:
-        facts.append(("", vocabulary.EXPERIMENTAL))
+    if summary.cautions:
+        facts.append(("", "†"))
     return short_repr("BootstrapSummary", facts)
 
 
@@ -740,7 +725,7 @@ def bands_summary(bands: SimultaneousBands, detail: Detail) -> Summary:
         (
             Cell(name, name),
             number_cell(low, decimals),
-            number_cell(high, decimals),
+            _upper(high, decimals, bool(bands.cautions)),
             *((band_df_cell(bands.reference_df[name]),) if t_reference else ()),
         )
         for name, (low, high) in bands.bands.items()
@@ -759,11 +744,7 @@ def bands_summary(bands: SimultaneousBands, detail: Detail) -> Summary:
     if t_reference:
         sentences.append(vocabulary.NOTE_TEXTS["bands_t_reference"])
     notes = [note("simultaneous_bands", " ".join(sentences))]
-    if conditions := outcome_conditions(bands.support.reason):
-        notes.append(note("outcome_assumption", " ".join(conditions)))
-    if CLUSTER_POPULATION in bands.support.reason:
-        notes.append(note("cluster_population", CLUSTER_POPULATION))
-    notes += [note(c, text) for text, c in RULE_CONDITIONS.items() if text in bands.support.reason]
+    notes.extend(ca.display_notes({"band": bands}, mark=bool(bands.cautions)))
     sections: list[SummarySection] = []
     if detail == "full":
         lines = [
@@ -827,8 +808,8 @@ def bands_repr(bands: SimultaneousBands) -> str:
         ("level", level_text(bands.alpha)),
         ("critical value", f"{bands.critical_value:.3f}"),
     ]
-    if bands.support.label == vocabulary.EXPERIMENTAL:
-        facts.append(("", vocabulary.EXPERIMENTAL))
+    if bands.cautions:
+        facts.append(("", "†"))
     return short_repr("SimultaneousBands", facts)
 
 

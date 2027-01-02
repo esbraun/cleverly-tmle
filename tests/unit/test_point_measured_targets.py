@@ -122,9 +122,13 @@ class TestEveryReportedName:
             support = estimate.support
             assert (support.row, support.limits) == (row, declared.limits)
             assert support.evidence == (declared.evidence if name in expected else ())
-            assert table.loc[name, "support"] == support.label
-            if name not in expected:
-                assert table.loc[name, "support_reason"] == support.reason
+            import json
+
+            assert (
+                json.loads(table.loc[name, "caution_counts"])
+                == estimate.to_dict()["caution_counts"]
+            )
+            assert json.loads(table.loc[name, "assumptions"]) == estimate.to_dict()["assumptions"]
             assert ("not this estimate" in support.reason) == (name not in expected)
             if name not in expected:
                 assert reason_kind(support.reason) == "target"
@@ -225,10 +229,12 @@ class TestTheMechanism:
         )
         assert "D10" not in plain
         plotting = pytest.importorskip("cleverly.plotting")
-        notes = " ".join(plotting.notes(plotting.forest(result)))
-        assert 'between arms "C3" and "A1"' in notes and "D10" not in notes
-        summary = " ".join(str(result.summary()).split())
-        assert "measured other estimates" in summary and "D10" not in summary
+        figure = plotting.forest(result)
+        labels = " ".join(t.get_text() for ax in figure.axes for t in ax.get_yticklabels())
+        for text in (labels, str(result.summary())):
+            assert all(arm in text for arm in ("A1", "B12", "C3"))
+            assert "D10" not in text
+        assert "D10" not in " ".join(plotting.notes(figure))
 
     @pytest.mark.parametrize("label", ['5" pipe', "a\\b", "low  dose", "x (A1) . y"])
     def test_a_label_survives_the_plain_reason_unchanged(self, label: str) -> None:

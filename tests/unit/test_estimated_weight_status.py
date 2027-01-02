@@ -25,7 +25,6 @@ import pytest
 from cleverly import rank_exposures
 from cleverly._inference_status import STATUS_RECORDS
 from cleverly._summary import vocabulary
-from cleverly._summary._estimates import plain_support_reason
 from cleverly.datasets import make_binary_outcome
 from cleverly.estimators import CTMLE, DRTMLE, TMLE
 from cleverly.estimators.ctmle import per_arm_parametric_support
@@ -96,8 +95,10 @@ class TestAnEstimatedWeightDRTMLEShowsALabelledInterval:
         support = result["ate"].support
         assert RECORD.shown_reason in support.reason
         assert "X50" in support.evidence
-        settings = result.summary(detail="full").section("Settings").lines
-        assert any(plain_support_reason(RECORD.shown_reason) in line for line in settings)
+        assert (
+            "estimated weights as known"
+            in result.summary(detail="full").note("interval_assumptions").text
+        )
 
     def test_the_nuisance_report_and_the_assessment_carry_the_note(self, result: Any) -> None:
         assert_assessment_note(result, STATUS)
@@ -110,9 +111,10 @@ class TestAnEstimatedWeightDRTMLEShowsALabelledInterval:
         assert check.passed
         summary = check.summary()
         assert "dr_curve" not in summary.note_codes
-        assert summary.note("equations_only").text == vocabulary.NOTE_TEXTS[
-            "equations_only"
-        ].format(reason=RECORD.plain_reason)
+        assert "This fit reports no interval" not in str(summary)
+        assert "equations_only" not in summary.note_codes
+        assert result["ate"].supplies_inference
+        assert any(c.code == "fixed_weights" for c in result["ate"].cautions)
 
 
 class TestTheNeighbouringFitsKeepTheirInterval:
@@ -202,7 +204,7 @@ class TestRankExposuresNamesTheStatus:
             adjustment="bh",
         )
         table = entries.to_frame()
-        assert set(table["inference"]) == {STATUS}
+        assert set(table["inference"]) == {"influence_curve"}
         assert {"std_err", "p_value", "p_value_adjusted"} <= set(table.columns)
 
 

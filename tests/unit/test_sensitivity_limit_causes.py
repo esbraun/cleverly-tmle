@@ -630,7 +630,10 @@ def test_an_experimental_estimate_is_a_cause_of_its_own() -> None:
     assert causes(0.9, supported=False) == LimitCauses(levels=(0.95, 0.975), estimate=True)
     assert causes(0.975, supported=False, width="wide") == LimitCauses(width="wide")
     reading = read_limits("ovb_limit", "learned_rule", fit, 0.9, supported=False)
-    assert "and not 90%" in reading.sentence and "is experimental" in reading.sentence
+    assert (
+        "and not 90%" in reading.sentence
+        and "the study does not cover the estimate that these limits adjust" in reading.sentence
+    )
 
 
 def test_a_fit_no_study_covers_keeps_the_nearest_one_and_names_its_width() -> None:

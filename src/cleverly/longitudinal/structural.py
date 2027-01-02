@@ -54,11 +54,13 @@ from .._inference_status import (
     SPARSE_ROWS_REASON,
     TRUNCATED_CUMULATIVE_STATUS,
     InferenceStatus,
+    display_status,
     precedent_status,
     status_record,
     supplies_inference,
 )
 from .._interval import IntervalCheckMixin
+from .._signature import hide_parameters
 from .._summary import Detail, Summary, check_detail
 from .._support import (
     UNCLASSIFIED,
@@ -1288,6 +1290,16 @@ def _labelled(
 
 def _with_label(estimate: ParameterEstimate, decided: Sequence[_Decided]) -> ParameterEstimate:
     """``estimate`` with the sparse label if its records, one a split, give a reason for it."""
+    from .._cautions import Caution
+    from ..inference._readings import annotate
+
+    items = []
+    for part in decided:
+        if part.sparse:
+            items.append(Caution("thin_data", "few_rows", part.rows, part.floor, estimate.name))
+        if part.silent > LABELLED_SHARE:
+            items.append(Caution("thin_data", "few_events", 0, 10, estimate.name))
+    estimate = annotate(estimate, items)
     note = _label_note(decided)
     if note is None or not estimate.supplies_inference:
         return estimate
@@ -1637,7 +1649,8 @@ class StructuralRepeat:
 
     A fit of one split holds it in :attr:`StructuralNestedMeanResult.repeats`. A fit with
     ``repeats=R`` above 1 keeps ``R`` of these for its own calculations, and the attribute gives
-    each split's points and diagnostics without an interval, test or evidence label.
+    each split's points and diagnostics without an interval, test or caution.
+    Read the cautions on the combined estimates.
     Each is the complete one-split fit at its own fold assignment and seed, so draw ``r``
     equals a fit with ``repeats=1`` at ``random_state=seed``.
 
@@ -2129,9 +2142,9 @@ class StructuralNestedMean:
     interval reads a Student t at that count less one, or at a smaller reference of the fit or
     the curve.  It reports no interval (``few_deciding_units_plugin``) in three cases: under 3
     units decide it, less than half an event lies behind it, or cells whose outcome never varies
-    hold more than 10% of its working variance.  Its interval is experimental
+    hold more than 10% of its working variance.  Its interval needs caution
     (``sparse_arm_plugin``) when such cells hold 1% to 10%.  With a binary outcome or unequal
-    weights it is also experimental when fewer than 24 rows decide it, or 40 with ``n_folds=1``.
+    weights it also needs caution when fewer than 24 rows decide it, or 40 with ``n_folds=1``.
 
     Examples
     --------
@@ -4671,6 +4684,7 @@ def _warn_statuses(estimates: Mapping[str, ParameterEstimate]) -> None:
 # ------------------------------------------------------------------------ the result
 
 
+@hide_parameters("support")
 @dataclass(frozen=True)
 class StructuralModelCheck:
     """The comparison of the structural contrasts with the nonparametric ones.
@@ -4708,18 +4722,19 @@ class StructuralModelCheck:
         interval on one such split, and ``nonparametric`` holds the estimates over all splits.
     n_splits : int
         The fold splits behind the estimates: ``1`` for an in-sample fit.
+    cautions : tuple
+        Findings from both sets of contrasts.
+    assumptions : tuple of str
+        Conditions of the compared estimates.
     reference_df : float, default=nan
         The Welch-Satterthwaite degrees of freedom of the covariance, the smallest over the
         contrasts.  The p-value reads the Hotelling-type law
         ``F(df, reference_df - df + 1)`` of the scaled statistic, and ``inf`` reads
         chi-squared.  ``nan`` when no statistic is reported.
-    support : Support, default=UNCLASSIFIED
-        What the package states about the evidence behind the statistic: the combination of
-        the support of the structural contrasts and of the nonparametric contrasts that the
-        statistic compares.  The check is ``supported`` only when every one of them is
-        supported on one row.
     """
 
+    cautions: tuple[Any, ...]
+    assumptions: tuple[str, ...]
     names: tuple[str, ...]
     structural: FloatArray
     nonparametric: FloatArray
@@ -4731,7 +4746,7 @@ class StructuralModelCheck:
     ltmle: Any
     n_splits: int
     reference_df: float = float("nan")
-    support: Support = UNCLASSIFIED
+    support: Support = field(default=UNCLASSIFIED, repr=False)
 
     @property
     def difference(self) -> FloatArray:
@@ -5345,6 +5360,7 @@ class StructuralNestedMeanResult(IntervalCheckMixin):
         nonparametric_rows: list[FloatArray] = []
         curves: list[FloatArray] = []
         first: Any = None
+        compared: list[ParameterEstimate] = []
         for index, folds in enumerate(splits):
             try:
                 structural_fit = (
@@ -5362,6 +5378,7 @@ class StructuralNestedMeanResult(IntervalCheckMixin):
                 ) from error
             clipped = clips_materially(fit)
             for name in names:
+                compared.extend((structural_fit.estimates[name], fit[name]))
                 own_status = structural_fit.estimates[name].inference
                 if not supplies_inference(own_status):
                     # The reported statuses passed above, so this is one of the further splits.
@@ -5466,7 +5483,11 @@ class StructuralNestedMeanResult(IntervalCheckMixin):
                     "contrasts has no reference law. A few rows carry most of the variance, "
                     "which weak positivity of a regimen causes"
                 )
+        from .._cautions import findings, notes
+
         return StructuralModelCheck(
+            cautions=findings(compared),
+            assumptions=notes(compared),
             names=names,
             structural=structural,
             nonparametric=nonparametric,
@@ -5631,14 +5652,15 @@ class StructuralNestedMeanResult(IntervalCheckMixin):
             ``level`` or ``contrast``) and ``model``, the structural condition under which the
             interval is valid.
             A fit with a simultaneous band adds ``simultaneous_lower``, ``simultaneous_upper``
-            and the label of the band as a whole (``simultaneous_support`` and its ``_reason``,
-            ``_evidence`` and ``_limits``), null on a row the band leaves out.
+            and the band's ``simultaneous_cautions``,
+            ``simultaneous_caution_counts`` and ``simultaneous_assumptions``.
+            These are null on a row the band leaves out.
         """
         rows = [estimate.to_dict() for estimate in self.estimates.values()]
         keys = list(dict.fromkeys(key for row in rows for key in row))
         for row, estimate in zip(rows, self.estimates.values(), strict=True):
             if "inference" in keys:
-                row.setdefault("inference", estimate.inference)
+                row.setdefault("inference", display_status(estimate.inference))
         payload = columns_of(rows)
         payload["kind"] = [self.kinds[name] for name in self.estimates]
         payload["model"] = [self.label for _ in self.estimates]

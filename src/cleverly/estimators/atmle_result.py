@@ -1220,6 +1220,70 @@ def fit_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> Ad
         support=_support(),
         outcome_family=family,
     )
+    from .._cautions import Caution, limit_caution, overlap_cautions
+    from ..inference._readings import annotate
+    from ..inference.thin_data import (
+        half_weight_followers,
+        limit_bias,
+        one_follower_shift,
+        rarer_events,
+        unseen_error,
+    )
+
+    items = []
+    if not fit.converged:
+        items.append(Caution("not_solved", "not_solved", fit.passes, None, "trial targeting"))
+    trial = checked.s == 1
+    observed = trial if checked.seen is None else trial & checked.seen
+    error = unseen_error(checked.y[observed], binary=family == "binomial")
+    notes = []
+    if estimand.population != "trial" or error is None:
+        notes.append("poor_overlap one-follower shift not checked for trial arm means.")
+        notes.append("limits_bind not checked for trial arms.")
+    for arm in (0, 1):
+        g = fit.treatment_probability[trial]
+        raw = g if arm else 1 - g
+        limited = np.clip(raw, *fit.probability_bounds)
+        if fit.missingness_raw is not None:
+            response = fit.missingness_raw[trial]
+            raw = raw * response
+            limited = limited * np.clip(response, *fit.probability_bounds)
+        if limited.size and np.all(limited > 0):
+            where = f"trial arm {data.arm_label(arm)}"
+            share = shift = None
+            if estimand.population == "trial" and error is not None:
+                h = np.ones_like(raw)
+                se = estimate.plugin_std_error
+                share = one_follower_shift(1 / limited, raw, h, 1.0, len(h))
+                if share is not None and se > 0 and np.isfinite(se):
+                    shift = share * error / se
+                else:
+                    notes.append(f"poor_overlap one-follower shift not checked for {where}.")
+                # The trial retains outcome predictions at the received treatment only.
+                bias = limit_bias(h, raw, limited, None, error, se)
+                items.extend(limit_caution(where, bias))
+                if bias is None:
+                    notes.append(f"limits_bind not checked for {where}.")
+            items.extend(
+                overlap_cautions(where, half_weight_followers(1 / limited, raw), shift, share)
+            )
+        mask = trial & (checked.a == arm)
+        if checked.seen is not None:
+            mask &= checked.seen
+        if family == "binomial" and np.any(mask):
+            count = rarer_events(checked.y[mask])
+            if count < 10:
+                items.append(
+                    Caution(
+                        "thin_data",
+                        "few_events",
+                        count,
+                        10,
+                        f"trial arm {data.arm_label(arm)}",
+                        non_events=bool(checked.y[mask].mean() > 0.5),
+                    )
+                )
+    estimate = annotate(estimate, items, notes)
     levels = tuple(data.treatment_levels)
     provenance = record(
         data, fit.folds, random_state=seed, run_id=method.runtime.run_id, learners=(method,)

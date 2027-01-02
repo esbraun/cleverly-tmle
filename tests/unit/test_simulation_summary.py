@@ -374,12 +374,12 @@ class TestAStudyWhoseReplicatesMixStatuses:
         ].format(
             clauses=vocabulary.MIXED_STATUS_CLAUSE.format(
                 name="ate",
-                statuses=f"few_cluster_plugin in {few}, influence_curve in {8 - few}",
+                statuses="influence_curve in 8",
                 what="the interval each replicate reported",
             )
         )
         row = study.to_frame().iloc[0]
-        assert row["inference"] == FEW
+        assert row["inference"] == "influence_curve"
         assert row["mixed_statuses"] == summary.mixed_statuses
         assert "mean_std_error" in row.index
 

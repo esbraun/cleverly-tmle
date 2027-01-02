@@ -1095,17 +1095,29 @@ def with_arm_leverage(
         is concentrated. Every other estimate is unchanged.
     """
     out = dict(estimates)
+    from ..inference._readings import annotate, rows
+
     if any(draw is None for draw in counts):
         for name in _arm_names(estimates):
-            out[name] = _labelled(estimates[name], classification, None, counted=False)
+            out[name] = annotate(
+                _labelled(estimates[name], classification, None, counted=False),
+                notes=("few_rows not checked for the smaller arm.",),
+            )
         return out
     if reference is not None and draws is None and len(counts) > 1:
         raise ValueError("a clustered correction after repeated splits needs draws=")
     for name, estimate in estimates.items():
         per_draw = [draw[name] for draw in counts if draw is not None and name in draw]
-        if not per_draw or not supplies_inference(estimate.inference):
+        if not per_draw:
+            continue
+        if not supplies_inference(estimate.inference):
+            # The export still reports the arm count without a variance correction.
+            if all(_readable(draw) for draw in per_draw):
+                smallest = min(draw.label_count for draw in per_draw)
+                out[name] = rows(estimate, smallest, estimand_floor(name, cross_fit), f"{name} arm")
             continue
         if not all(_readable(draw) for draw in per_draw):
+            out[name] = annotate(estimate, notes=("few_rows not checked for the smaller arm.",))
             continue
         own = None
         if reference is not None and draws is not None:
@@ -1154,8 +1166,15 @@ def with_arm_leverage(
                     completed_estimate=corrected,
                 ),
             )
+        corrected = rows(corrected, count.label_count, floor, f"{name} arm")
+        if record.exact and record.leverage_count < ARM_LEVERAGE_COUNT_FLOOR:
+            corrected = rows(
+                corrected, record.leverage_count, ARM_LEVERAGE_COUNT_FLOOR, f"{name} leverage"
+            )
         out[name] = corrected
-    return out
+    from ..inference._readings import refresh_inputs
+
+    return refresh_inputs(out)
 
 
 def _readable(count: ArmCount) -> bool:
@@ -1189,15 +1208,19 @@ def with_draw_leverage(
     dict of str to ParameterEstimate
         The estimates, each with a count corrected at it.
     """
-    return {
-        name: apply_leverage(estimate, _record(estimate, [counts[name]], None, reference)[0])
-        if name in counts
-        and _readable(counts[name])
-        and supplies_inference(estimate.inference)
-        and estimate.leverage is None
-        else estimate
-        for name, estimate in estimates.items()
-    }
+    from ..inference._readings import refresh_inputs
+
+    return refresh_inputs(
+        {
+            name: apply_leverage(estimate, _record(estimate, [counts[name]], None, reference)[0])
+            if name in counts
+            and _readable(counts[name])
+            and supplies_inference(estimate.inference)
+            and estimate.leverage is None
+            else estimate
+            for name, estimate in estimates.items()
+        }
+    )
 
 
 def uncorrected_arm_note(
@@ -1333,6 +1356,31 @@ def label_sparse_arms(
         if name not in out:
             continue
         parts = out[name].deciding
+        from ..inference._readings import rows as read_rows
+
+        out[name] = read_rows(
+            out[name],
+            count,
+            floor,
+            what.replace(
+                "an arm its clever covariate divides by, weighted by w / g", "the smaller arm"
+            )
+            .replace(
+                "rows that follow a treatment history it reads, weighted by w / prod g",
+                "the followers of the plan",
+            )
+            .replace(
+                "rows with a recorded treatment in an arm, weighted by w / (g P(Delta_A = 1))",
+                "the smaller arm among rows with a recorded treatment",
+            )
+            .replace(
+                "rows in an arm at the intermediate level, weighted by w / (g P(Z = z))",
+                "the smaller arm at that intermediate level",
+            )
+            .replace(
+                "rows that follow a regime it reads, weighted by w / g", "the followers of the plan"
+            ),
+        )
         arm = uncorrected_arm_note(count, floor, what, corrected=bool(parts))
         if not supplies_inference(out[name].inference):
             before = out[name].design_status

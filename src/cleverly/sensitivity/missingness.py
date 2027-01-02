@@ -88,7 +88,9 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
+from .. import _cautions as ca
 from .._continuous_survival_family import refuse_continuous_survival
+from .._inference_status import display_status
 from .._refusal import NO_ALTERNATIVE, Refusal, RefusalReason
 from .._trial_family import refuse_augmented_trial
 from .._typing import FloatArray
@@ -548,10 +550,10 @@ def missingness_tilt(
 
     The registered study measured the targeted intervals at 95% and ``gamma`` -1, 1 and 2.
     On a fit it covers, those three intervals are licensed.  Another nonzero ``gamma``
-    between -1 and 2 is licensed when the estimate itself is supported.  Every other
+    between -1 and 2 is licensed when the study covers the estimate. Every other
     ``gamma``, so -2 and -1.5 of the default grid, any other level and any ``arm_gamma``
     keeps its numbers and reads descriptive.  So does every nonzero ``gamma`` of an in-sample
-    fit whose support label says that the outcome model has too many columns, or that they
+    fit where the outcome model has too many columns, or where they
     could not be counted, because the tilt's standard error reads the same residuals.  So does
     every nonzero ``gamma`` of a fit with more covariates for its rows than the study ran, or
     with a nuisance model that builds more columns for them or columns that cannot be counted,
@@ -628,13 +630,17 @@ def missingness_tilt(
     )
     return MissingnessTilt.build(
         payload,
+        cautions=ca.findings(result[n] for n in names),
+        assumptions=ca.notes(result[n] for n in names),
         backend=data.backend,
         outcome=str(data.outcome_name),
         n_missing=int(np.sum(~np.asarray(data.observed, dtype=bool))),
         n=int(data.n),
         arm_gamma=declared,
         level=level,
-        statuses=tuple((name, str(result[name]._as_input().inference)) for name in names),
+        statuses=tuple(
+            (name, str(display_status(result[name]._as_input().inference))) for name in names
+        ),
         scales=tuple((name, str(result[name].scale)) for name in names),
         ratios=tuple(
             name
@@ -1957,8 +1963,8 @@ def tipping_gamma(
         whose spread off ``gamma = 0`` is a diagnostic and not a confidence limit.
         The value also claims that no limit nearer zero, on either side, crosses, and
         ``None`` claims it of the whole ``search``. The registered study covers those limits
-        only at 95% and ``gamma`` from -1 to 2, on a fit it measured whose estimate is
-        supported. Otherwise the tipping value is descriptive, and the combined assessment
+        only at 95% and ``gamma`` from -1 to 2 for the estimates and settings it
+        measured. Otherwise the tipping value is descriptive, and the combined assessment
         row says so. A returned 0 reads the fit's own interval alone.
     arm_gamma : mapping of level to float, or None
         One multiplier per arm, as :func:`missingness_tilt` accepts.

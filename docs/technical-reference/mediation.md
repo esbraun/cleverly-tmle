@@ -1,5 +1,7 @@
 # Mediation effects
 
+Check the [cautions](../user-guide/reading-output.md#cautions) for in-sample fits and for effects decided by few events.
+
 ## What this solves
 
 A mediation analysis splits the effect of a point treatment $A$ on an outcome $Y$ into a part that
@@ -14,15 +16,15 @@ available to read, so the page does not say whether it differs.
 
 | claim | status |
 | --- | --- |
-| the blocks $\theta(1,1)$, $\theta(1,0)$ and $\theta(0,0)$ and the interventional effects `ide`, `iie` and `ite`, binary $Z$, two arms, cross-fitted | ships, `supported` for a binary or bounded continuous outcome |
-| the same blocks and effects without $Z$, two arms, cross-fitted | ships, `supported` for a binary outcome: the fit is the natural-effects computation, which law S0 calibrates. A bounded continuous outcome reads `experimental` |
-| the natural effects `nde`, `nie` and `nte`, no $Z$, two arms, cross-fitted | ships, `supported` for a binary outcome. A bounded continuous outcome reads `experimental` |
-| the interventional effects on the ratio scale (`ide_rr`, `iie_rr`, `ite_rr`) | ships for a binary outcome, with the interval on the log scale, `supported` with a binary $Z$: law S calibrates the three ratios. Without $Z$ they read `experimental`, because law S0 has no ratio calibration row. The blocks of the same fit keep their label |
-| the natural effects on the ratio scale (`nde_rr`, `nie_rr`, `nte_rr`) | runs for a binary outcome and reads `experimental`: law S0 has no ratio calibration row. The blocks of the same fit keep their label |
-| three or more treatment levels, or an in-sample fit (`cross_fit=False`) | runs and reads `experimental` |
+| the blocks $\theta(1,1)$, $\theta(1,0)$ and $\theta(0,0)$ and the interventional effects `ide`, `iie` and `ite`, binary $Z$, two arms, cross-fitted | measured for a binary or bounded continuous outcome |
+| the same blocks and effects without $Z$, two arms, cross-fitted | measured for a binary outcome: the fit is the natural-effects computation, which law S0 calibrates. A bounded continuous outcome was not measured |
+| the natural effects `nde`, `nie` and `nte`, no $Z$, two arms, cross-fitted | measured for a binary outcome. A bounded continuous outcome was not measured |
+| the interventional effects on the ratio scale (`ide_rr`, `iie_rr`, `ite_rr`) | ships for a binary outcome, with the interval on the log scale. With a binary $Z$: law S calibrates the three ratios. Without $Z$ law S0 has no ratio calibration row |
+| the natural effects on the ratio scale (`nde_rr`, `nie_rr`, `nte_rr`) | runs for a binary outcome. Law S0 has no ratio calibration row |
+| three or more treatment levels, or an in-sample fit (`cross_fit=False`) | runs. Use cross-fitting for the interval |
 | a natural effect with $Z$ declared | refused: not identified |
 | a confounder $Z$ with more than two values | refused, [F43](../roadmap.md#f43-mediation-with-a-non-binary-intermediate-confounder) |
-| the incremental blocks $\theta_{1,0}$, $\theta_{1,\delta}$ and $\theta_{2,\delta}$ and the effects `de_ipsi`, `ie_ipsi` and `te_ipsi` of [2], with or without $Z$, binary treatment, cross-fitted | ships, `supported` for a binary outcome with every $\delta$ in $[0.5, 2]$, the range the study measured (`MEDIATION_MEASURED_TILT_RATIO`). A bounded continuous outcome, or a $\delta$ outside that range, reads `experimental` |
+| the incremental blocks $\theta_{1,0}$, $\theta_{1,\delta}$ and $\theta_{2,\delta}$ and the effects `de_ipsi`, `ie_ipsi` and `te_ipsi` of [2], with or without $Z$, binary treatment, cross-fitted | measured for a binary outcome with every $\delta$ in $[0.5, 2]$, the range the study measured (`MEDIATION_MEASURED_TILT_RATIO`). A bounded continuous outcome, or a $\delta$ outside that range, was not measured |
 | incremental effects on the ratio scale, or of a treatment with more than two levels | refused |
 
 The [user guide](../user-guide/mediation.md) runs an analysis end to end. The validation studies
@@ -131,7 +133,7 @@ blocks share one fold draw and one set of initial nuisances. For each fold $j$:
 Each tilt's offset starts inside its own [outcome floor](point-treatment-tmle.md#the-outcome-floor), with the observed arms
 as groups. A tilt without a finite solution raises a `CleverlyError`. The incremental loop runs this check once, after
 its last pass, and keeps its treatment tilt in a fixed interval, because no outcome bears on it. An explicit
-`submodel_alpha` skips the check and reads `experimental`, and so does a fit whose clipped predictions rest on too
+`submodel_alpha` skips the check. Look for clipped predictions based on too
 [few events](point-treatment-tmle.md#the-outcome-floor). `result.diagnostics.score_equations()` shows each tilt's floor.
 
 Each weighted score equals the clever-covariate score: for the $q$ tilt,
@@ -374,7 +376,7 @@ derivation of either. No study measures either condition; the
 direction of $g$ error and makes no claim about it. The package cannot check these rates for a
 user's learners.
 
-## Learners and the support label
+## Learners and study settings
 
 A static block $(a,a')$ checks arm $a$ for a constant outcome. A contrast inherits the
 status of its blocks, so the indirect effect can keep its interval when only the control
@@ -391,10 +393,9 @@ of $g$, $h$, $q$ and $r$, drift, the overfit gap, the swaps and the subsample la
 A flag on $h$ or $r$ matters only beside an outcome-regression error, by the remainder above. On
 law S at $n = 2000$ the history test flagged an $h$ fitted without $M_1$ on all 200 data sets,
 where the calibration slope flagged none
-([the registered study](method-evidence/learner-assessment-families.md)). The support label
-reads no learner. A fit reads `supported` when it is cross-fitted on at least
-`MEDIATION_MEASURED_FOLDS` (10) realized folds, the count every study cell ran, has two treatment
-levels, and `MEDIATION_MEASURED` lists its functional, design and outcome type, with its scale:
+([the registered study](method-evidence/learner-assessment-families.md)). Each study cell
+used two treatment levels and 10 folds (`MEDIATION_MEASURED_FOLDS`).
+`MEDIATION_MEASURED` lists the functional, design, outcome type and scale.
 
 | functional | $Z$ | outcome | study |
 | --- | --- | --- | --- |
@@ -406,25 +407,21 @@ levels, and `MEDIATION_MEASURED` lists its functional, design and outcome type, 
 
 Without $Z$, the interventional and natural fits are one computation: they fit the same nuisances
 and report the same estimates, intervals and influence curves, and differ in the causal assumptions
-that give them meaning. So one study measures both, and their labels agree. Neither has a ratio
-calibration row, so their effects on the ratio scale read `experimental`, with a reason that names
-the missing row; the blocks of that fit are measured and read `supported`. Law S's ratios do not
+that give them meaning. One study measures both blocks. Neither design has a ratio
+calibration row. Law S's ratios do not
 license them, because its fit has regressions, and an influence-curve term, for $Z$ that a fit
 without $Z$ drops.
 
-A quantity derived from the estimates reads `experimental` unless a study measures it:
-`result.ratio()` of two blocks keeps the label only where it equals a calibrated ratio (the
-interventional effects of a binary outcome with $Z$), and an odds ratio, a continuous-outcome ratio
-and any `result.contrast()`, such as the proportion mediated, read `experimental`, even one that
-equals a reported effect. `ratio_contrast` and `smooth_contrast` of `cleverly.inference.results`
-follow the same rule on these estimates. The registered study validates the interval with correctly
-specified nuisances, so the label claims an interval that holds under the rate conditions of [Rate
-conditions](#rate-conditions) for the static effects and of [Robustness and rate
-conditions](#robustness-and-rate-conditions) for the incremental effects, which a user checks for
-their own learners. The studies ran `g_bounds="auto"`, so a lower bound above `"auto"` at the fit's
-sample size reads `experimental`: it truncates $g$ (for the incremental effects, $h$ and $r$) inside
-its range and leaves a first-order remainder the interval does not include. Any other configuration
-reads `experimental` with each reason.
+Check what a derived quantity compares. A `result.ratio()` of two blocks matches a
+calibrated ratio only for interventional effects of a binary outcome with $Z$. The study
+did not test odds ratios, continuous-outcome ratios or custom contrasts such as the
+proportion mediated (`result.contrast()`, `ratio_contrast` and `smooth_contrast`).
+With your own learners, check the [rate
+conditions](#rate-conditions) for the static effects and [Robustness and rate
+conditions](#robustness-and-rate-conditions) for the incremental effects.
+The studies ran `g_bounds="auto"`, so a lower bound above `"auto"` at the fit's
+sample size can truncate $g$ (for incremental effects, $h$ and $r$) inside its range
+and leave a first-order remainder the interval omits.
 
 ## Differences from `medoutcon` and `medshift`
 

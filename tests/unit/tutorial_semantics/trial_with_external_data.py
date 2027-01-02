@@ -88,14 +88,12 @@ def _check_estimate(namespace: dict[str, Any]) -> None:
     pilot = alone.estimate.support
     assert (pilot.label, pilot.row) == ("experimental", "T01.continuous")
     assert "No outcome bounds were declared." in pilot.reason
-    assert "pilot alone: experimental. No outcome bounds" in stored_output(NOTEBOOK, "options")
-    assert borrowed.estimate.support.label == "experimental"
+    assert not any(c.code == "experimental" for c in alone.estimate.cautions)
+    assert any(c.code == "experimental" for c in borrowed.estimate.cautions)
     assert borrowed.inference_status == "working_model_projection"
     printed = stored_output(NOTEBOOK, "estimate")
-    assert "label on the pilot-with-records interval: experimental" in printed
-    # The summary's notes [1] to [3] are the ones the reading names.
-    assert "[2] The interval of ate is widened on the side" in printed
-    assert "[3] On the external rows" in printed
+    assert "The interval of ate is widened on the side" in printed
+    assert "On the external rows" in printed
     assert "Trial effect with external data (adaptive TMLE)" in printed
 
 

@@ -973,6 +973,9 @@ class TestThePluginLimitsRefuse:
             "lower",
             "upper",
             "robustness_value",
+            "cautions",
+            "caution_counts",
+            "assumptions",
         ]
         # The doubly robust mapping keeps its keys and their order.
         assert list(robust) == [
@@ -994,6 +997,9 @@ class TestThePluginLimitsRefuse:
             "limit_sentence",
             "rva_limit_licensed",
             "rva_limit_sentence",
+            "cautions",
+            "caution_counts",
+            "assumptions",
         ]
 
     def test_the_summary_says_why(self, exact_fit: Any) -> None:

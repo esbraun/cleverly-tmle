@@ -391,14 +391,16 @@ def _note_lines(notes: tuple[Note, ...], width: int) -> list[str]:
         for item in chosen:
             number += 1
             marker = f"[{number}] "
-            lines.extend(
-                _wrap(
-                    item.text,
-                    width,
-                    initial_indent=marker,
-                    subsequent_indent=" " * len(marker),
+            for i, paragraph in enumerate(item.text.splitlines()):
+                indent = " " * len(marker)
+                lines.extend(
+                    _wrap(
+                        paragraph,
+                        width,
+                        initial_indent=indent if i else marker,
+                        subsequent_indent=indent,
+                    )
                 )
-            )
     return lines
 
 
@@ -470,7 +472,9 @@ def render_html(parts: _Parts) -> str:
         out.append(f'<ol start="{number + 1}">')
         for item in chosen:
             number += 1
-            out.append(f"<li>{esc(item.text)}</li>")
+            lines = item.text.splitlines()
+            body = "".join(f"<p>{esc(t)}</p>" for t in lines) if len(lines) > 1 else esc(item.text)
+            out.append(f"<li>{body}</li>")
         out.append("</ol>")
     for section in parts.sections:
         out.append(f"<p><b>{esc(section.title)}</b></p><ul>")

@@ -217,7 +217,9 @@ def test_withheld_rows_draw_hollow_points_and_say_why(small: Any) -> None:
     assert all(abs(float(segment[0, 0]) - 0.1) > 1e-9 for segment in intervals)
     text = _core.note_text(ax.figure)
     assert "Hollow points have no interval: fewer than 50 rows" in text
-    assert "Experimental:" in text
+    assert "assumptions column" in small.summary().note("targeting_withheld").text
+    assert "fewer than 50 rows" in small.rows("toc")[0]["assumptions"][0]
+    assert "S, top 0.2 has as few as 60 effective rows (this note appears below 200)" in text
     assert not _band_marks(ax)
     assert_no_note_text(ax.figure)
 
@@ -263,9 +265,12 @@ def test_band_support_follows_the_drawn_score(
         else:
             assert _band_marks(fig.axes[0])
             member = fit.rows("toc", name)[0]
-            assert member["band_support"] == ("supported" if name == "risk" else "experimental")
-            assert f"The band for {name} is {member['band_support']}." in text
-            assert member["band_support_reason"] in text
+            assert member["band_caution_counts"] is not None
+            assert f"The band for {name}" in text
+            for record in member["band_caution_counts"]:
+                from cleverly._cautions import CODES, Caution
+
+                assert Caution(CODES[record["code"]][0], **record).advice() in text
             assert "grid points only" in text
     for view in ("difference", "gain"):
         fig = targeting(fit, view=view)

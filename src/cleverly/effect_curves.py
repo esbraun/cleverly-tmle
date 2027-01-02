@@ -30,6 +30,7 @@ from scipy.special import expit
 from scipy.stats import chi2
 from scipy.stats import f as f_distribution
 
+from . import _cautions as ca
 from ._assessment_cache import AssessmentCache
 from ._inference_status import (
     CONSTANT_ARM_CELL_STATUS,
@@ -56,7 +57,9 @@ from ._score_cells import (
     risk_move,
     silent_cells,
 )
+from ._signature import hide_parameters
 from ._support import (
+    CLUSTER_POPULATION,
     CLUSTER_SIZE,
     REPLICATE_BELOW_FLOOR_REASON,
     Support,
@@ -440,6 +443,7 @@ def _joint_law(statistic: float, tested: Sequence[ParameterEstimate]) -> JointPV
     return max(out)
 
 
+@hide_parameters("support")
 @dataclass(frozen=True)
 class CurveBand:
     """A simultaneous band of the projection curve over a declared finite grid.
@@ -462,11 +466,6 @@ class CurveBand:
         Multiplier draws.
     kind : str
         The multiplier distribution.
-    support : Support or None, default None
-        The band's own support (:func:`cleverly._support.band_support`): ``supported`` only
-        where the coefficients' row licenses the simultaneous band for this multiplier, the
-        identity scale, the normal reference and at least the row's draws.  ``None`` for a band
-        built outside a fit, by :meth:`ProjectionCurve.band`.
     """
 
     grid: dict[str, np.ndarray]
@@ -477,7 +476,7 @@ class CurveBand:
     alpha: float
     n_replicates: int
     kind: str
-    support: Support | None = None
+    support: Support | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -1039,6 +1038,7 @@ class ProjectionCurve:
         )
 
 
+@hide_parameters("status", "status_reason")
 @dataclass(frozen=True)
 class EffectCurveResult(IntervalCheckMixin):
     """A fitted conditional effect curve: its model, its predictions and how it was fitted.
@@ -1068,10 +1068,6 @@ class EffectCurveResult(IntervalCheckMixin):
         What the curve estimates, in one sentence.
     inference_status : str
         The inference status of the coefficients.
-    status : {"supported", "experimental"}
-        The support label of the coefficients the curve is built from.
-    status_reason : str
-        Why the curve carries that label, in plain words.
     lower_bound : float
         The lower end of the range a contrast of means of the outcome can take.
     upper_bound : float
@@ -1321,7 +1317,7 @@ class EffectCurveResult(IntervalCheckMixin):
         >>> curve.predict({"W": np.array([-0.5, 0.5])}).shape
         (2,)
         >>> list(curve.predict({"W": np.array([0.5])}, interval=True).columns)
-        ['estimate', 'std_err', 'ci_lower', 'ci_upper', 'support', 'support_reason']
+        ['estimate', 'std_err', 'ci_lower', 'ci_upper', 'cautions', 'caution_counts', 'assumptions']
         """
         if interval and self.fitted_method == "ep":
             from .estimators.ep import EP_INTERVAL_REFUSAL
@@ -1336,15 +1332,17 @@ class EffectCurveResult(IntervalCheckMixin):
         # rule the score the curve leaves there added to each half-width.
         lower, upper = self.model.interval(data, alpha=alpha)
         backend = backend_of(as_frame(data)) if is_dataframe(data) else self.backend
-        supports = self.model.point_supports(data)
+        from types import SimpleNamespace
+
+        inputs = list(self.fit.estimates.values())
+        annotations = SimpleNamespace(cautions=ca.findings(inputs), assumptions=ca.notes(inputs))
         return frame_from_dict(
             {
                 "estimate": estimate,
                 "std_err": se,
                 "ci_lower": lower,
                 "ci_upper": upper,
-                "support": [record.label for record in supports],
-                "support_reason": [record.reason for record in supports],
+                **ca.columns(annotations for _ in estimate),
             },
             backend=backend,
         )
@@ -1716,7 +1714,7 @@ def score_assessment_codes(
         Whether the clusters are more unequal than :data:`SCORE_CLUSTER_LIMIT`, the imbalance
         the clustered cell drew (X182-F18). It adds the code ``"cluster_sizes"``, which no
         study lifts, in a configuration whose clustered cell was measured; elsewhere the
-        ``"clusters"`` code already keeps the row experimental. Likewise ``clusters`` below
+        ``"clusters"`` code already identifies that difference. Likewise ``clusters`` below
         :data:`SCORE_CLUSTER_COUNT`, the clusters that cell drew, adds the code
         ``"cluster_count"`` (X182-F14).
     few_deciding : bool, default False
@@ -1727,7 +1725,7 @@ def score_assessment_codes(
     -------
     tuple
         The codes (keys of :data:`SCORE_REASONS`) of the single-score rows, then of the paired
-        row.  Empty codes mean the row reads ``supported``.
+        row. Empty codes indicate a match to the study.
     """
     key = (scale, outcome, "known" if known_mechanism else "estimated")
     single = [] if key in SCORE_ASSESSMENT_MEASURED else ["unmeasured"]
@@ -1796,18 +1794,18 @@ def score_assessment_support(
 ) -> tuple[Support, Support]:
     """The support of a score assessment's single-score rows and of its paired row.
 
-    A single-score row reads ``supported`` when its configuration is one of
+    A single-score row matches the study when its configuration is one of
     :data:`SCORE_ASSESSMENT_MEASURED` and the fit has a binary treatment, iid unweighted rows,
     complete outcomes and nuisances cross-fitted on at least :data:`SCORE_MEASURED_FOLDS` folds,
     and its fluctuation settled on the full span.
     One departure that :data:`SCORE_COMPOSITIONS_MEASURED` lists for the configuration does not
-    make it experimental, and its study joins the evidence; clustered rows need
+    exclude the row. The study of that departure also applies. Clustered rows need
     :data:`~cleverly._inference_status.FEW_CLUSTER_THRESHOLD` clusters or more, of sizes no
     more unequal than :data:`SCORE_CLUSTER_LIMIT`, and at least :data:`SCORE_CLUSTER_COUNT`
     clusters, for that.  Two
     listed departures together keep their reasons, since each was measured alone.
-    The paired row also needs its configuration in :data:`SCORE_PAIRED_MEASURED`.  Otherwise a
-    row reads ``experimental``, with every reason of :data:`SCORE_REASONS` that applies.
+    The paired row also needs its configuration in :data:`SCORE_PAIRED_MEASURED`. The
+    record lists all applicable reasons from :data:`SCORE_REASONS`.
     Whether ``compare=`` was passed does not enter: the single-score rows are the same TMLE
     along a span that holds their features.
 
@@ -1856,14 +1854,14 @@ def score_assessment_support(
     ...     scale="difference", outcome="continuous", known_mechanism=False,
     ...     weighted=False, clusters=None, missing=False, arms=2, n_folds=10,
     ... )
-    >>> single.label, paired.label
-    ('supported', 'supported')
+    >>> bool(single.evidence), bool(paired.evidence)
+    (True, True)
     >>> single, _ = score_assessment_support(
     ...     scale="log_ratio", outcome="continuous", known_mechanism=False,
     ...     weighted=False, clusters=None, missing=False, arms=2, n_folds=10,
     ... )
-    >>> single.label
-    'experimental'
+    >>> bool(single.evidence)
+    False
     """
     single, paired = score_assessment_codes(
         scale=scale,
@@ -1905,6 +1903,7 @@ def score_assessment_support(
     )
 
 
+@hide_parameters("status", "status_reason")
 @dataclass(frozen=True)
 class ScoreAssessment:
     """The risk difference and calibration of a fixed external score, with intervals.
@@ -1922,10 +1921,6 @@ class ScoreAssessment:
         ``risk_difference``, ``calibration[(intercept)]`` and ``calibration[<column>]``, and
         with ``compare=`` the paired row ``risk_difference[<column> - <compare>]``, the risk of
         ``column`` minus that of ``compare``: negative when ``column`` predicts better.
-    status : {"supported", "experimental"}
-        The worst support label of the estimates, those of ``compared`` included.
-    status_reason : str
-        The reasons for an ``experimental`` status, joined by ``"; "``; empty otherwise.
     span : dict of str to float
         The fluctuation's span record: ``columns``, ``rank``, ``out_of_span``,
         ``score_norm`` and ``reduced``, the number of thinnest directions a log-ratio fit
@@ -1998,7 +1993,7 @@ class ScoreAssessment:
             reading = f"{self.column!r}, risk_difference={self['risk_difference'].psi:.4g}"
         else:
             reading = f"{self.column!r} vs {self.compare!r}, paired={self[paired].psi:.4g}"
-        return f"ScoreAssessment({reading}, scale={self.scale!r}, status={self.status!r})"
+        return f"ScoreAssessment({reading}, scale={self.scale!r})"
 
     def to_frame(self) -> Any:
         """One row per parameter, in the study's backend.
@@ -2008,12 +2003,11 @@ class ScoreAssessment:
         dataframe
             A ``score`` column (the column, ``compare``, or ``"<column> - <compare>"``) and
             each estimate's fields (:meth:`ParameterEstimate.to_dict`), in the order of
-            :meth:`rows`.  ``support`` and ``support_reason`` carry each row's status.
+            :meth:`rows`.  Read the cautions and assumptions on each row.
         """
         records = []
         for score, _, estimate in self.rows():
             record = {"score": score, **estimate.to_dict()}
-            record.setdefault("support_reason", "")
             records.append(record)
         keys = list(dict.fromkeys(key for record in records for key in record))
         return frame_from_dict(
@@ -2831,6 +2825,7 @@ def score_assessment(
             SCORE_CLUSTER_LIMIT,
         ),
     }
+    # Preserve the internal support decision. A limit is reported only when it binds.
     single_codes, paired_codes = score_assessment_codes(**configuration)
     single_support, paired_support = score_assessment_support(**configuration)
     # The score's effect reads a pair of arms, which only a two-arm fit leaves in no doubt.
@@ -2854,6 +2849,24 @@ def score_assessment(
             # The score assessment solves its own projection; no stopping rule applies.
             rule_widened=False,
         )
+
+    from ._pooled_targeting import _arm_matrix
+    from .inference.thin_data import limit_bias, unseen_error
+
+    nuisance = fit.nuisance
+    propensity = nuisance.propensity
+    g = np.asarray(propensity.values, dtype=float)
+    gb = propensity.bounded(tuple(fit.config.g_bounds))
+    if nuisance.missingness is not None:
+        pi = _arm_matrix(nuisance.missingness, *g.shape)
+        limited_pi = _arm_matrix(
+            nuisance.bounded_missingness(fit.config.missingness_bound), *g.shape
+        )
+        assert pi is not None and limited_pi is not None
+        g = g * pi
+        gb = gb * limited_pi
+    binary = data.family == "binomial"
+    score_error = unseen_error(np.asarray(data.outcome)[observed], binary=binary)
 
     def built(
         name: str,
@@ -2959,7 +2972,70 @@ def score_assessment(
             "silent_outcome": any(part.silent or part.silent_label for part in read_rows),
             "constant_cell": CONSTANT_ARM_CELL_STATUS in held,
         }
-        codes = tuple(code for code in SCORE_REASONS if code in codes or flags.get(code, False))
+        codes = tuple(
+            code
+            for code in SCORE_REASONS
+            if code != "truncation" and (code in codes or flags.get(code, False))
+        )
+        from ._cautions import Caution, _Reading
+        from .inference._readings import annotate, design, with_readings
+
+        loading = loadings[index]
+        # The derivative and the standard error are both on the score's own scale.
+        back = axes[index].back @ np.linalg.inv(loading.jacobian)
+        derivatives = [loading.risk]
+        for j in range(2):
+            derivatives.append(
+                (
+                    loading.sign * (loading.slopes[0] @ back[j]),
+                    loading.sign * (loading.slopes[1] @ back[j]),
+                )
+            )
+        if extra is not None:
+            assert pair_loading is not None
+            derivatives.append(pair_loading.risk)
+        for (label, item), derivative in zip(estimates.items(), derivatives, strict=True):
+            found_items = []
+            notes = ["poor_overlap not checked for a score."]
+            if CLUSTER_POPULATION in item.support.reason:
+                notes.append(CLUSTER_POPULATION)
+            readings = []
+            for a, h, q in zip(pair, derivative, (q_t, q_r), strict=True):
+                col = propensity.column_for(a)
+                place = f"{label}, arm {data.arm_label(a)}"
+                bias = (
+                    limit_bias(
+                        w * h, g[:, col], gb[:, col], q if binary else None, score_error, 1.0
+                    )
+                    if score_error is not None
+                    else None
+                )
+                reading = _Reading(place, None, None, 0, bias, place, check_overlap=False)
+                readings.append(reading)
+                marks, missing_notes = reading.evaluate(item.plugin_std_error)
+                found_items.extend(marks)
+                notes.extend(missing_notes)
+            if "few_clusters" in codes and configuration["clusters"] < 40:
+                found_items.append(
+                    Caution("thin_data", "few_clusters", configuration["clusters"], 40, label)
+                )
+            if "reduced_span" in codes:
+                found_items.append(
+                    Caution(
+                        "not_solved",
+                        "not_solved",
+                        targeted.span["out_of_span"],
+                        _SPAN_NEGLIGIBLE,
+                        "score span",
+                    )
+                )
+            if item.inference == CONSTANT_ARM_CELL_STATUS or any(p.silent for p in item.deciding):
+                found_items.append(Caution("thin_data", "few_events", 0, 10, label))
+            estimates[label] = annotate(
+                design(with_readings(item, tuple(readings)), data.cluster, binary),
+                found_items,
+                notes,
+            )
         return ScoreAssessment(
             column=name,
             scale=scale,

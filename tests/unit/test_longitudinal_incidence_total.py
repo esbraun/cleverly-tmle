@@ -543,7 +543,9 @@ def test_t4_consumers():
         table.loc[e.name, ["std_err", "ci_lower", "ci_upper", "p_value"]].astype(float)
     ).all()
     assert table.loc[e.name, "plugin_std_err"] == e.plugin_std_error
-    assert table.loc[e.name, "support"] == e.support.label
+    import json
+
+    assert json.loads(table.loc[e.name, "caution_counts"]) == e.to_dict()["caution_counts"]
     assert table.loc[e.name, "inference"] == e.inference
     assert np.isfinite(table.loc[e.name, "bootstrap_sd"])
     row = r.incidence_total().set_index("regimen").loc["rule"]

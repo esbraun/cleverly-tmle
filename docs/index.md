@@ -113,7 +113,7 @@ Follow complete point-treatment, intervention, longitudinal, and assessment work
 :link: api/index
 :link-type: doc
 
-Look up supported objects, signatures, attributes, methods, and return types.
+Look up public objects, signatures, attributes, methods, and return types.
 :::
 
 ::::

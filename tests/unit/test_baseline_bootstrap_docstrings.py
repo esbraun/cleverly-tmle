@@ -54,7 +54,9 @@ def test_an_inferential_baseline_publishes_an_experimental_bootstrap_interval(
     frame = result.to_frame()
     assert {"bootstrap_ci_lower", "bootstrap_ci_upper"} <= set(frame.columns)
     assert set(frame["bootstrap_interval"]) == {interval}
-    assert set(frame["bootstrap_support"]) == {"experimental"}
+    assert {"bootstrap_cautions", "bootstrap_assumptions"} <= set(
+        frame
+    ) and "bootstrap_support" not in frame
 
 
 def test_a_baseline_refuses_the_bca_interval() -> None:
@@ -81,4 +83,6 @@ def test_ipsi_publishes_an_experimental_bootstrap_interval(panel: Any) -> None:
         panel,
     ).to_frame()
     assert {"bootstrap_ci_lower", "bootstrap_ci_upper"} <= set(frame.columns)
-    assert set(frame["bootstrap_support"]) == {"experimental"}
+    assert {"bootstrap_cautions", "bootstrap_assumptions"} <= set(
+        frame
+    ) and "bootstrap_support" not in frame

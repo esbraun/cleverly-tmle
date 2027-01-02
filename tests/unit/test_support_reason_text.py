@@ -15,6 +15,7 @@ before the texts changed.
 from __future__ import annotations
 
 import functools
+import json
 import math
 import re
 import warnings
@@ -33,7 +34,6 @@ from cleverly._inference_status import (
     ARM_COUNT_UNAVAILABLE_REASON,
     SPARSE_ARM_STATUS,
     STATUS_RECORDS,
-    UNMEASURED_REASONS,
 )
 from cleverly._summary import vocabulary
 from cleverly._summary._estimates import plain_status_reason
@@ -560,12 +560,14 @@ class TestFewClusterReasons:
         assert estimate.ci == pytest.approx((low, high), rel=1e-9)
 
     @pytest.mark.parametrize("path", list(PATHS))
-    def test_the_survival_reasons_name_the_missing_floor_and_the_df(self, path: str) -> None:
+    def test_survival_reports_effective_clusters_and_the_df(self, path: str) -> None:
         result = survival_fit(path)
         frame = result.to_frame().set_index("estimand")
         text = flat(result.summary())
-        assert "The fewest clusters this estimate's interval needs in this kind of fit are" in text
-        assert "No validation study measured this estimate" not in text
+        assert "as few as 22 effective clusters decide these estimates" in text
+        assert "this note appears below 40" in text and "CoverageStudy" in text
+        assert "t distribution with the degrees of freedom in the df column" in text
+        assert "11.3% of the clusters in the population is absent from 1 in 20 such samples" in text
         # Arm 0 at visit 5 is the risk the registered study measured at 25 clusters; arm 1 and
         # the difference have no study of their own there.
         names = [name for name in result.estimates if name.endswith("@ t=5]")]
@@ -573,16 +575,11 @@ class TestFewClusterReasons:
         for name in names:
             estimate = result.estimates[name]
             assert estimate.inference == "unmeasured_estimand_plugin"
-            assert estimate.support.label == "experimental"
-            assert estimate.support.evidence == ("F28",)
-            assert result.estimand_floor_reasons[name] in UNMEASURED_REASONS
+            records = json.loads(frame.loc[name, "caution_counts"])
+            (clusters,) = [r for r in records if r["code"] == "few_clusters"]
+            assert clusters["line"] == 40
+            assert clusters["count"] == pytest.approx(self._reference(estimate) + 2)
             assert estimate.std_error == pytest.approx(STORED[path][name], rel=1e-6)
-            reason = estimate.support.reason
-            assert self.DF in reason and "at most J - 2" in reason
-            assert "sets an interval floor for this estimate below 40 clusters" in reason
-            assert "a study at one cluster count does not set one" in reason
-            assert "no registered study measured this estimate" not in reason
-            assert reason in frame.loc[name].astype(str).to_list()
             self._check_interval(estimate, 25)
             # The control: J - 2, which the old text gave, rebuilds another interval.
             assert self._reference(estimate) < 23
@@ -723,9 +720,15 @@ class TestSparseArmCases:
         assert reason.count(ARM_COUNT_UNAVAILABLE_REASON) == 1
         # The control: what the reason said before is what it must not say now.
         assert self.MEASURED not in reason and UNCORRECTED_ARM_REASON not in reason
-        assert reason in result.to_frame().astype(str).to_numpy()
+        assumptions = [
+            "Overlap could not be checked.",
+            "The number of effective rows could not be checked for the smaller arm.",
+        ]
+        row = result.to_frame().set_index("estimand").loc[kind]
+        assert json.loads(row.assumptions) == assumptions
+        assert json.loads(row.caution_counts) == []
         text = flat(result.summary())
-        assert vocabulary.SPARSE_ARM_UNCOUNTED in text
+        assert " ".join(assumptions) in text
         assert self.MEASURED not in text and self.CORRECTED not in text
 
     def test_an_option_mismatch_stays_beside_the_missing_count(self) -> None:

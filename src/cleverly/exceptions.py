@@ -30,7 +30,6 @@ __all__ = [
     "MethodConfigurationError",
     "MonteCarloWarning",
     "NotFittedError",
-    "OutcomeTailWarning",
     "ParameterSpaceWarning",
     "PositivityWarning",
     "Refusal",
@@ -293,10 +292,6 @@ class UngroupedResamplingWarning(UserWarning):
     a fixed penalty, or the library's :class:`~cleverly.learners.SuperLearner`, whose folds
     take the groups.
     """
-
-
-class OutcomeTailWarning(UserWarning):
-    """Point TMLE interval inference depends on an outcome assumption the sample cannot verify."""
 
 
 class SparseInfluenceWarning(UserWarning):

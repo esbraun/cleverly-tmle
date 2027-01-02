@@ -1,5 +1,7 @@
 # Continuous-time survival and competing risks
 
+Read the [cautions](../user-guide/reading-output.md#cautions) for the bootstrap separately from those for the usual interval.
+
 `ContinuousSurvivalTMLE` in `cleverly.survival` estimates the absolute risk of each cause of a
 competing-risks outcome under each arm of a binary baseline treatment, at declared times, with
 no time grid. It is the one-step TMLE of Rytgaard and van der Laan (2024). The study route reaches
@@ -114,8 +116,7 @@ the fit sets `monotone_likelihood_` and emits a `ConvergenceWarning` that names 
 that may be infinite. That fit is not a maximum-likelihood estimate: the hazards the separating
 direction sends toward zero or infinity are effectively at their limit. A positive `penalty` gives
 the likelihood a finite maximum, and a `StratifiedNelsonAalen` on a separating discrete column fits
-the limit exactly. Neither the warning nor `monotone_likelihood_` is an input of the support label,
-though the event shares, the influence curve's sparsity and the jump bound it does read come from
+the limit exactly. Check the event shares, influence curve sparsity and jump bound from
 the fit. A member with a non-finite cross-validated loss cannot be selected.
 `tests/unit/test_continuous_survival.py` checks the stopping point and the warning
 (`test_a_separated_fit_stops_inside_the_resolved_range_and_says_why`), the finite penalized maximum
@@ -167,7 +168,7 @@ own initial survival, and the other pairs' floor is read over the other pairs on
 lowers no other pair's floor (`run_walk(own_floor=...)`). A bounded pair still enters the score,
 the direction and the step search, so it does move the other pairs' path. A fit where the bound acted emits one
 `PositivityWarning` that names the arm, the causes and the number of pairs, and every estimate
-reads experimental with a reason that names the extrapolation, because no registered study gates
+flags the extrapolation (`not_solved`). No registered study gates
 such a fit. `result.record.jump_bound_share` is the share of (unit, arm) pairs with a bounded
 cell, and `jump_bound_at_risk_share` the share with one at the received arm while at risk. A
 bootstrap refit warns of nothing; `result.bootstrap_jump_bounded` counts the refits where the
@@ -311,6 +312,13 @@ checks that the priced grid is the walked grid and that the warning comes before
 
 ## Inference
 
+For a treatment assigned at baseline, `few_events` reads the fraction of all
+observed events that happened by the target time. It appears below 40% for risks
+(below 67% for restricted means) or above 85% for either. Early intervals could
+be too narrow in the study. At late times few people remain under observation.
+With [treatment visits over follow-up](continuous-time-longitudinal.md#event-counts-and-study-conditions),
+the check counts events of the specified cause instead.
+
 The switched-variance and both bootstrap studies were rerun on the window fit of
 [Initial fits](#initial-fits), and the figures this section quotes from them are current.
 
@@ -402,7 +410,7 @@ decided on five fresh laws that the switched variance stays the default; the flo
 stated under [evidence](#evidence). The registered study's record regenerated under the switched
 default reads, at the first quartile, an SE ratio of 0.997 and coverage 0.933 for treated cause 2,
 and SE ratios 0.990 to 1.036 and coverage 0.933 to 0.960 over the six targets (`early-time.csv`).
-The first quartile still reads experimental, because 9 of the 30 first-quartile rows of the
+The first quartile needs care because 9 of the 30 first-quartile rows of the
 switched-variance study fail its calibration rule.
 
 With `simultaneous=True` the fit adds a sup-t band over every risk and risk difference. The record
@@ -505,10 +513,9 @@ At or below 1%, every bootstrap interval and the band read the refits that fit, 
 summary's bootstrap note gives the same counts, and `to_dict()` records `n_requested`, `n_failed`
 and `n_kept`, also when every refit failed.
 
-No bootstrap interval of this engine reads `supported`
-(`cleverly.survival.result.continuous_bootstrap_support`):
+Treat bootstrap limits as exploratory. The gap concerns that column alone.
 
-| fit | label | reason |
+| fit | caution | reason |
 | --- | --- | --- |
 | in sample (`cross_fit=False`) | experimental | the bootstrap delta method for a Hadamard-differentiable map (van der Vaart and Wellner 1996, Theorems 3.9.11 and 3.9.13, relayed through Beutner and Zähle) would cover it, and its conditions are not yet read first-hand |
 | cross-fitted, the default | experimental | no theorem covers a bootstrap of a cross-fitted fit with a selected library. Cai and van der Laan (2020) warn that a cross-validation selector rerun on each resample makes the nonparametric bootstrap generally inconsistent and can make its intervals too narrow |
@@ -541,9 +548,8 @@ fit on all 18 targets, the first quartile included, at 1,000 fits and gates noth
 the percentile interval covers 0.930 to 0.960 with SE ratio 0.965 to 1.050, and every row meets
 the primary rule as a reading. The SE half of the calibration rule is not powered at 1,000 fits,
 and both the percentile and Wald intervals mildly undercover the risks of cause 2. One fit is
-lost to the 1% failure rule, inside the published bound of 10. Neither study sets a label alone:
-the in-sample label waits on the reading of the theorem's conditions, and the cross-fitted label
-on a theorem.
+lost to the 1% failure rule, inside the published bound of 10. Neither study resolves
+the gap in the bootstrap argument.
 `tests/unit/test_continuous_survival_bootstrap.py` checks the shared folds of a unit's copies
 against a witness of more than 1,000 shared training copies, that a replicate equals the fit
 refitted on its resample and plan, the 1% boundary and the refusal's text, and the percentile and
@@ -674,7 +680,7 @@ study's size rule tolerates more than the 17-of-200 rule does (no more than 122 
 trials), and the subset rule's measured false-alarm rate is 0.076 to 0.093, against a nominal 0.05.
 Every other reading, and every reading on another fit, prints its numbers without a verdict.
 
-You choose and validate the learners. A support label does not certify them.
+You choose and validate the learners.
 `result.diagnostics.learners()` reads the fit's learners: the calibration slopes, the history
 test of the propensity, drift, the overfit gap, the swaps and the subsample ladder
 ([learner checks on the remaining families](validation-methods.md#refutation-operations)). The propensity enters the remainder only
@@ -1079,32 +1085,31 @@ lower $M$ but changes the analysis, so the engine never does it.
 ## Settings
 
 The table lists every argument of `ContinuousSurvivalTMLE` with its default, where a `CausalStudy`
-fit takes it from, and whether the support label reads it as part of the configuration. The label
+fit takes it from, and whether it defines the study configuration. The table
 also reads the fit itself (the event shares, the influence curve's sparsity and the jump bound),
 which `random_state` moves through the folds. `simultaneous` and `n_bootstrap` add a band and
-bootstrap intervals with labels of their own. A study fit reads the
+bootstrap intervals with cautions of their own. A study fit reads the
 target times, restricted horizons and arms from the estimand, and the rest from the method through
-`continuous_kwargs`. `causes` and `tilt` are reachable only on the class. The label reads a
-supported configuration as the registered studies measured it: the settings of
-`MEASURED_DEFAULTS` (`cleverly.survival.result`) and the conditions [Evidence](#evidence) states.
-The label does not certify the learners: the analyst brings them and judges them on their own
-data. It reads one fact of their class: an in-sample fit (`cross_fit=False`) reads experimental
+`continuous_kwargs`. `causes` and `tilt` are reachable only on the class. Compare the
+settings in `MEASURED_DEFAULTS` (`cleverly.survival.result`) with the conditions in
+[Evidence](#evidence). You choose and check the learners on your data.
+An in-sample fit (`cross_fit=False`) raises `same_rows`
 when a hazard or censoring learner is outside the Donsker classes
 ([nuisance learners](nuisance-learners.md)), because fitted and predicted on the same rows its
 remainder vanishes only there. `tests/unit/test_continuous_survival_settings_table.py`
 rebuilds the first four columns from the code.
 
-| setting | default | on a study fit, from | read by the label | what it sets |
+| setting | default | on a study fit, from | defines the study setting | what it sets |
 | --- | --- | --- | --- | --- |
-| `horizons` | required | the estimand | yes | the target times; the label reads the share of events by each one |
-| `restricted_horizons` | `()` | the estimand | yes | the restriction times of the restricted means; more than one reads experimental |
+| `horizons` | required | the estimand | yes | the target times; compare the share of events by each one |
+| `restricted_horizons` | `()` | the estimand | yes | the restriction times of the restricted means; only one was studied |
 | `arms` | `None` | the estimand | no | the label of each of the two treatment levels |
 | `reference` | `None` | the estimand | no | the comparison arm of the contrasts |
 | `causes` | `None` | none | no | the label of each event code; every observed code must be named, so the cause count the label reads stays the observed one |
-| `cross_fit` | `True` | the method | yes | out-of-fold nuisances; an in-sample fit is supported only in the variance study's in-sample cell |
+| `cross_fit` | `True` | the method | yes | out-of-fold nuisances; an in-sample fit was measured only in the variance study's in-sample cell |
 | `n_folds` | `10` | the method | yes | the cross-fitting folds |
 | `learner_folds` | `5` | the method | yes | the folds of each nuisance's model selection |
-| `hazard_library` | `None` | the method | yes | the cause hazard learners; see [hazard learners](#hazard-learners). In sample, the label reads whether each is a Donsker class |
+| `hazard_library` | `None` | the method | yes | the cause hazard learners; see [hazard learners](#hazard-learners). In sample, check whether each is a Donsker class |
 | `censoring_library` | `None` | the method | yes | the censoring hazard learners; in sample, as for `hazard_library` |
 | `treatment_learner` | `None` | the method | no | the treatment model |
 | `norm` | `"covariance"` | the method | yes | the inner product of the universal submodel (`"covariance"`, `"variance"`, `"euclidean"`) |
@@ -1173,14 +1178,14 @@ a draw as a lost replicate. The withheld bootstrap warns and returns the fit, an
 
 The registered study [continuous-time survival TMLE](method-evidence/continuous-time-survival.md)
 gates the default cross-fitted fit at n = 1,000 on one law with two causes, at the median and the
-upper quartile of the observed event times. An estimate reads `supported` when its fit matches
-that configuration: cross-fitted (see below for in-sample fits), the default settings, two causes (see below for one and three), a risk or a
+upper quartile of the observed event times. The study considered
+this configuration, cross-fitted (see below for in-sample fits), the default settings, two causes (see below for one and three), a risk or a
 risk difference, at a time by which 40% to 85% of the observed events of any cause have happened
 (`cleverly.survival.result.continuous_survival_support`), and the two floors of the switched-variance
 study below. Its record was regenerated under the switched default and the window fit: all 12 primary rows pass, with
 coverage 0.942 to 0.953 and SE ratio 0.993 to 1.032 over 7,600 fits, and the six property cells
-pass. At the lower quartile it covered 0.933 to 0.960, but an estimate at a time that early reads
-experimental because the switched-variance study's first-quartile rows do not all pass. The time
+pass. At the lower quartile it covered 0.933 to 0.960. Some first-quartile rows of the
+switched-variance study failed. The time
 condition is calibrated on this one law and does not read how many events each arm and cause has.
 
 The registered study [continuous-time survival restricted means and risk
@@ -1190,18 +1195,17 @@ differences of that fit, whose extra targets move them, the log risk ratios at t
 upper quartile, and the RMTL of each arm and cause, the RMST of each arm and their differences
 at $\tau$. Its record was regenerated under the switched default interval and the window fit. All
 25 rows pass, with coverage 0.939 to 0.954, and the RMST difference meets the calibration bands
-(coverage 0.947, SE ratio 0.997). A fit with one restricted horizon at or before
-its last target time reads `supported` under the conditions above with at least 1,000 units
-(`FUNCTIONALS_N`), the one size that study ran, and its restricted means read
-`supported` only at a $\tau$ by which 67% to 85% of the observed events have happened
+(coverage 0.947, SE ratio 0.997). Compare a fit with one restricted horizon at or before
+its last target time  under the conditions above with at least 1,000 units
+(`FUNCTIONALS_N`), the one size that study ran, and interpret restricted means
+only at a $\tau$ by which 67% to 85% of the observed events have happened
 (`RESTRICTED_EVENT_SHARE`). The measured $\tau$ sits at about 75%, and a restricted mean at an
 earlier $\tau$ weights the sparse early times, where the risks' standard error ran low, more
 heavily.
 
-A fit with several restricted horizons, or one past its last target time, whose grid
-the walk then extends, reads experimental for every estimate: only the exact-law tests below
-measure that extension. The risk ratio of a fit without restricted means, an odds ratio, the
-survival view, a smooth contrast and the band read experimental. A risk-only walk on the
+Only exact-law tests cover several restricted horizons or a horizon past the last target
+time, which extends the grid. The study did not measure risk ratios without restricted
+means, odds ratios, the survival view, smooth contrasts or the band. A risk-only walk on the
 study's draws left the RMTL score above the cutoff in 24% to 51% of fits but was unbiased on
 this law, so the claim that a restricted mean must be targeted rests on the score test below.
 
@@ -1211,20 +1215,17 @@ default: it passes its ship rule with 20 rows improved and none harmed, and ever
 four gated cells passes at 6,000 replicates.
 
 The switched-variance study sets three floors. A risk or risk difference whose `variance_rel_sd`
-lies above 0.246 (`MEASURED_REL_SD`) reads experimental. The share floor stays at 0.40, because
+lies above 0.246 (`MEASURED_REL_SD`) falls outside the measured range. The share floor stays at 0.40, because
 not every first-quartile row passed. The study's gated 500-unit cell, which fits no restricted
 horizon, passed every row, so a risk or risk difference of a fit without restricted horizons
 needs 500 units (`MEASURED_N`), not the 1,000 the first study gated, and a fit with restricted
-horizons keeps 1,000. A supported risk or risk difference names this study in its evidence beside
-the study that measured its configuration.
+horizons keeps 1,000.
 
 An in-sample fit (`cross_fit=False`) is measured by this study's gated in-sample cell, the base
 law with two causes and no restricted horizon at n = 1,000, where every primary row passed with
-coverage 0.938 to 0.950 and SE ratio 0.954 to 1.002. Its risks and risk differences read
-`supported` under the conditions above with two causes, no restricted horizon and at least 1,000
-units (`IN_SAMPLE_N`), and name this study alone. An in-sample fit with fewer units, with one or
-three causes, or with a restricted horizon reads experimental, since the other studies gate
-cross-fitted fits.
+coverage 0.938 to 0.950 and SE ratio 0.954 to 1.002. These in-sample results concern
+risks and risk differences with two causes, no restricted horizon and at least 1,000
+units (`IN_SAMPLE_N`). The other studies gate cross-fitted fits.
 
 The registered study [continuous-time survival with one and three
 causes](method-evidence/continuous-survival-causes.md) fits the default cross-fitted
@@ -1237,11 +1238,9 @@ cells pass: a calibration cell per law with the shrunk-SE and noise controls, an
 1,600 draws, the doubly robust cell with wrong hazards and the right propensity beside two
 controls on the same draws, the initial plug-in and the factual tilt, each of which stays biased.
 
-A fit with one cause or with three (`MEASURED_CAUSES`) therefore reads `supported` under the
-conditions above with at least 1,000 units (`CAUSES_N`), since the 500-unit floor was measured
-with two causes, and names that study in place of the two-cause one. A fit with one or three
-causes and a restricted horizon reads experimental, because the functionals study measures two
-causes only. No study measures four or more causes, so such a fit always reads experimental.
+For one or three causes (`MEASURED_CAUSES`), the study used at least 1,000 units
+(`CAUSES_N`). Only the two-cause study measured the 500-unit floor and only two causes
+were studied with a restricted horizon. No study measures four or more causes.
 
 `tests/unit/test_continuous_survival.py` checks the influence curve
 against the Gateaux derivative of an exact law, the path and the stopping rule, and a mutation
@@ -1270,7 +1269,7 @@ The registered study [continuous-time survival full-refit
 bootstrap](method-evidence/continuous-survival-bootstrap.md) gates the in-sample fit's percentile
 interval at n = 1,000 with 500 refits, and its 12 rows pass; the [cross-fitted
 record](method-evidence/continuous-survival-bootstrap-cross-fitted.md) reports the default fit's
-interval with no verdict. The percentile, BCa and band still
-read experimental, for the reasons given in [The full-refit bootstrap](#the-full-refit-bootstrap):
-the in-sample label waits on a first-hand reading of the bootstrap delta method's conditions, the
+interval with no verdict. The percentile and BCa intervals and the band
+remain experimental, for the reasons given in [The full-refit bootstrap](#the-full-refit-bootstrap):
+the in-sample case needs a first-hand reading of the bootstrap delta method's conditions, the
 cross-fitted fit has no theorem, and no study measures the band.

@@ -1,8 +1,12 @@
 # DR-TMLE
 
-This entry says what applied problem the variant solves, how the algorithm is built, and what is
-special about validating it. The pages beneath it carry the production contract: the
-[supported estimands and refusals](supported-estimands.md), the
+The interval needs both the outcome model and the treatment, missingness or censoring
+model to be close to right. With all mechanisms known, the outcome model can be wrong.
+Knowing treatment probabilities alone does not settle missing follow-up.
+
+Read the [cautions](../../user-guide/reading-output.md#cautions) separately from these model assumptions.
+See the [proved exceptions](theorem.md#the-release-claim), the
+[estimands and refusals](supported-estimands.md), the
 [theorem](theorem.md), the [targeting and cross-fitting choices](targeting.md), the
 [nuisance conditions](nuisance-conditions.md) the interval is conditional on, the
 [diagnostics](diagnostics.md) to inspect, and
@@ -20,7 +24,7 @@ For complete arm means, the default ten-fold fit trains its reduced regressions
 fold by fold. It keeps the requested guard. In sample or with pooled cross-fitting,
 a [flexible reduced regression](nuisance-conditions.md#how-the-fit-counts-coefficients)
 changes what the fit reports. With declared treatment probabilities the fit uses ordinary
-TMLE. With estimated probabilities it keeps the guarded calculation and marks it experimental.
+TMLE. With estimated probabilities it keeps the guarded calculation and flags the use of the same rows.
 
 When the fit switches to ordinary TMLE, a request for `ey0` can use data in which
 all rows in arm 1 have zero weight. See [arm requirements](supported-estimands.md#complete-arm-requests)
@@ -33,10 +37,10 @@ arms and 2,000 for three. Other checks can still restrict inference.
 | Request | Cross-fit | Estimated probabilities | Declared probabilities |
 | --- | --- | --- | --- |
 | Two arms, default targets | yes or no | refused, includes ATT and ATC | refused, includes ATT and ATC |
-| Two arms, `estimands=("ate",)` | yes | guarded, supported D11 | guarded, experimental |
-| Two arms, `estimands=("ate",)` | no | guarded, experimental D07.estimated_g, warning | ordinary, experimental D06.none, warning |
-| Three arms, default targets | yes | guarded, supported D12 | guarded, experimental |
-| Three arms, default targets | no | guarded, experimental, warning | ordinary, experimental, warning |
+| Two arms, `estimands=("ate",)` | yes | guarded (D11) | guarded |
+| Two arms, `estimands=("ate",)` | no | guarded (D07.estimated_g), warning | ordinary (D06.none), warning |
+| Three arms, default targets | yes | guarded (D12) | guarded |
+| Three arms, default targets | no | guarded, warning | ordinary, warning |
 
 Three arms resolve to `ate`, `ey`, `rr` and `or`. The default primary outcome ensemble
 remains adaptive in sample even when the fit skips every reduced regression. An eligible
@@ -65,9 +69,10 @@ and solve conditions. With one nuisance inconsistent, the two extra equations re
 the first-order remainder that is a function of the consistent nuisance. The rest can stay first
 order.
 
-The one-wrong interval is valid for a declared known mechanism and conservative for a
-correctly specified parametric mechanism. With the mechanism wrong, the interval is not established, even for a correctly specified parametric outcome regression. With a data-adaptive learner for the consistent
-nuisance it is not established ([the case table](theorem.md#the-conditioning-terms-are-linear-in-one-error)).
+With a wrong outcome model, the interval is valid for a fully known mechanism and
+conservative for a correctly specified parametric mechanism. A correct parametric
+outcome model alone cannot rescue a wrong mechanism. See the
+[case table](theorem.md#the-conditioning-terms-are-linear-in-one-error).
 On law L, one gradient-boosting mechanism with a wrong outcome regression gave a bias of +1.5 to
 +2.0 SD cross-fitted and −1.2 to −2.5 SD in sample
 ([a data-adaptive mechanism](theorem.md#a-data-adaptive-mechanism)).
@@ -248,7 +253,7 @@ the mechanism visibly leaves the simplex, a column-permutation witness on the ex
 armwise covariate formula check on a nonzero $Q_r$. They are tabulated in
 [estimator variants over registered targets](../evidence.md#estimator-variants-over-registered-targets).
 
-**Bounding the two mechanisms separately is what the scope label had to learn.** The contract once
+**Check the two mechanisms separately.** The contract once
 measured its truncation witnesses on the treatment mechanism alone, which is blind in exactly the
 regime this construction is for. A randomized trial's mechanism is flat by design and cannot clip,
 so a fit whose observation mechanism was pinned on a fifth of its rows was certified as

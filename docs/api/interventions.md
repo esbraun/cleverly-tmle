@@ -83,3 +83,5 @@ for each split of the folds.
    cleverly.interventions.check_incremental_support
    cleverly.interventions.check_policy_support
 ```
+
+For plans with few followers, check the [cautions](../user-guide/reading-output.md#cautions) for each interval.

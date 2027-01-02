@@ -28,7 +28,7 @@ for every design.
 ### Start here
 
 - [What cleverly can estimate](capabilities.md) lists every question the package answers and the page for each.
-- [Read cleverly's output](reading-output.md) reads the printed study description, question summary and estimate summary, its row names, and the `supported` or `experimental` label on each estimate.
+- [Read cleverly's output](reading-output.md) explains the study description, question, row names and [cautions](reading-output.md#cautions) beside the intervals.
 
 ### Identification
 

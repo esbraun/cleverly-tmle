@@ -4,6 +4,12 @@ Use result objects to read estimates, uncertainty, influence curves, diagnostics
 Each result and report prints a readable summary with `summary()`, and `to_frame()` returns its
 rows as a dataframe.
 
+For an estimate, `to_dict()` returns lists of codes in `cautions`, records in
+`caution_counts` and sentences in `assumptions`. In `result.to_frame()` the codes
+form one comma-separated string. The records and sentences are separate JSON
+strings. The [export guide](../user-guide/results-assessment.md) explains the
+prefixes for each set of intervals.
+
 `result.check_interval()` returns an `IntervalCheck` with the selected groups and one row per
 [simulated population](../technical-reference/validation-methods.md#interval-check). Supply
 the estimate name when there is more than one.
@@ -107,8 +113,7 @@ and `TMLEResult.heterogeneity_test()` returns a `HeterogeneityTest`. Its `refere
 the p-value reads, `deciding_units` the smallest number of rows or clusters that decide a tested
 coefficient, and `p_value_is_bound` whether the p-value is an upper bound
 ([joint test](../technical-reference/inference.md#joint-test-of-projection-coefficients)). An effect
-curve without a band gives the reason in `band_reason`, and `result.effect_curve().model.point_supports(rows)`
-gives the support of each point.
+curve without a band gives the reason in `band_reason`. Check how many observations determine each interval.
 
 `ParameterEstimate.stamped_df` holds the degrees of freedom that an estimate's interval reads
 because few clusters, or few deciding rows, stand behind it, and `None` otherwise
@@ -117,7 +122,7 @@ because few clusters, or few deciding rows, stand behind it, and `None` otherwis
 `IdentifiedEffect.assess_score()` returns a `ScoreAssessment` for a score fitted on other data:
 its risk difference against the best constant and its calibration intercept and slope. With
 `compare=` it also holds the second score's three parameters in `compared` and the paired risk
-difference of the two. Every estimate comes from one TMLE fit and carries a Wald interval and a
-support label; `status` is the worst of them, and `span` records the fluctuation's span.
+difference of the two. Read the [cautions](../user-guide/reading-output.md#cautions)
+for each Wald interval. The `span` records the fluctuation's span.
 `IdentifiedEffect.targeting_curve()` and `EffectCurveResult.diagnostics.targeting_curve()` return
 a `TargetingCurve`: how much treating by a score first gains over treating at random.

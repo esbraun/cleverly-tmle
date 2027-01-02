@@ -293,9 +293,7 @@ def overlap(
 
     Notes
     -----
-    The figure carries no note text. It draws the fit's models or weights, not an estimate,
-    so it shows no support label: whether an estimate is experimental, with no checked
-    coverage, is in the result's ``summary()``. Read :func:`~cleverly.plotting.notes` on
+    For the model or weight diagnostics, read :func:`~cleverly.plotting.notes` on
     the figure before you publish it. For this plot the notes say which cross-fitting repeat
     is drawn and that the share of units beyond each limit is printed at its foot. For a fit
     over time they also say which regimen and horizon are drawn, which units each panel

@@ -13,7 +13,7 @@ import math
 import re
 from typing import TYPE_CHECKING
 
-from .._inference_status import is_labelled, status_record
+from .._inference_status import display_status, is_labelled, status_record
 from .._summary import (
     Cell,
     Note,
@@ -283,7 +283,7 @@ def _stopping_note(check: ScoreCheck) -> Note | None:
     if not check.declared:
         return None
     rows = [row for row in check.rows if math.isfinite(row.residual_se)]
-    if not rows or is_labelled(check.inference):
+    if not rows or is_labelled(display_status(check.inference)):
         return note("stopping_rule", vocabulary.NOTE_TEXTS["stopping_rule_plain"])
     worst = max(rows, key=lambda row: row.residual_se)
     b = worst.residual_se
@@ -406,12 +406,12 @@ def _score_notes(check: ScoreCheck) -> list[Note]:
                 vocabulary.NOTE_TEXTS["row_not_converged"].format(sentences=" ".join(sentences)),
             )
         )
-    if is_labelled(check.inference):
+    if is_labelled(display_status(check.inference)):
         reason = status_record(check.inference).plain_reason
         notes.append(
             note("equations_only", vocabulary.NOTE_TEXTS["equations_only"].format(reason=reason))
         )
-    elif check.corrected:
+    elif check.corrected and check.inference == "influence_curve":
         notes.append(note("dr_curve", vocabulary.NOTE_TEXTS["dr_curve"]))
     if any(_is_correction(row) for row in check.rows):
         notes.append(note("correction_rows", vocabulary.NOTE_TEXTS["correction_rows"]))

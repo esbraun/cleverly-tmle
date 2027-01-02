@@ -300,13 +300,15 @@ def test_design_i_support_by_reported_target(design: str) -> None:
         assert numbers == pytest.approx((joint.psi, joint.std_error, *joint.ci))
     _check_or(mixed.estimates["or"].support, row)
     summary = mixed.summary(detail="full")
-    assert "experimental" in summary.note_codes
+    assert "experimental" not in summary.note_codes
     expected = {**dict.fromkeys(MEASURED, "supported"), "or": "experimental"}
     rows = summary.table("estimates").rows
-    assert {cells[0].value: cells[-1].value for cells in rows} == expected
+    assert {
+        cells[0].value: mixed.estimates[cells[0].value].support.label for cells in rows
+    } == expected
     table = mixed.to_frame().set_index("estimand")
-    assert table["support"].to_dict() == expected
-    assert OR_REASON in table.loc["or", "support_reason"]
+    assert "support" not in table and set(table.index) == set(expected)
+    assert OR_REASON in mixed.estimates["or"].support.reason
 
 
 def test_a_wide_outcome_model_is_named_beside_the_unmeasured_target() -> None:

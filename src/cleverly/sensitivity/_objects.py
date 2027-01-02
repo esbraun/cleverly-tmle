@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from .. import _cautions as ca
 from .._inference_status import supplies_inference
 from ..utils.frames import emit_frame
 
@@ -455,6 +456,10 @@ class MissingnessTilt(_Rows):
         study measured, whether the estimate is supported, whether its outcome model is past the
         width limit and whether the fit has more covariates or columns than the study ran, as
         ``(estimand, StudiedTilts)`` pairs. An estimand outside every study has no entry.
+    cautions : tuple of Caution
+        What may make the reported intervals misleading.
+    assumptions : tuple of str
+        What the reported intervals assume.
 
     Attributes
     ----------
@@ -471,6 +476,8 @@ class MissingnessTilt(_Rows):
     scales: tuple[tuple[str, str], ...] = ()
     readings: tuple[tuple[str, float, Resolution], ...] = field(default=(), compare=False)
     studied: tuple[tuple[str, StudiedTilts], ...] = field(default=(), compare=False)
+    cautions: tuple[ca.Caution, ...] = field(default=(), kw_only=True, compare=False, repr=False)
+    assumptions: tuple[str, ...] = field(default=(), kw_only=True, compare=False, repr=False)
 
     @classmethod
     def build(
@@ -488,6 +495,8 @@ class MissingnessTilt(_Rows):
         scales: tuple[tuple[str, str], ...] = (),
         readings: tuple[tuple[str, float, Resolution], ...] = (),
         studied: tuple[tuple[str, StudiedTilts], ...] = (),
+        cautions: tuple[ca.Caution, ...] = (),
+        assumptions: tuple[str, ...] = (),
     ) -> MissingnessTilt:
         """Build the tilt from its columns and the fit facts its summary prints.
 
@@ -517,6 +526,10 @@ class MissingnessTilt(_Rows):
             The registry's reading of each targeted interval off ``gamma = 0``.
         studied : tuple of tuple
             What the study of each covered estimand measured.
+        cautions : tuple of Caution
+            What may make the reported intervals misleading.
+        assumptions : tuple of str
+            What the reported intervals assume.
 
         Returns
         -------
@@ -547,6 +560,8 @@ class MissingnessTilt(_Rows):
             scales,
             readings,
             studied,
+            cautions=cautions,
+            assumptions=assumptions,
         )
 
     @property

@@ -43,6 +43,7 @@ from cleverly.survival.longitudinal_result import (
 )
 from cleverly.validation import refute
 from tests.unit._continuous_longitudinal_support import CT_COLUMNS, simulate_ct
+from tests.unit._frames import assert_result_frames_close
 
 pytestmark = pytest.mark.xdist_group("continuous_longitudinal")
 
@@ -350,6 +351,9 @@ def test_each_estimate_reads_its_own_time_cause_and_regimes(result: Any) -> None
         cause, time = tail.split(" @ t=")
         index = estimator.horizons.index(float(time))
         involved = arms.split(" vs ")
+        count = int(np.count_nonzero((data.event == int(cause)) & (data.time <= float(time))))
+        events = [c for c in estimate.cautions if c.code == "few_events" and c.where == name]
+        assert [(c.count, c.line) for c in events] == ([(count, 10)] if count < 10 else [])
         expected = continuous_longitudinal_support(
             scale={"cif_regimen": "level", "ate_regimen": "difference"}.get(head, "ratio"),
             n=result.n,
@@ -595,7 +599,7 @@ def test_few_followers_and_past_cap_warn() -> None:
             [10.0, 20.0], regimens=REGIMES, cross_fit=False, random_state=0, **COX
         ).fit(frame, **CT_COLUMNS)
     texts = [str(w.message) for w in caught]
-    assert any("fewer than 30" in t and "experimental" in t for t in texts)
+    assert any("fewer than 30" in t and "experimental" not in t for t in texts)
     assert any("visit more than K*" in t for t in texts)
 
 
@@ -902,7 +906,7 @@ def test_scheduled_visits_are_judged_over_the_whole_node(monkeypatch: Any) -> No
         witness |= bool((alone & missed).any())
     assert witness
     assert blocked.record.visit_bound_share == whole.record.visit_bound_share
-    pd.testing.assert_frame_equal(blocked.to_frame(), whole.to_frame(), rtol=1e-9, atol=1e-12)
+    assert_result_frames_close(blocked.to_frame(), whole.to_frame(), rtol=1e-9, atol=1e-12)
 
 
 class _Captured(Exception):

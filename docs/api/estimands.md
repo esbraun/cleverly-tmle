@@ -45,3 +45,5 @@ that reading adds.
    cleverly.ConditionalContrast
    cleverly.ControlledDirectEffect
 ```
+
+For a contrast, read the [cautions](../user-guide/reading-output.md#cautions) from both inputs.

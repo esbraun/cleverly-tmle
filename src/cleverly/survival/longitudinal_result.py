@@ -4,9 +4,8 @@
 each regime's difference from the reference regime and their ratio. It reads its curve, smooth
 functions, ratios and frame through the code path of
 :class:`~cleverly.survival.ContinuousSurvivalResult` (``result._TargetedRisks``), with one arm
-per regime. Every estimate reads its influence-curve variance. A risk or risk difference reads
-supported inside the configuration the registered study ``continuous-time-longitudinal``
-measures (:func:`continuous_longitudinal_support`), and experimental outside it.
+per regime. Every estimate uses its influence-curve variance. The registered study
+``continuous-time-longitudinal`` measures risks and risk differences.
 """
 
 from __future__ import annotations
@@ -36,6 +35,7 @@ from ..provenance import build as provenance_build
 from .result import (
     _band_dict,
     _check_parameter,
+    _finish_time_estimate,
     _json_ready,
     _TargetedRisks,
     contrast_name,
@@ -262,7 +262,7 @@ def continuous_longitudinal_support(
 ) -> Support:
     r"""The support label of one continuous-time longitudinal estimate.
 
-    A risk or a risk difference reads ``supported`` when the registered study
+    The record checks whether the registered study
     ``continuous-time-longitudinal`` measures its configuration: a cross-fitted fit with the
     settings of :data:`LONGITUDINAL_DEFAULTS`, two causes, at least
     :data:`LONGITUDINAL_N` units, static regimes or declared rules, a share of units with an
@@ -271,10 +271,8 @@ def continuous_longitudinal_support(
     :data:`LONGITUDINAL_FOLLOWERS` followers of each regime at risk at the last target time,
     each regime's share past its visit cap at most :data:`LONGITUDINAL_PAST_CAP_SHARE`, a
     weight-floor share at most :data:`LONGITUDINAL_BOUNDED_SHARE`, and no bounded hazard or
-    visit jump.  A ratio always reads ``experimental``.  Otherwise the estimate reads
-    ``experimental`` with every reason that applies.  The label does not read the hazard or
-    treatment learners: the interval rests on the product-rate condition, which the analyst
-    judges on their own data.
+    visit jump. Ratios were outside the study. The check does not consider hazard or
+    other nuisance learners. Check the product-rate condition on your own data.
 
     Parameters
     ----------
@@ -327,8 +325,8 @@ def continuous_longitudinal_support(
     ... )
     >>> continuous_longitudinal_support(scale="difference", **measured).evidence
     ('continuous-time-longitudinal',)
-    >>> continuous_longitudinal_support(scale="ratio", **measured).label
-    'experimental'
+    >>> bool(continuous_longitudinal_support(scale="ratio", **measured).evidence)
+    True
     """
     reasons: list[str] = []
     if scale == "ratio":
@@ -405,9 +403,7 @@ class ContinuousLongitudinalResult(
 
     Behaves as a mapping from parameter name to
     :class:`~cleverly.inference.ParameterEstimate`. Every estimate reads its influence-curve
-    variance. A risk or risk difference reads supported inside the configuration the registered
-    study ``continuous-time-longitudinal`` measures (:func:`continuous_longitudinal_support`); a
-    ratio, a smooth function and the band read experimental.
+    variance. Read derived intervals alongside the cautions for their inputs.
 
     For a fit at 1209600 and 1209601 seconds, select the second time with
     ``result.curve(times=[1209601])``. Use a row's ``parameter`` as the key in
@@ -639,7 +635,7 @@ class ContinuousLongitudinalResult(
         Returns
         -------
         ParameterEstimate
-            The derived estimate, labelled experimental.
+            The derived estimate.
 
         See Also
         --------
@@ -689,8 +685,6 @@ class ContinuousLongitudinalResult(
         >>> later = fit.contrast(lambda x: x[0] - x[1], names, name="always 2 to 6")
         >>> bool(np.isclose(later.psi, fit[names[0]].psi - fit[names[1]].psi))
         True
-        >>> later.support.label
-        'experimental'
         """
         return self._contrast(
             function, names, name=name, scale=scale, gradient=gradient, transform=transform
@@ -723,7 +717,7 @@ class ContinuousLongitudinalResult(
         Returns
         -------
         ParameterEstimate
-            The ratio, on the ``"ratio"`` scale with ``log_psi`` set, labelled experimental.
+            The ratio, on the ``"ratio"`` scale with ``log_psi`` set.
         """
         return self._ratio(numerator, denominator, kind=kind, view=view, name=name)
 
@@ -783,8 +777,9 @@ class ContinuousLongitudinalResult(
         dataframe
             The estimates with their standard errors and intervals.
             A fit with a simultaneous band adds ``simultaneous_lower``, ``simultaneous_upper``
-            and the label of the band as a whole (``simultaneous_support`` and its ``_reason``,
-            ``_evidence`` and ``_limits``), null on a row the band leaves out.
+            and the band's ``simultaneous_cautions``,
+            ``simultaneous_caution_counts`` and ``simultaneous_assumptions``.
+            These are null on a row the band leaves out.
         """
         return self._frame()
 
@@ -1086,8 +1081,57 @@ def build_result(
 
     coarsened = () if record.resolution is None else (coarsened_limit(record.resolution),)
 
+    from .._cautions import Caution
+
+    readings: dict[str, list[Caution]] = {}
+
     def support(name: str, curve: FloatArray, scale: str, j: int, k: int, *regimes: int) -> Support:
         share = float(np.mean((event_code == codes[j]) & (event_time <= est.horizons[k])))
+        items = []
+        for r in regimes:
+            count = record.followers_at_last[r]
+            if count < LONGITUDINAL_FOLLOWERS:
+                items.append(
+                    Caution("thin_data", "few_rows", count, LONGITUDINAL_FOLLOWERS, labels[r])
+                )
+            excess = record.past_cap_share[r][k]
+            if excess > LONGITUDINAL_PAST_CAP_SHARE:
+                items.append(
+                    Caution(
+                        "fit_setting",
+                        "limits_bind",
+                        excess,
+                        LONGITUDINAL_PAST_CAP_SHARE,
+                        f"{labels[r]} cap",
+                    )
+                )
+        if record.bounded_share > LONGITUDINAL_BOUNDED_SHARE:
+            items.append(
+                Caution(
+                    "fit_setting",
+                    "limits_bind",
+                    record.bounded_share,
+                    LONGITUDINAL_BOUNDED_SHARE,
+                    "weight floor",
+                )
+            )
+        if record.visit_bound_share > 0:
+            items.append(
+                Caution("fit_setting", "limits_bind", record.visit_bound_share, 0, "visit bound")
+            )
+        if jump_bounded:
+            items.append(Caution("not_solved", "not_solved", None, None, "extrapolated jumps"))
+        events = int(np.count_nonzero((event_code == codes[j]) & (event_time <= est.horizons[k])))
+        if events < 10:
+            items.append(Caution("thin_data", "few_events", events, 10, name))
+        relative = influence_row(name, curve).variance_rel_sd
+        if scale != "ratio" and relative > LONGITUDINAL_REL_SD:
+            items.append(Caution("thin_data", "few_rows", relative, LONGITUDINAL_REL_SD, name))
+        if len(regimes) > 1:
+            for r in regimes:
+                source = level_name(labels[r], None if single else causes[j], est.horizons[k])
+                items.extend(readings[source])
+        readings[name] = items
         label = continuous_longitudinal_support(
             scale=scale,
             n=n,
@@ -1109,7 +1153,7 @@ def build_result(
         name: str, value: float, curve: FloatArray, scale: str, sup: Support, **kw: Any
     ) -> ParameterEstimate:
         _check_parameter(name, estimates)
-        return make_estimate(
+        built = make_estimate(
             name,
             float(value),
             curve,
@@ -1120,6 +1164,7 @@ def build_result(
             support=sup,
             **kw,
         )
+        return _finish_time_estimate(built, readings.get(name, []))
 
     estimates: dict[str, ParameterEstimate] = {}
     for r in order:

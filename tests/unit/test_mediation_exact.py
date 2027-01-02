@@ -100,6 +100,8 @@ def test_estimate_is_the_enumerated_truth(name: str, treated: int, control: int)
     np.testing.assert_allclose(_blocks(result), _truth(name, treated, control), atol=1e-12)
     assert max(result.scores.values()) < 1e-12
     assert result.inner_codes == {}
+    assert any("needs cross-fitting or a Donsker class" in note for note in result.warnings)
+    assert all("experimental" not in note for note in result.warnings)
 
 
 @pytest.mark.parametrize(("name", "treated", "control"), CASES)

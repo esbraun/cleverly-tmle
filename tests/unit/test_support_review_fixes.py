@@ -27,7 +27,6 @@ from cleverly._inference_status import (
 from cleverly._support import Support, combine_support, registered_rows, support_for
 from cleverly.datasets import make_clustered, make_longitudinal
 from cleverly.estimators import DRTMLE, TMLE
-from cleverly.inference import results as inference_results
 from cleverly.inference.influence import bootstrap_is_diagnostic, bootstrap_line
 from cleverly.longitudinal import SequentialGComputation
 from cleverly.validation.simulation import EstimandSummary, ReplicationRecord
@@ -126,27 +125,26 @@ class TestTheBootstrapBelowTheClusterFloor:
 
     @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_an_unmeasured_point_estimate_reads_the_default_floor(self) -> None:
-        """B2: in-sample TMLE at 9 clusters is at its family's floor. Its ATE keeps a
-        percentile CI; ``ey1`` reads its arm-mean floor of 15, so its bootstrap is a range."""
+        """Both point targets at nine clusters have a diagnostic bootstrap range."""
         result = self.point_at_the_floor()
         assert result.data.n_clusters == 9 >= CLUSTER_INTERVAL_FLOORS["tmle_in_sample"]
-        ey1, ate = result["ey1"], result["ate"]
-        assert ey1.inference == FEW_CLUSTER_ESTIMAND_STATUS
-        assert (ey1.bootstrap.below_floor, ey1.bootstrap.cluster_floor) == (True, 15)
-        assert bootstrap_is_diagnostic(ey1)
-        assert "percentile range" in bootstrap_line(ey1)
-        assert ate.inference == "influence_curve"
-        assert (ate.bootstrap.below_floor, ate.bootstrap.cluster_floor) == (False, None)
-        assert "percentile CI" in bootstrap_line(ate)
+        assert result["ey1"].inference == FEW_CLUSTER_ESTIMAND_STATUS
+        assert result["ate"].inference == "influence_curve"
+        for item in result.estimates.values():
+            assert (item.bootstrap.below_floor, item.bootstrap.cluster_floor) == (True, 10)
+            assert bootstrap_is_diagnostic(item)
+            assert "percentile range" in bootstrap_line(item)
 
-    def test_a_guard_blind_to_the_estimand_status_fails(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """The mutation: the guard no longer recognizes the status, and ``ey1`` prints a CI."""
-        monkeypatch.setattr(inference_results, "ESTIMAND_FLOOR_STATUSES", frozenset())
-        ey1 = self.point_at_the_floor()["ey1"]
-        assert not ey1.bootstrap.below_floor
-        assert "percentile CI" in bootstrap_line(ey1)
+    @pytest.mark.parametrize("clusters", [19, 20])
+    def test_the_guard_reads_effective_clusters(self, clusters: int) -> None:
+        from tests.unit.test_cluster_status import fit_arms
+
+        item = fit_arms(clusters, n_bootstrap=20)["ey1"]
+        assert "percentile CI" in bootstrap_line(item)
+        for shown in (item, item.bootstrap):
+            assert [c.count for c in shown.cautions if c.code == "few_clusters"] == (
+                [19] if clusters == 19 else []
+            )
 
     def test_a_measured_ltmle_design_splits_the_bootstrap_floor(self) -> None:
         """B2, longitudinal: on the measured one-node design at the in-sample floor, the means'
@@ -372,5 +370,8 @@ class TestTheSimulationDefaults:
             inference_estimate=0.1,
             alpha=0.05,
         )
-        assert record.support == "experimental"
-        assert EstimandSummary.__dataclass_fields__["support"].default == "experimental"
+        assert record.cautions == record.assumptions == ()
+        for cls in (type(record), EstimandSummary):
+            assert "support" not in cls.__dataclass_fields__
+            for key in ("cautions", "assumptions"):
+                assert cls.__dataclass_fields__[key].default == ()

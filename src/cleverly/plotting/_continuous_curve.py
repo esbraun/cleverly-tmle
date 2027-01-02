@@ -410,11 +410,6 @@ def _notes(
             "nothing is drawn at other times. No simultaneous band covers a restricted mean, "
             "so each has its pointwise interval only."
         )
-    labels = {
-        x: " and ".join(dict.fromkeys(r.estimate.support.label for r in rows if r.x == x))
-        for x in xs
-    }
-    found.append("Support by time: " + ", ".join(f"{time_token(x)} {labels[x]}" for x in xs) + ".")
     found += _support_notes([r.estimate for r in rows], "estimate")
     found += _withheld_notes([r.estimate for r in rows])
     gaps = sorted({r.x for r in rows if r.estimate.supplies_inference and r.lower is None})
@@ -431,14 +426,16 @@ def _notes(
                 "and difference, drawn as brackets at each target time. It is formed on the "
                 "estimates' own scale, not the logit, so a small risk's band can fall below 0."
             )
-            found += _band_note(result.bootstrap_band.support, "simultaneous band")
+            found += _band_note(
+                result.bootstrap_band, "simultaneous band", [r.estimate for r in rows]
+            )
         elif limits is not None:
             band = result.simultaneous
             found.append(
                 "The simultaneous band drawn is the multiplier band over every risk and "
                 "difference the fit reports, drawn as brackets at each target time."
             )
-            found += _band_note(band.support, "simultaneous band")
+            found += _band_note(band, "simultaneous band", [r.estimate for r in rows])
             if result.bootstrap_band is not None:
                 found.append(
                     "The fit also holds a bootstrap band; pass band='bootstrap' to draw it."

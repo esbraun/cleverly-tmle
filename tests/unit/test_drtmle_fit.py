@@ -246,8 +246,9 @@ class TestWhatItReports:
         summary = corrected.summary()
         assert "efficient" not in summary.lower()
         assert summary.note("dr_curve").text == vocabulary.NOTE_TEXTS["dr_curve"]
-        assert "holds only in the cases cleverly.estimators.drtmle lists" in (
-            summary.note("dr_curve").text
+        assert (
+            "The interval needs both the outcome model and the treatment, missingness or censoring model to be close to right."
+            in (summary.note("dr_curve").text)
         )
         # The pair: a plain fit's check has no such note and the same passing reading.
         assert "dr_curve" not in plain.summary().note_codes

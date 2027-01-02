@@ -1,5 +1,7 @@
 # Replicate weights
 
+Check the [cautions](../user-guide/reading-output.md#cautions) for the design degrees of freedom of each estimate.
+
 `replicates=` (`cleverly.ReplicateDesign`) declares the replicate weight columns $w_r$,
 $r=1,\dots,R$, that a survey agency publishes beside the full-sample weight $w$. An in-sample
 point estimate is unchanged. A cross-fitted fit with `strata=` draws its folds as whole PSUs dealt
@@ -57,7 +59,7 @@ the number of PSUs. This is the one-step expansion of the
 
 On an inverse-propensity estimate, both routes take only the cap on the degrees of freedom of
 the [arm leverage](inference.md#arm-leverage-correction) correction, not its factor, and an
-estimate below the arm floor keeps its interval under the `sparse_arm_plugin` label. The refit
+estimate below the arm floor keeps its interval with `few_rows`. The refit
 already reads the leverage. The linearized variance reads a Student $t$ at the design's degrees of
 freedom, and in the replicate-weight study it was calibrated without the factor, which widened its
 intervals by 12% to 29%.
@@ -89,7 +91,7 @@ that the efficient curve omits. The refit then estimates the estimator's actual 
 linearized variance does not. Choose `"refit"` for an in-sample fit with regression-model
 learners whose model may be wrong. An outcome model past the
 [in-sample width limit](inference.md#width-of-an-in-sample-outcome-model), counted here in sampling
-units, reads experimental under either variance. Keep the default for cross-fitted or data-adaptive
+units, can underestimate uncertainty under either variance. Keep the default for cross-fitted or data-adaptive
 learners, which the refit refuses, since no argument covers a refit of them.
 
 A continuous-treatment density fit still refuses `replicate_variance="refit"`.
@@ -129,7 +131,7 @@ Two cases miss the balance clause. A stratified type (BRR, Fay, JKn) declared wi
 gets whole-PSU folds that ignore the strata. A declared split plan may hold more folds than the
 smallest stratum's groups, or spread a stratum's groups unevenly. Whole-PSU folds still keep each
 held-out PSU independent of the nuisances fitted without it, so the interval ships, but
-`cleverly._support.unbalanced_psu_folds` marks the fit and its rows read experimental.
+check the balance of the held-out PSUs (`cleverly._support.unbalanced_psu_folds`).
 
 ## Longitudinal and survival fits
 
@@ -189,11 +191,11 @@ their own rows in [scope and refusals](scope-and-refusals.md).
 | linearized: `LTMLE`, `SDR` and `IPSI` targets and contrasts | the linear identity applied to each stored curve, which the centring check ties to the targeting's stopping rule, and each estimator's asymptotic linearity with the unit as the sampled row | natural extension (linearity, a cluster as the unit) |
 | refit: in-sample parametric-role `LTMLE` | the one-step expansion of the sequential estimating equations under replicate weights, as for the point refit; Krewski and Rao (1981), Theorems 3.3 to 3.5, for a smooth function of means | natural extension |
 | linearized: other TMLE-family targets, engines and contrasts | the linear identity applied to each estimator's curve, and that estimator's asymptotic linearity | natural extension (linearity, the delta method, a cluster as the unit) |
-| linearized: folds that miss (C2)'s balance | whole-PSU folds still make each held-out PSU independent of its nuisances | natural extension without the balance clause; experimental |
+| linearized: folds that miss (C2)'s balance | whole-PSU folds still make each held-out PSU independent of its nuisances | natural extension without the balance clause |
 | linearized: the Rao-Wu bootstrap | its non-MSE form is unbiased for the linear variance over bootstrap draws (Kolenikov 2010, Section 3.3, eq. 13, for the weights; Section 3.4 for the linear case), and a Monte Carlo term of relative variance about $2/R$, derived here rather than read | natural extension (linearity) |
 | linearized: calibrated or post-stratified replicates (`weights_estimated=True`) | Rao (1994), Section 3, and Judkins (1990), p. 224: every weighting stage is recomputed in each replicate, so the columns give the variance of the calibrated total | natural extension |
 | refit: in-sample GLM-nuisance `TMLE`, every type | the one-step expansion of the stacked estimating equations under replicate weights; Krewski and Rao (1981), Theorems 3.3 to 3.5, which cover the jackknives and BRR for a smooth function of means with each replicate recomputed, under with-replacement PSUs, bounded stratum sizes and a number of strata that grows. Fay, the bootstrap and JK1 on one stratum with a growing number of PSUs lie outside those theorems | natural extension |
-| type `"other"` | the agency's construction | no claim beyond it; experimental |
+| type `"other"` | the agency's construction | no claim beyond it |
 | the t reference on the design df | Kolenikov (2010), Section 3.3 ("the design degrees of freedom, $n-L$"); Karim (2026), Section 4; Fay (1989), p. 214 | convention, no theorem |
 
 Each refit counts rows with positive base and replicate weight for its own curve
@@ -218,10 +220,9 @@ configurations, with the outcome regression fitted per arm and a design df at or
 
 Only the cross-fitted linearized rows can support intervals, subject to
 [true population bounds](inference.md#rare-outcomes-in-point-tmle). Both in-sample routes
-lack declared bounds and their intervals read experimental.
+lack declared bounds.
 
-The study's law has a continuous outcome, so no row covers a binary outcome: its fit reads
-experimental, and its variance rests on the exact-law tests alone.
+The law has a continuous outcome. For binary outcomes the variance rests on exact-law tests alone.
 
 Every row has fixed weights. In sample, JKn was measured only at two PSUs per stratum, where it
 rescales the half-sample arithmetic. JKn at three PSUs per stratum was measured cross-fitted
@@ -237,12 +238,10 @@ each replicate column to repeat the whole weighting, every stage of it (Judkins 
 Rao 1994, Section 3, for post-stratification and GREG calibration). The package cannot check
 that from the columns, and the flag does not record which weighting made the weights. The
 sources read give no result for raking or for nonresponse-model weights. So a fit with
-`weights_estimated=True` and replicates reads experimental, its nearest row differing on the
-weighting.
+`weights_estimated=True` and replicates needs care. The variance holds the weights fixed.
 
-The rows key the configuration, never a learner. An in-sample fit whose nuisances are not
-Donsker, or a refit whose nuisances are not all parametric, reads experimental through its own
-condition. Every other composition reads experimental, including the bootstrap at 15 strata,
+Check the Donsker condition for an in-sample fit and the parametric assumptions for
+refits. The study did not cover the bootstrap at 15 strata,
 whose design df is below the floor. The R `survey` comparison of the variance arithmetic is
 pending.
 
@@ -254,7 +253,7 @@ control, a cluster witness and the JKn mutation, each failing its paired positiv
 The refitted BRR route withheld 95 of 5,600 draws, where a half-sample separated a node's
 logistic fit, inside the allowance S1's rule gives.
 
-The support rows `G67` cover the linearized
+The study rows `G67` cover the linearized
 and the refitted route on BRR and JKn, in sample, with fixed weights, no censoring, two binary
 treatment nodes, a binary end-of-study outcome, static regimens and a design df at or above
 `REPLICATE_DF_FLOOR`. The rows reach design df 15 to 30, which the study did not measure, because
@@ -262,14 +261,13 @@ the replicate tier starts at the point study's floor and the `LTMLE` refit has n
 At two PSUs per stratum the linearized JKn equals the linearized BRR exactly, so JKn at three or
 more PSUs per stratum rests on the exact tests. `SDR`, `IPSI`, the other types, cross-fitting,
 censoring, more nodes, other outcomes, dynamic or stochastic regimens, survival and repeated
-outcomes read experimental. An R comparison is pending.
+outcomes were not measured. An R comparison is pending.
 
 The registered study
 [`replicate-thin-projections`](method-evidence/replicate-thin-projections.md) measured projection and
 working-model coefficients, a score assessment and the joint test on linearized JKn, BRR and bootstrap
 weights, where six to nine of 80 PSUs hold the feature. All 54 declared gates passed. Without the
-correction the same intervals cover 0.87 to 0.90. The study adds no support row, so a projection under
-replicate weights still reads experimental.
+cover 0.87 to 0.90. Check coverage before using a projection with replicate weights.
 
 ## Conditions
 
@@ -279,7 +277,7 @@ replicate weights still reads experimental.
   masses ([unequal cluster sizes](inference.md#the-effective-number-of-clusters)). When the PSUs
   differ in weight mass and that count rounds below the default interval floor of the fit's kind
   (10 point, 20 longitudinal), the estimate takes `"concentrated_psu_plugin"`: it keeps the
-  replicate variance and the design df under the experimental label; the design df is not
+  replicate variance and the design df; the design df is not
   replaced by the effective count, because the replicate variance is R survey's and its df the
   design's. Any difference in PSU weight mass counts, including the scatter of random weights
   around equal masses: uniform random weights over 6, 7, 9 or 16 PSUs already take the status

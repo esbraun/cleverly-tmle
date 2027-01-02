@@ -107,6 +107,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from sklearn.base import BaseEstimator, RegressorMixin
 
+from .. import _cautions as ca
 from .._continuous_survival_family import refuse_continuous_survival
 from .._inference_status import ESTIMAND_FLOOR_STATUSES, status_record, supplies_inference
 from .._refusal import NO_ALTERNATIVE, Refusal, RefusalReason
@@ -253,6 +254,10 @@ class MarginalSensitivityBounds:
         The largest :math:`\\Gamma` that a validation study measured on this kind of fit,
         whatever the level of these limits. Limits above it are descriptive. ``None`` when no
         study covers the fit, or when the covering study sets no largest value.
+    cautions : tuple of Caution
+        What may make the reported intervals misleading.
+    assumptions : tuple of str
+        What the reported intervals assume.
 
     Attributes
     ----------
@@ -274,6 +279,8 @@ class MarginalSensitivityBounds:
     scale: str = "identity"
     reference_df: float | None = None
     studied_gamma: float | None = None
+    cautions: tuple[ca.Caution, ...] = field(default=(), kw_only=True, compare=False, repr=False)
+    assumptions: tuple[str, ...] = field(default=(), kw_only=True, compare=False, repr=False)
 
     @property
     def breakdown(self) -> float | None:
@@ -329,6 +336,7 @@ class MarginalSensitivityBounds:
             item.name for item in fields(MarginalSensitivityRow) if item.name != "limit_reading"
         ]
         payload = {name: [getattr(row, name) for row in self.rows] for name in names}
+        payload.update(ca.columns(self for _ in self.rows))
         return emit_frame(payload, backend=self.backend)
 
     def plot(self, **kwargs: Any) -> Any:
@@ -538,7 +546,16 @@ def marginal_bound_refusal(result: Any) -> Refusal | None:
         return Refusal(
             RefusalReason.INFERENCE_GAP,
             "the bound's interval is built from its influence curve on a fit whose "
-            "nuisances support one. " + record.reason,
+            "nuisances support one. "
+            + (
+                record.reason
+                if record.interval != "shown"
+                else "This bound needs more effective rows in the smaller arm."
+                if status == "sparse_arm_plugin"
+                else "This bound needs more independent clusters."
+                if status == "few_cluster_plugin"
+                else record.reason
+            ),
             alternative=record.alternative or NO_ALTERNATIVE,
             roadmap=record.reopened_by,
         )
@@ -576,11 +593,18 @@ def _estimand_refusal(result: Any, target: _Target) -> Refusal | None:
     # A shown parameter status (few_cluster_estimand_plugin, unmeasured_estimand_plugin) labels
     # the estimate's interval
     # rather than withholding it; the bound refuses it as the fit-level few_cluster_plugin is.
-    reads = "labels" if record.interval == "shown" else "withholds"
+    if record.interval == "shown":
+        detail = (
+            f"The interval for {target.name} is available, but this bound requires more clusters."
+        )
+    else:
+        detail = (
+            f"the bound's interval is built from the influence curve of {target.name}, and that "
+            f"estimate withholds its interval. {record.reason}"
+        )
     return Refusal(
         RefusalReason.INFERENCE_GAP,
-        f"the bound's interval is built from the influence curve of {target.name}, and that "
-        f"estimate {reads} its interval ({withheld}): {record.reason}",
+        detail,
         alternative=record.alternative or NO_ALTERNATIVE,
         roadmap=record.reopened_by,
     )
@@ -1907,6 +1931,8 @@ def marginal_sensitivity_bounds(
             )
         )
     return MarginalSensitivityBounds(
+        cautions=reported.cautions if reported else (),
+        assumptions=reported.assumptions if reported else (),
         rows=tuple(rows),
         estimand=target.name,
         level=level,

@@ -19,7 +19,7 @@ from .._summary import (
     share_text,
     vocabulary,
 )
-from .._summary._estimates import estimates_table, plain_support_reason
+from .._summary._estimates import estimates_table
 from .._summary._learners import learner_name
 from .._summary._setup import _protocol_section
 from ._point_summary import _warning_notes
@@ -102,13 +102,6 @@ def _settings(result: AdaptiveTMLEResult) -> SummarySection:
     ]
     if not result.support_report().controls_only:
         lines.append(vocabulary.ATMLE_SETTINGS_ARM[result.fit.force_arm])
-    reasons = dict.fromkeys(
-        estimate.support.reason
-        for estimate in result.estimates.values()
-        if estimate.support.label == vocabulary.EXPERIMENTAL and estimate.support.reason
-    )
-    for reason in reasons:
-        lines.append(f"Why the rows are experimental: {plain_support_reason(reason)}")
     return SummarySection(vocabulary.SECTION_SETTINGS, tuple(lines))
 
 

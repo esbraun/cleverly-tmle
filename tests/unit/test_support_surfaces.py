@@ -22,16 +22,15 @@ import pytest
 
 from cleverly import _support, rank_exposures
 from cleverly import load as cleverly_load
-from cleverly._summary._estimates import additional_support_reason, plain_support_reason
+from cleverly._summary._estimates import plain_support_reason
 from cleverly._support import (
     CLUSTER_POPULATION,
     UNDECLARED_BOUNDS,
     Support,
     combine_support,
     stated_support,
-    without_cluster_condition,
 )
-from cleverly.assessment import _experimental_note
+from cleverly.assessment import _annotation_note
 from cleverly.datasets import make_binary_outcome, make_clustered
 from cleverly.estimators import CTMLE, DRTMLE, TMLE
 from cleverly.estimators.serialize import dumps, loads
@@ -47,7 +46,7 @@ from cleverly.validation import CoverageStudy
 from tests.conftest import linear_in_sample
 from tests.unit._inference_status_support import assert_support_round_trips
 from tests.unit.test_outcome_adaptive_per_arm import binary_frame
-from tests.unit.test_outcome_tail import BINARY
+from tests.unit.test_outcome_tail import UNSEEN
 
 SUPPORTED = Support(label="supported", reason="", evidence=(), row=None, limits=())
 
@@ -66,9 +65,11 @@ def clustered_frame(n: int = N_CLUSTERED, seed: int = 5) -> Any:
     return frame
 
 
-def clustered_fit(estimands: tuple[str, ...] = ("ey1", "ey0", "ate")) -> Any:
-    """A clustered binary fit with a cluster past T12's sizes, which no registered row covers."""
-    frame = clustered_frame()
+def clustered_fit(
+    estimands: tuple[str, ...] = ("ey1", "ey0", "ate"), *, n: int = N_CLUSTERED
+) -> Any:
+    """A clustered binary fit with the first three clusters merged."""
+    frame = clustered_frame(n)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return (
@@ -107,18 +108,18 @@ class TestEValue:
     def check(self, result: Any) -> None:
         row = evalue(result, "ate")
         assert row.support.label == "experimental"
-        assert row.to_dict()["support"] == "experimental"
-        summary = row.summary()
-        assert summary.note("experimental").kind == "note"
-        assert summary.note("experimental").text == plain_support_reason(row.support.reason)
-        full = row.summary(detail="full")
-        printed = " ".join(full.as_text().split())
-        assert printed.count(BINARY) == printed.count(CLUSTER_POPULATION) == 1
-        detail = additional_support_reason(row.support.reason)
-        assert detail and f"Why experimental: {detail}" in full.section("Settings").lines
+        assert row.cautions
+        assert [c["code"] for c in row.to_dict()["caution_counts"]] == [
+            c.code for c in row.cautions
+        ]
+        for detail in ("short", "full"):
+            body = row.summary(detail=detail).note("interval_assumptions").text
+            assert body.count(CLUSTER_POPULATION) == 1
+            for c in row.cautions:
+                assert "".join(c.advice().split()) in "".join(body.split())
 
     def test_an_experimental_fit_marks_its_e_value(self, clustered: Any) -> None:
-        self.check(clustered)
+        self.check(clustered_fit(n=400))
 
     def test_the_derived_ratio_of_a_clustered_fit_is_experimental(self, clustered: Any) -> None:
         derived = _derived_risk_ratio(clustered, "ate")
@@ -127,7 +128,7 @@ class TestEValue:
 
     def test_a_support_that_reads_supported_fails(self, always_supported: None) -> None:
         with pytest.raises(AssertionError):
-            self.check(clustered_fit())
+            self.check(clustered_fit(n=400))
 
 
 class TestRankExposures:
@@ -148,36 +149,42 @@ class TestRankExposures:
             )
 
     def test_the_frame_carries_a_support_column(self) -> None:
-        frame = self.ranking().to_frame()
-        assert set(frame["support"]) == {"experimental"}
+        import json
 
-    def test_a_supported_label_leaves_no_column(self, always_supported: None) -> None:
-        with pytest.raises((AssertionError, KeyError)):
-            self.test_the_frame_carries_a_support_column()
+        ranking = self.ranking()
+        frame = ranking.to_frame()
+        assert [json.loads(c) for c in frame["caution_counts"]] == [
+            e.estimate.to_dict()["caution_counts"] for e in ranking.entries
+        ]
+
+    def test_the_adjustment_has_its_own_readings(self) -> None:
+        import json
+
+        result = self.ranking()
+        for row in result.to_frame()["adjusted_caution_counts"]:
+            assert [c["code"] for c in json.loads(row)] == [
+                c.code for c in result.adjusted_cautions
+            ]
 
 
 class TestAssessmentItem:
     def test_the_nuisance_item_names_the_experimental_reason(self, clustered: Any) -> None:
         item = nuisance_item(clustered)
-        reason = clustered["ate"].support.reason
-        assert f"experimental: {without_cluster_condition(reason)}" in item.detail
+        for c in clustered["ate"].cautions:
+            assert "".join(c.advice().split()) in "".join(item.detail.split())
         assert item.detail.count(CLUSTER_POPULATION) == 1
 
     def test_an_outcome_condition_stays_the_reason_when_it_is_the_only_one(self) -> None:
-        # A continuous outcome with no declared bounds is experimental for that alone.
-        fit = SimpleNamespace(
-            estimates={"ate": SimpleNamespace(support=Support("experimental", UNDECLARED_BOUNDS))}
-        )
-        assert _experimental_note(fit) == f"; experimental: {UNDECLARED_BOUNDS}"
+        reading = SimpleNamespace(cautions=(), assumptions=(UNDECLARED_BOUNDS,))
+        fit = SimpleNamespace(estimates={"ate": reading})
+        assert _annotation_note(fit).count(UNSEEN) == 1
         assert stated_support(
             Support("experimental", f"{UNDECLARED_BOUNDS} {CLUSTER_POPULATION}")
         ) == (
             (CLUSTER_POPULATION,),
             UNDECLARED_BOUNDS,
         )
-        assert _band_note(Support("experimental", UNDECLARED_BOUNDS), "band") == [
-            f"The band is experimental. {UNDECLARED_BOUNDS}"
-        ]
+        assert _band_note(reading, "band", []) == ["Assumptions: " + UNSEEN]
 
     def test_the_replicate_plot_gives_that_reason_too(self) -> None:
         frame, _ = make_binary_outcome(n=300, seed=2)
@@ -190,7 +197,7 @@ class TestAssessmentItem:
                 .single()
             )
         found = _from_summary("ate", result["ate"]).notes
-        assert sum(UNDECLARED_BOUNDS in text for text in found) == 1
+        assert sum(UNSEEN in text for text in found) == 1
         assert not any(text.endswith("experimental.") for text in found)
 
     @pytest.mark.usefixtures("without_sparse_arm_label")
@@ -232,25 +239,34 @@ class TestCoverageStudy:
             return CoverageStudy(
                 dgp=dgp,
                 estimator=lambda: TMLE(**linear_in_sample(estimands=("ate",))),
-                n=N_CLUSTERED,
+                n=400,
                 n_replicates=2,
                 fit_kwargs={"outcome": "Y", "treatment": "A", "id": "cluster"},
                 seed=1,
             ).run()
 
     def check(self, study: Any) -> None:
-        assert study["ate"].support == "experimental"
-        assert study.to_frame()["support"].tolist() == ["experimental"]
+        import json
+
+        row = study["ate"]
+        assert row.cautions
         assert (
-            "estimate of ate has no validation study" in study.summary().note("experimental").text
+            json.loads(study.to_frame()["caution_counts"].iloc[0])
+            == row.to_dict()["caution_counts"]
         )
+        for c in row.cautions:
+            assert "".join(c.advice().split()) in "".join(
+                study.summary().note("interval_assumptions").text.split()
+            )
 
     def test_the_summary_and_frame_show_the_label(self) -> None:
         self.check(self.study())
 
-    def test_a_record_that_reads_supported_fails(self, always_supported: None) -> None:
+    def test_missing_replication_cautions_fail(self) -> None:
+        study = self.study()
+        stripped = replace(study, summaries={"ate": replace(study["ate"], cautions=())})
         with pytest.raises(AssertionError):
-            self.check(self.study())
+            self.check(stripped)
 
 
 class TestBootstrapAndBand:
@@ -275,7 +291,9 @@ class TestBootstrapAndBand:
         assert result.simultaneous.support.label == "experimental"
         summary = result.summary()
         bands = summary.note("simultaneous_bands").text
-        assert "experimental bands target" in bands and "cover all" not in bands
+        assert "The cautions above apply to the band too." in bands
+        assert "estimated weights as known" in summary.note("interval_assumptions").text
+        assert "estimated weights as known" not in bands
         opening = (
             "No validation study covers this kind of fit. The nearest validated kind of fit "
             "differs in observation weights. The interval conditions on the weights, and no "
@@ -288,8 +306,10 @@ class TestBootstrapAndBand:
         expected = reason.removeprefix(f"{opening} ")
         first, separator, second = expected.removeprefix(f"{opening} ").partition(f" {opening} ")
         assert separator and first and second and first != second
-        assert bands.partition("rows. ")[2] == expected
-        assert "bootstrap_experimental" in summary.note_codes
+        assert (
+            "The cautions above apply to the bootstrap too."
+            in summary.note("bootstrap_cautions").text
+        )
 
     def test_a_band_at_a_shown_status_is_experimental_and_marked(self) -> None:
         self.check(self.weighted())
@@ -300,12 +320,13 @@ class TestBootstrapAndBand:
         # A provisional grant without a row or with three draws is demoted at attachment.
         # Mutate only the attached records so the band and every analytic label stay fixed.
         estimates = {
-            name: replace(estimate, bootstrap=replace(estimate.bootstrap, support=SUPPORTED))
+            name: replace(estimate, bootstrap=replace(estimate.bootstrap, cautions=()))
             for name, estimate in result.estimates.items()
         }
         mutated = replace(result, estimates=estimates)
-        assert "bootstrap_experimental" not in mutated.summary().note_codes
-        with pytest.raises(AssertionError):
+        assert not any(e.bootstrap.cautions for e in mutated.estimates.values())
+        # The bootstrap note then has nothing left to say, so it is absent.
+        with pytest.raises(KeyError, match="bootstrap_cautions"):
             self.check(mutated)
 
     def test_a_band_without_its_support_fails(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -324,24 +345,27 @@ class TestBootstrapAndBand:
 class TestPositivitySweep:
     def check(self, result: Any) -> None:
         curve = truncation_curve(result)
-        assert set(curve["support"]) == {"experimental"}
-        assert result["ate"].support.reason in set(curve["support_reason"])
+        import json
+
+        assert all(json.loads(c) for c in curve["caution_counts"])
+        assert all(CLUSTER_POPULATION in s for s in curve["assumptions"])
 
     def test_the_sweep_keeps_the_condition_text(self, clustered: Any) -> None:
-        self.check(clustered)
+        self.check(clustered_fit(n=400))
 
     def test_a_retarget_that_reads_supported_fails(
         self, clustered: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        original = tmle_module.classify_point_fit
+        from cleverly import _cautions
 
-        def supported(*args: Any, **kwargs: Any) -> Any:
-            classification = original(*args, **kwargs)
-            return replace(classification, support=SUPPORTED) if classification else None
+        original = _cautions.export
 
-        monkeypatch.setattr(tmle_module, "classify_point_fit", supported)
-        with pytest.raises(Exception):  # noqa: B017 - any failure of the sweep check
-            self.check(clustered)
+        def stripped(*args: Any, **kwargs: Any) -> Any:
+            return {**original(*args, **kwargs), "caution_counts": []}
+
+        monkeypatch.setattr(_cautions, "export", stripped)
+        with pytest.raises(AssertionError):
+            self.check(clustered_fit(n=400))
 
 
 @pytest.mark.usefixtures("without_sparse_arm_label")
@@ -367,7 +391,12 @@ class TestCTMLEOutcomeAdaptive:
     def check(self, result: Any) -> None:
         support = result["ate"].support
         assert (support.label, support.row) == ("supported", "C11.binary")
-        assert result.to_frame()["support"].tolist() == ["supported"]
+        import json
+
+        assert (
+            json.loads(result.to_frame()["caution_counts"].iloc[0])
+            == result["ate"].to_dict()["caution_counts"]
+        )
 
     def test_the_point_fit_reads_its_row(self) -> None:
         self.check(self.fit())

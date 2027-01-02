@@ -164,3 +164,5 @@ simultaneous bands, and full-refit bootstrap replicates.
    cleverly.inference.simultaneous_bands
    cleverly.inference.run_bootstrap
 ```
+
+Keep the [cautions](../user-guide/reading-output.md#cautions) from each interval you use.

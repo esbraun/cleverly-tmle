@@ -1,12 +1,14 @@
 # Adaptive-propensity IPTW
 
+When reviewing a weighted estimate, check the [cautions](../user-guide/reading-output.md#cautions) for estimated weights.
+
 ## What this solves
 
 `AdaptiveIPTW` reports the Horvitz-Thompson mean of each treatment arm. It tilts the fitted
 propensity along the reduced regression of the outcome on that propensity. The estimator fits no
 outcome regression. `AdaptiveIPTWMethod` selects it through `CausalStudy`.
 
-The estimator reports a point estimate for every supported fit. It reports a standard error, an
+The estimator reports a point estimate for every fit it accepts. It reports a standard error, an
 interval and a p-value only when the treatment mechanism is known. [When an interval is
 reported](#when-an-interval-is-reported) gives the reason.
 
@@ -226,10 +228,9 @@ the default `cross_fit=True`. Use a fixed-basis learner of the one-dimensional c
 cross-fitted fit refits $Q_r$ once per fold, round and key. With an estimated mechanism, it also
 fits the $K(K - 1)/2$ further mechanism models of S5 once per fit.
 
-The support key reads the family of each learner. A selecting reduced regression, or an adaptive
-mechanism learner under an estimated mechanism, matches no support row. Such a fit carries the
-`experimental` label. The [support label](method-evidence/adaptive-iptw.md#support-label) defines
-the families.
+The [study](method-evidence/adaptive-iptw.md#support-label) lists the learner families it
+tested. It did not cover a selecting reduced regression or an adaptive learner for an
+estimated mechanism.
 
 ### Repeated splits
 
@@ -284,8 +285,7 @@ draw's points and descriptive spreads on repeated fits. `result.extra["adaptive_
 number of draws. `tests/unit/test_adaptive_iptw_repeats.py` pins each draw against its
 single-draw fit at the draw's seed, the median rule with nonzero displacement, the ratio scale,
 the refusals and the seeds. The [repeated-splits study](method-evidence/adaptive-iptw-repeats.md)
-measures the median at five draws, and a repeated fit that one of its support rows covers carries
-the `supported` label.
+measures the median at five draws.
 
 ### Truncation curve
 
@@ -429,8 +429,8 @@ that it reports.
 
 A fit with an estimated mechanism and estimated weights takes
 `estimated_mechanism_plugin`, because a withheld status outranks a shown one. A fit with a known
-mechanism, complete data and weights declared estimated takes `estimated_weight_plugin`. Its
-interval is shown under the `experimental` label. The reduced regression of the weighted law holds
+mechanism, complete data and weights declared estimated shows an interval with `fixed_weights`.
+The reduced regression of the weighted law holds
 the weights fixed. The shared-follower check uses those same weights and adds no
 allowance for estimating them. `few_cluster_plugin` resolves through the shipped precedence rule.
 
@@ -475,17 +475,17 @@ result on thirteen fits, two of them over repeated splits.
 
 | surface | status |
 | --- | --- |
-| `estimate`, `estimates`, `influence_curves`, `to_frame`, `summary`, `save`, `load`, `inference_status` | supported |
-| `covariance` | supported. On a fit with `repeats > 1` it is the matrix median rule over the draws ([Repeated splits](#repeated-splits)) |
-| `contrast`, `ratio` | supported. On a fit with `repeats > 1`, each draw builds its own contrast or ratio, and the report is their median |
-| `nuisance`, `fluctuations` | supported. The outcome accessors raise a named `CapabilityError`: the fit has no outcome regression |
-| `diagnostics.support`, `nuisance_models`, `score_equations` | supported. The outcome row reads "not fitted". The model check carries no [inverse-weight calibration](validation-methods.md#inverse-weight-calibration): the test covers TMLE estimators, so the reading is omitted with an `api_redirection` that names TMLE, and `inverse_weight_calibration()` raises it. `covariate_balance` prints its differences with empty [null bands](validation-methods.md#covariate-balance-and-its-null-bands) and the same text as `band_note` |
-| `sensitivity.evalue` | supported on a fit that reports inference, including the risk ratio derived from an ATE or odds ratio on a binary outcome. Refused on a fit with an estimated mechanism |
+| `estimate`, `estimates`, `influence_curves`, `to_frame`, `summary`, `save`, `load`, `inference_status` | available |
+| `covariance` | available. On a fit with `repeats > 1` it is the matrix median rule over the draws ([Repeated splits](#repeated-splits)) |
+| `contrast`, `ratio` | available. On a fit with `repeats > 1`, each draw builds its own contrast or ratio, and the report is their median |
+| `nuisance`, `fluctuations` | available. The outcome accessors raise a named `CapabilityError`: the fit has no outcome regression |
+| `diagnostics.support`, `nuisance_models`, `score_equations` | available. The outcome row reads "not fitted". The model check carries no [inverse-weight calibration](validation-methods.md#inverse-weight-calibration): the test covers TMLE estimators, so the reading is omitted with an `api_redirection` that names TMLE, and `inverse_weight_calibration()` raises it. `covariate_balance` prints its differences with empty [null bands](validation-methods.md#covariate-balance-and-its-null-bands) and the same text as `band_note` |
+| `sensitivity.evalue` | available on a fit that reports inference, including the risk ratio derived from an ATE or odds ratio on a binary outcome. Refused on a fit with an estimated mechanism |
 | `validate` | refused: `api_redirection` to `diagnostics.nuisance_models` |
-| `diagnostics.truncation_curve` | supported on the treatment axis, and on the observation axis of a missing-data fit, priced as refitting work. Each point is the fit at that bound, and the curve is descriptive ([Truncation curve](#truncation-curve)) |
-| `diagnostics.refute` | supported for every point test. [Refutation operations](validation-methods.md#refutation-operations) gives, under "Adaptive-propensity IPTW refutation", the readings that differ from TMLE |
+| `diagnostics.truncation_curve` | available on the treatment axis, and on the observation axis of a missing-data fit, priced as refitting work. Each point is the fit at that bound, and the curve is descriptive ([Truncation curve](#truncation-curve)) |
+| `diagnostics.refute` | available for every point test. [Refutation operations](validation-methods.md#refutation-operations) gives, under "Adaptive-propensity IPTW refutation", the readings that differ from TMLE |
 | `sensitivity.omitted_confounding`, `robustness_value`, `elements`, `benchmark`, `contour` | refused: `api_redirection` to TMLE. The bound needs an outcome regression |
-| `sensitivity.simulated_confounding` | supported on the arm axis (arm means, ATE, risk ratio and odds ratio) and on the regime axis (`ey_regime` and `ate_regime`, with each declared density frozen per row), marginal or in a baseline stratum. [The stress surface](validation-methods.md#simulated-common-cause-stress-surface) states the replay. The estimator fits no MSM, so an MSM request is `api_redirection` to TMLE (R3) |
+| `sensitivity.simulated_confounding` | available on the arm axis (arm means, ATE, risk ratio and odds ratio) and on the regime axis (`ey_regime` and `ate_regime`, with each declared density frozen per row), marginal or in a baseline stratum. [The stress surface](validation-methods.md#simulated-common-cause-stress-surface) states the replay. The estimator fits no MSM, so an MSM request is `api_redirection` to TMLE (R3) |
 | `sensitivity.missingness`, `tipping_gamma` | refused: `api_redirection` to TMLE |
 
 ## Differences from `drtmle`
@@ -532,13 +532,12 @@ and the spread of the five-draw report across fold seeds on one sample, which is
 of one draw. A sizing stage on fresh frames set the calibration count before the run. It has no
 comparator, because `drtmle` has no repeat aggregate, and every one of its cells passes.
 
-A binary regime difference stays `experimental` when the policies share observed
-followers. On independent rows with known treatment probabilities, complete
+Policies can share observed followers. On independent rows with known treatment probabilities, complete
 outcomes and weights held fixed, the fit checks the variance of a difference between
 distinct policies. A cluster, replicate design, transform, separate reference or
 separate refusal precludes this calculation. With no observed policy gap the
 interval provides no evidence of equality. Disjoint policies keep their previous
-intervals and labels.
+intervals and cautions.
 
 Within a stratum or the whole sample, use positive weights $w$ with sum $W$.
 A deterministic key predicts $Y$ on its chosen arm. A stochastic key predicts
@@ -573,12 +572,10 @@ score and orthogonality along the fitted path within each score block. Validate
 your learner and refits against C1 through C5. Thin samples, binding limits and
 unstable paths can still give unreliable intervals.
 
-Otherwise a fit that a support row covers carries the `supported` label. Any other fit carries the
-`experimental` label, with the reason that no registered study covers its configuration. The
-[support label](method-evidence/adaptive-iptw.md#support-label) of the gate study lists its rows,
-and the [support label](method-evidence/adaptive-iptw-regime-missing-crossfit.md#support-label)
+The [gate study](method-evidence/adaptive-iptw.md#support-label) lists its configurations.
+The [evidence](method-evidence/adaptive-iptw-regime-missing-crossfit.md#support-label)
 of the cross-fitted regime study lists the two rows of the cross-fitted regimes with missing data,
-and the [support label](method-evidence/adaptive-iptw-repeats.md#support-label) of the
+and the [evidence](method-evidence/adaptive-iptw-repeats.md#support-label) of the
 repeated-splits study lists the five rows of a repeated fit.
 
 | instrument | what it checks | what it cannot see |

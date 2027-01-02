@@ -44,13 +44,12 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
+from .. import _cautions as ca
 from .._continuous_survival_family import is_continuous_survival, refuse_continuous_survival
 from .._refusal import Refusal, RefusalReason
 from .._summary import Detail, Summary, check_detail
-from .._support import support_conditions
 from .._trial_family import refuse_augmented_trial
 from .._typing import BoolArray, FloatArray
-from .._warnings import suppressed
 from ..data.known_mechanism import divides_by_declaration, moved_known_values_refusal
 from ..data.validate import MISSING_OUTCOME_DECLARATION
 from ..data.weighting import (
@@ -65,7 +64,7 @@ from ..estimators._nuisance import KnownPropensity
 from ..estimators.composite import composite_state
 from ..estimators.direct_effect import targeted_rows
 from ..estimators.targeting import build_submodel
-from ..exceptions import CapabilityError, DataError, OutcomeTailWarning
+from ..exceptions import CapabilityError, DataError
 from ..inference.influence import median_estimates
 from ..riesz._refusals import DIRECT_NO_PROPENSITY
 from ..targets import TARGETS, parameter_stem
@@ -1551,7 +1550,20 @@ def _checked_truncation(result: TMLEResult, mechanism: bool | None) -> Refusal |
 
 
 # The parent fit already warned. Retargeting each draw or grid point is internal.
-@suppressed(OutcomeTailWarning)
+def _sweep_findings(estimate: Any, original: Any, fitted: bool) -> dict[str, list]:
+    """The fitted row has the original findings. Other bounds inherit the original score verdict."""
+    from types import SimpleNamespace
+
+    if fitted:
+        return ca.export(original)
+    inherited = [c for c in original.cautions if c.code == "not_solved"]
+    return ca.export(
+        SimpleNamespace(
+            cautions=ca.merge((*estimate.cautions, *inherited)), assumptions=estimate.assumptions
+        )
+    )
+
+
 def truncation_curve(
     result: TMLEResult,
     bounds: Any = None,
@@ -1837,18 +1849,8 @@ def truncation_curve(
                     # some of them only, so the row names the factors it truncated.
                     **({} if moved is None else {"truncated_factor": moved}),
                     **({"treatment_mechanism": "known"} if known else {}),
-                    # The retarget classified the swept fit again, so an experimental
-                    # configuration keeps its label and the sentence that names the condition.
-                    **(
-                        {"support": "experimental"}
-                        if estimate.support.label == "experimental"
-                        else {}
-                    ),
-                    **(
-                        {"support_reason": estimate.support.reason}
-                        if estimate.support.label == "experimental"
-                        or support_conditions(estimate.support.reason)
-                        else {}
+                    **_sweep_findings(
+                        estimate, result.estimates[name], pair == (fitted_lower, fitted_upper)
                     ),
                 }
             )

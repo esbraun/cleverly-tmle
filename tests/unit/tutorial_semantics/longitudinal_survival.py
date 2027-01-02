@@ -144,7 +144,7 @@ def _check_contrast_route(namespace: dict[str, Any]) -> None:
     assert contrast_fit.data.n == 4_000 and contrast_fit.data.n_times == 2
     assert target == "ate_regimen[always vs never, readmission @ t=2]"
     assert differences["readmission", 2] is contrast_fit[target]
-    # "The four differences read `supported`", from the competing-risk study's in-sample row.
+    # The competing-risk study scored the four differences in sample.
     assert len(contrast_fit.estimates) == 4
     for estimate in contrast_fit.estimates.values():
         assert estimate.support.label == "supported" and estimate.support.row == "G13.in_sample"
@@ -155,7 +155,7 @@ def _check_contrast_route(namespace: dict[str, Any]) -> None:
     derived = result.contrast(lambda psi: psi[0] - psi[1], names, name="derived")
     assert derived.support.label == "experimental"
     assert derived.psi == pytest.approx(contrast_fit[target].psi, abs=1e-12)
-    # "the event-free rows, combined by hand, read `experimental`".
+    # Check the classifier on the derived event-free rows.
     for horizon in (1, 2):
         assert differences["event-free", horizon].support.label == "experimental"
     for estimate in namespace["event_free"].values():
@@ -520,9 +520,7 @@ def check(namespace: dict[str, Any]) -> None:
 
     eliminated_t2 = namespace["eliminated_t2"]
     readmission_t2 = differences["readmission", 2]
-    # The difference comes from the typed contrast fit and reads `supported` from the
-    # eliminated-events study, as do the risks; `eliminated.contrast` gives the same numbers and
-    # reads experimental, the witness that the route sets the label.
+    # The direct and derived contrasts have the same numbers but different internal records.
     derived = eliminated.contrast(
         lambda psi: psi[0] - psi[1],
         ["risk_regimen[always @ t=2]", "risk_regimen[never @ t=2]"],

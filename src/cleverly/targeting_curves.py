@@ -44,7 +44,10 @@ from typing import Any, Final, Literal
 import numpy as np
 from scipy.special import digamma
 
+from . import _cautions as ca
+from ._cautions import Caution
 from ._pooled_targeting import TARGETING_SPAN_RTOL, solve_pooled, span_basis
+from ._signature import hide_parameters
 from ._support import CLUSTER_POPULATION, Support
 from ._typing import FloatArray, IntArray
 from .data.known_mechanism import divides_by_declaration
@@ -890,11 +893,9 @@ def targeting_status(
     arms: int,
     n_folds: int,
 ) -> tuple[str, tuple[str, ...]]:
-    """The configuration's support label and its reasons.
+    """Compare the targeting curve with the configurations in the study.
 
-    A curve's configuration reads ``supported`` when it is one of :data:`TARGETING_MEASURED`
-    and departs from the measured composition in nothing.  Otherwise it reads
-    ``experimental``, with every reason that applies.
+    The record lists departures from :data:`TARGETING_MEASURED`.
 
     Parameters
     ----------
@@ -914,12 +915,12 @@ def targeting_status(
         The number of treatment arms.
     n_folds : int
         The realized folds of the ATE fit's split, ``1`` for an in-sample fit. Below
-        :data:`TARGETING_MEASURED_FOLDS` the curve reads ``experimental``.
+        :data:`TARGETING_MEASURED_FOLDS` the curve differs from the study.
 
     Returns
     -------
     tuple
-        ``"supported"`` or ``"experimental"``, and the reason codes (keys of
+        The internal classification and reason codes (keys of
         :data:`REASONS`).
     """
     reasons: list[str] = []
@@ -953,6 +954,37 @@ def _worst(statuses: Sequence[str]) -> str:
     return max(statuses, key=lambda status: _ORDER[status]) if statuses else "supported"
 
 
+def _annotate_rows(
+    columns: dict[str, list[Any]], cautions: list[Caution], assumptions: list[str]
+) -> dict[str, list[Any]]:
+    from types import SimpleNamespace
+
+    for i, score in enumerate(columns["score"]):
+        q = columns["q"][i]
+        group = f"{score}, top {q:g}"
+        for prefix in ("", "band_"):
+            if prefix and not math.isfinite(columns["band_lower"][i]):
+                continue
+            whole = bool(prefix) or columns["quantity"][i] in {"autoc", "qini"}
+            match = f"{score}, top " if whole else group
+            values = ca.export(
+                SimpleNamespace(
+                    cautions=[
+                        c
+                        for c in cautions
+                        if (c.where.startswith(match) if whole else c.where == match)
+                    ],
+                    assumptions=[
+                        t for t in assumptions if t.startswith(match if whole else match + " ")
+                    ],
+                ),
+                prefix,
+            )
+            for key, value in values.items():
+                columns[key][i] = (columns[key][i] or []) + value
+    return {name: columns[name] for name in COLUMNS}
+
+
 # ------------------------------------------------------------------ the result
 
 
@@ -972,15 +1004,16 @@ COLUMNS: Final[tuple[str, ...]] = (
     "tied_cut",
     "tie_share",
     "mean_score",
-    "status",
-    "status_reason",
-    "band_support",
-    "band_support_reason",
-    "band_support_evidence",
-    "band_support_limits",
+    "cautions",
+    "caution_counts",
+    "assumptions",
+    "band_cautions",
+    "band_caution_counts",
+    "band_assumptions",
 )
 
 
+@hide_parameters("status", "status_reason")
 @dataclass(frozen=True)
 class TargetingCurve:
     """How much treating by a priority score first gains over treating at random.
@@ -1004,11 +1037,9 @@ class TargetingCurve:
         One entry per column of :data:`COLUMNS`, one row per estimate: the TOC and the gain at
         each grid point, the group effects, the AUTOC and the Qini, for each score and, with a
         comparison, their differences under the name ``"<score> - <compare>"``.
-        On each score's TOC rows below 1 with a band, ``band_support`` and
-        ``band_support_reason`` describe joint coverage for that whole grid.
-        ``band_support_evidence`` and ``band_support_limits`` list studies and limits
-        separated by semicolons. All four are null elsewhere. Only the primary score
-        in a two-score fit has joint coverage evidence.
+        On TOC rows with a band, ``band_cautions``,
+        ``band_caution_counts`` and ``band_assumptions`` describe
+        joint coverage for the score's grid. Both are null elsewhere.
     ate : float
         The average effect, read from the fluctuation's own constant column, so that each TOC
         equals its top-fraction mean minus this value exactly.
@@ -1020,10 +1051,10 @@ class TargetingCurve:
     alpha : float
         The nominal coverage is ``1 - alpha`` for each pointwise interval and for the
         band jointly over the grid points below 1.
-    status : {"supported", "experimental"}
-        The worst status of the rows.
-    status_reason : str
-        Every reason that applies, or the empty string.
+    cautions : tuple of Caution
+        The findings at the reported fractions.
+    assumptions : tuple of str
+        Conditions on the intervals.
     backend : str or None
         The dataframe backend of the study's data.
     span : dict of str to float
@@ -1054,6 +1085,12 @@ class TargetingCurve:
     status_reason: str
     backend: str | None = None
     span: dict[str, float] = field(default_factory=dict, repr=False)
+    cautions: tuple[Caution, ...] = field(
+        metadata={"interval_annotation": True}, default=(), repr=False, compare=False, kw_only=True
+    )
+    assumptions: tuple[str, ...] = field(
+        metadata={"interval_annotation": True}, default=(), repr=False, compare=False, kw_only=True
+    )
     evaluation: TargetingEvaluation | None = field(default=None, repr=False, compare=False)
     fit: Any = field(default=None, repr=False, compare=False)
     score_curve: Any = field(default=None, repr=False, compare=False)
@@ -1157,7 +1194,7 @@ class TargetingCurve:
         autoc = self.area("autoc")["estimate"]
         return (
             f"TargetingCurve({self.score!r}, route={self.route!r}, n_eval={self.n_eval}, "
-            f"autoc={autoc:.4g}, status={self.status!r})"
+            f"autoc={autoc:.4g})"
         )
 
 
@@ -1484,6 +1521,10 @@ def targeting_fit(
                 return True
         return False
 
+    from .inference.thin_data import fold_rows
+
+    cautions = []
+    assumptions = []
     builder = _TargetingRows(
         z=z,
         alpha=float(alpha),
@@ -1500,6 +1541,33 @@ def targeting_fit(
         layout = layouts[name]
         plug_ins[name] = _point_values(layout, targeted.tau, mass, grid_, edges)
         facts = _cut_facts(layout, mass, grid_)
+        effective_units = fold_rows(mass, data.cluster)
+        for fraction, fact in facts.items():
+            if fraction >= 1 or fact.rows_in_top < TARGETING_MIN_TOP_ROWS:
+                continue
+            place = f"{name}, top {fraction:g}"
+            if fact.rows_in_top < TARGETING_MEASURED_TOP_ROWS:
+                cautions.append(
+                    Caution(
+                        "thin_data",
+                        "few_rows",
+                        fact.rows_in_top,
+                        TARGETING_MEASURED_TOP_ROWS,
+                        place,
+                    )
+                )
+            if fact.tied and math.isfinite(fact.share):
+                assumptions.append(f"{place} uses {fact.share:.6g} of the tied group.")
+            if effective_units > 0:
+                size = _block_sums(mass[layout.order], layout.starts) / mass.sum()
+                end = np.cumsum(size)
+                counts = np.diff(np.append(layout.starts, layout.order.size))
+                se = math.sqrt(fraction * (1 - fraction) / effective_units)
+                near = np.minimum(abs(end - fraction), abs(end - size - fraction)) <= 2 * se
+                for j in np.flatnonzero(near & (size >= se) & (counts > 1)):
+                    assumptions.append(
+                        f"{place} is near the edge of a tied group of {counts[j]} people."
+                    )
         atoms = _has_atoms(layout, data.n)
         m = _block_sums(mass[layout.order], layout.starts)
         cumulative = np.cumsum(m)
@@ -1548,13 +1616,15 @@ def targeting_fit(
     status = _worst([*statuses, config_status])
     reasons = list(dict.fromkeys([*config_reasons, *builder.reasons]))
     return TargetingCurve(
+        cautions=tuple(cautions),
+        assumptions=tuple(assumptions),
         score=names[0],
         compare=names[1] if len(names) == 2 else None,
         route=route,
         n_train=n_train,
         n_eval=int(data.n),
         grid=grid_,
-        estimates={column: list(builder.columns[column]) for column in COLUMNS},
+        estimates=_annotate_rows(builder.columns, cautions, assumptions),
         ate=float(ate),
         critical_value=critical,
         n_half_samples=int(n_half_samples),
@@ -1664,7 +1734,18 @@ class _TargetingRows:
         self.config_codes = config_codes
         self.config_reasons = config_reasons
         self.few_clusters = few_clusters
-        self.columns: dict[str, list[Any]] = {column: [] for column in COLUMNS}
+        self.columns: dict[str, list[Any]] = {
+            k: []
+            for k in (
+                *COLUMNS,
+                "status",
+                "status_reason",
+                "band_support",
+                "band_support_reason",
+                "band_support_evidence",
+                "band_support_limits",
+            )
+        }
         self.reasons: list[str] = []
         self.toc_status: dict[str, dict[float, tuple[str, bool]]] = {}
 
@@ -1728,13 +1809,17 @@ class _TargetingRows:
             "tied_cut": bool(tied) if tied is not None else False,
             "tie_share": float(tie_share),
             "mean_score": float(mean_score),
-            "status": status,
-            "status_reason": "; ".join(dict.fromkeys(texts)),
-            "band_support": None,
-            "band_support_reason": None,
-            "band_support_evidence": None,
-            "band_support_limits": None,
+            "cautions": [],
+            "caution_counts": [],
+            "assumptions": [withheld] if withheld else [],
+            "band_cautions": None,
+            "band_caution_counts": None,
+            "band_assumptions": None,
         }
+        self.columns["status"].append(status)
+        self.columns["status_reason"].append("; ".join(dict.fromkeys(texts)))
+        for suffix in ("", "_reason", "_evidence", "_limits"):
+            self.columns["band_support" + suffix].append(None)
         for column in COLUMNS:
             self.columns[column].append(values[column])
         for text in [_reason_text(code) for code in row_codes]:

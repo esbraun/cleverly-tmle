@@ -152,8 +152,8 @@ def test_the_support_row_warns_below_the_floor_and_never_passes(binary: Any) -> 
     assert 0 < below < 3
     item = split.validate()["support"]
     assert item.status is AssessmentStatus.WARNING
-    assert f"{below} pair(s) carry the experimental low_dose_support_plugin" in item.detail
-    assert "(X95); the floor bounds a label" in item.detail
+    assert f"{below} pair(s) have few rows in the dose window" in item.detail
+    assert f"{below} of 3 pair(s) below the floor" in item.detail
     assert AssessmentStatus.PASSED not in {clear.status, item.status}
 
 

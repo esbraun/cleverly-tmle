@@ -69,7 +69,7 @@ DERIVATIVE_DRAWS: Final = "Draws per unit (derivatives)"
 MODELS: Final = "Models"
 ALL_PARAMETRIC: Final = "All models parametric"
 REGIMES: Final = "Regimes"
-LEAST_SUPPORTED: Final = "Least supported"
+LEAST_SUPPORTED: Final = "Least overlap"
 POLICY: Final = "Policy"
 MOVED: Final = "Rows moved"
 CAPPED: Final = "Rows held by the cap"
@@ -139,19 +139,16 @@ DF: Final = "df"
 SPARSE_ARM_WIDENED: Final = (
     "The inverse-propensity weights behind this estimate sit on few effective rows of one "
     "treatment arm, or mostly on one row or cluster, so cleverly widens its interval for the "
-    "leverage of those rows and still marks it experimental: no validation study supports the "
-    "widened interval there."
+    "leverage of those rows."
 )
 SPARSE_ARM_UNCORRECTED: Final = (
     "The inverse-propensity weights behind this estimate sit on few effective rows of one "
-    "treatment arm, or mostly on one row or cluster, so cleverly marks its interval experimental: "
-    "no validation study supports it there. Its standard error carries no correction for the "
-    "leverage of those rows."
+    "treatment arm, or mostly on one row or cluster. Its standard error carries no "
+    "correction for the leverage of those rows."
 )
 SPARSE_RULE_UNCORRECTED: Final = (
     "The inverse-propensity weights behind this estimate sit on few effective rows of those that "
-    "follow the treatment rule, so cleverly marks its interval experimental: no validation study "
-    "supports it there. Its standard error carries no correction for the leverage of those rows."
+    "follow the treatment rule. Its standard error carries no leverage correction."
 )
 #: Opens the support reason of a contrast of an adaptive TMLE estimate. The summary, which reads
 #: ``support.reason``, recognizes the case by this text.
@@ -166,32 +163,26 @@ WORKING_MODEL_CONTRAST: Final = (
 )
 SPARSE_ARM_OWN_VARIANCE: Final = (
     "The inverse-propensity weights behind this estimate sit on few effective rows of one "
-    "treatment arm, or mostly on one row or cluster, so cleverly marks its interval experimental: "
-    "no validation study supports it there. It keeps its jackknife or replicate-weight standard "
+    "treatment arm, or mostly on one row or cluster. It keeps its jackknife or replicate-weight "
     "error, without a separate correction for the leverage of those rows."
 )
 SPARSE_ROWS: Final = (
-    "Few rows decide this coefficient. cleverly widens its interval "
-    "for the leverage of those rows and marks it experimental: validation studies checked the "
-    "widened interval in a few settings at most."
+    "Few rows decide this coefficient. cleverly widens its interval for the leverage of those rows."
 )
 CONSTANT_OUTCOME: Final = (
     "A small part of the variance of this estimate, 1% to 10%, comes from groups of rows whose "
     "outcome never varies, such as groups with no event. The data cannot show the variance there, "
     "so the interval can be slightly too short. It can be far too short when such a group could "
-    "have had a value far from all the others, such as one very large cost. cleverly marks it "
-    "experimental."
+    "have had a value far from all the others, such as one very large cost."
 )
 SPARSE_ARM_PROJECTION: Final = (
     "The inverse-propensity weights behind this coefficient sit on few effective rows of one "
     "treatment arm, or mostly on one row or cluster. Its standard error carries the leverage "
-    "correction of a projection coefficient, and cleverly marks its interval experimental: no "
-    "validation study supports it there."
+    "correction of a projection coefficient."
 )
 SPARSE_ARM_UNCOUNTED: Final = (
     "This fit has no count of the effective rows behind its inverse-propensity weights, so "
-    "cleverly cannot check that enough rows support the interval, does not correct it for their "
-    "leverage, and marks it experimental."
+    "it cannot account for their leverage."
 )
 SUPPORT: Final = "support"
 EXPERIMENTAL: Final = "experimental"
@@ -465,10 +456,10 @@ NOTE_CODES: Mapping[str, NoteKind] = MappingProxyType(
     {
         "interval_scenarios": "note",
         "interval_assumptions": "note",
+        "bootstrap_cautions": "note",
+        "adjusted_cautions": "note",
         "interval_omitted": "note",
         "no_inference": "warning",
-        "experimental": "note",
-        "outcome_assumption": "note",
         "cluster_population": "note",
         "policy_tie": "warning",
         "one_sided_rule": "warning",
@@ -489,10 +480,8 @@ NOTE_CODES: Mapping[str, NoteKind] = MappingProxyType(
         "fold_covariance": "note",
         "repeated_splits": "note",
         "simultaneous_bands": "note",
-        "dose_few_rows": "note",
         "dose_past_band": "note",
         "bootstrap_diagnostic": "note",
-        "bootstrap_experimental": "note",
         "score_unsolved": "warning",
         "stopping_rule": "note",
         "survival_selection": "note",
@@ -647,48 +636,6 @@ WARNING_NOTE_CODES: Final[Mapping[str, str]] = MappingProxyType(
     }
 )
 
-#: Why a row is experimental, by the kind of gap its support reason names
-#: (``_estimates.reason_kind``). The full summary prints the reason itself under Settings.
-EXPERIMENTAL_REASONS: Final[Mapping[str, str]] = MappingProxyType(
-    {
-        "no_row": (
-            "No validation study covers this kind of fit, so cleverly marks {names} experimental."
-        ),
-        "family": (
-            "The validation study of this kind of fit covers other outcome types or another "
-            "kind of interval, so cleverly marks {names} experimental."
-        ),
-        "target": (
-            "cleverly marks {names} experimental, because the validation study of this kind of "
-            "fit measured other estimates."
-        ),
-        "condition": (
-            "This fit has a feature the validation study of its kind does not cover, so "
-            "cleverly marks {names} experimental."
-        ),
-        "optimal_rule": (
-            "When treatment effects are small, an interval for the value of the best rule can "
-            "miss it more often than its level says, and much more often with an outcome model "
-            "that picks its own terms. Nothing in the fit shows when, so cleverly marks {names} "
-            "experimental."
-        ),
-        "theory": (
-            "The method's published theory does not cover a sieve size chosen by "
-            "cross-validation or a final learner you supply, so cleverly marks {names} "
-            "experimental whatever a study shows."
-        ),
-        "learned_rule": (
-            "When treatment effects are small, an interval for the value of a learned rule can "
-            "miss it more often than its level says, and nothing in the fit shows when, so "
-            "cleverly marks {names} experimental."
-        ),
-        "beside_learned_rule": (
-            "cleverly gives no validated label to a fixed plan or current practice in a fit that "
-            "also learns a rule, so it marks {names} experimental. A fit of that plan alone "
-            "shows the plan's own label."
-        ),
-    }
-)
 
 SUBMODEL_ALPHA_NOTE: Final = (
     "The validation studies cover the default logistic outcome bound only, submodel_alpha='auto'."
@@ -793,10 +740,6 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "No confidence interval or p-value for {names}, marked *. {reason} Their "
             "{label}: {spreads}."
         ),
-        "experimental": (
-            "The numbers are computed as for a validated fit; read {what} with more caution. "
-            "The full summary gives the reason."
-        ),
         "cluster_population": (
             "{names}: this interval describes a population of clusters from {clusters}. A kind "
             "of cluster that makes up {share} of the clusters in the population is absent from "
@@ -815,28 +758,28 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
         ),
         "wide_design": (
             "The outcome model has too many columns for the rows, clusters or events it was both "
-            "fitted and evaluated on, so the support label does not extend to the interval of "
+            "fitted and evaluated on, so use caution with the interval of "
             "{names}. {advice}"
         ),
         "unread_design": (
             "cleverly could not count the columns of the outcome model, which was fitted and "
-            "evaluated on the same rows, so the support label does not extend to the interval of "
+            "evaluated on the same rows, so use caution with the interval of "
             "{names}. {advice}"
         ),
         "wide_design_longitudinal": (
             "An outcome or hazard model has too many columns for the rows, clusters or events it "
-            "was both fitted and evaluated on, so the support label does not extend to the "
+            "was both fitted and evaluated on, so use caution with the "
             "interval of {names}. {advice}"
         ),
         "unread_design_longitudinal": (
             "cleverly could not count the columns of the outcome or hazard models, which were "
-            "fitted and evaluated on the same rows, so the support label does not extend to the "
+            "fitted and evaluated on the same rows, so use caution with the "
             "interval of {names}. {advice}"
         ),
         "in_sample_flexible_bounds": (
             "Cross-fitting a continuous outcome also needs the lowest and highest values it can "
-            "take, declared as q_bounds=(lower, upper). They come from how the outcome is "
-            "measured, not from the smallest and largest values in the data. Without them "
+            "take, declared as q_bounds=(lower, upper). Use the possible range of the "
+            "outcome, even if the sample misses the extremes. Without bounds "
             "cleverly refuses to cross-fit it."
         ),
         "weights_capped": (
@@ -950,12 +893,6 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "starts from each observation's contribution to the estimate, averaged over the "
             "splits."
         ),
-        "dose_few_rows": (
-            "A few rows carry most of the uncertainty of the interval of {names}, because of a "
-            "large dose weight or an uncommon or extreme outcome, so its coverage can stay "
-            "below its level. More rows near the dose help; a wider bandwidth can also help, but "
-            "it estimates a more smoothed mean."
-        ),
         "dose_past_band": (
             "At {names} the row's own interval reaches past the simultaneous band on at least "
             "one side, because the band carries no small-sample correction. For a statement "
@@ -963,7 +900,7 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "before the fit, read its own interval."
         ),
         "simultaneous_bands": (
-            "The bands cover all {count} rows at once with {level} probability; use them "
+            "The bands target {level} joint coverage across {count} rows. Use them "
             "when you read several rows together."
         ),
         "score_unsolved": (
@@ -985,17 +922,10 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "remainder worth {b} standard errors (on {name}). Each Wald interval and band "
             "adds the remainder of its own quantity to its half-width."
         ),
-        "bootstrap_experimental": (
-            "No validation study covers the bootstrap interval of {names} for this kind of "
-            "fit, so cleverly marks it experimental."
-        ),
         "experimental_joint_coverage": (
-            "These experimental bands target {level} joint coverage across {count} rows. {reason}"
+            "These bands target {level} joint coverage across {count} rows. {reason}"
         ),
-        "bands_experimental": (
-            "No validation study covers the bands for this kind of fit, so cleverly marks "
-            "them experimental."
-        ),
+        "bands_experimental": ("No validation study covers the bands for this kind of fit."),
         "bands_leave_out": "The bands leave out {names}, which have no interval.",
         "bands_outside_family": (
             "The bands leave out {names}, which each have an interval but lie outside the "
@@ -1497,9 +1427,10 @@ T3_EQUATION_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "This fit reports no interval, so the check verifies the equations only. {reason}"
         ),
         "dr_curve": (
-            "The standard error comes from the doubly robust estimator's own curve. Under "
-            "the method's conditions its interval is valid; with one of the two models wrong "
-            "it holds only in the cases cleverly.estimators.drtmle lists."
+            "The standard error comes from the doubly robust estimator's own curve. "
+            "The interval needs both the outcome model and the treatment, missingness or "
+            "censoring model to be close to right. With all mechanisms known, the outcome "
+            "model can be wrong."
         ),
         "held_to_nothing": "Rows marked described are held to no allowed error: {reasons}",
         "natural_course_no_equation": (
@@ -1793,9 +1724,7 @@ T3_SPREAD_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "selection model that is conservative for the whole population; for calibrated, "
             "raked or trimmed weights there is no general guarantee. The bootstrap "
             "(n_bootstrap=) does not close the gap: it resamples rows and keeps the weights "
-            "it was given. A DRTMLE fit with a non-empty guard, and an AdaptiveIPTW fit with "
-            "a known treatment mechanism, show an interval on estimated weights under the "
-            "experimental label. " + _DESIGN_SENTENCE
+            "it was given. " + _DESIGN_SENTENCE
         ),
         "zero_weights": (
             "{count} rows carry zero weight: they do not enter the estimate but count "
@@ -3065,7 +2994,7 @@ T5_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "and rejected describe the {noun} and not a confidence interval."
         ),
         "mixed_statuses": (
-            "The replicates took more than one inference status, named as in the inference "
+            "The counts below group replicates by the status shown in the inference "
             "column of to_frame(): {clauses}."
         ),
         "worker_time": (
@@ -3576,8 +3505,7 @@ SIMULATION_SMALL_BIAS: Final = (
     "than {floor} of the larger of 1 and the absolute truth"
 )
 SIMULATION_EXPERIMENTAL: Final = (
-    "At least one replicate's estimate of {names} has no validation study behind its kind of "
-    "fit, so cleverly marks it experimental."
+    "At least one replicate's estimate of {names} has no validation study behind its kind of fit."
 )
 #: How to read the columns of a phase timing profile.
 PHASE_COLUMNS: Final[tuple[str, ...]] = (
@@ -3717,7 +3645,7 @@ STRUCTURAL_CONSTRUCTION: Final = (
 REGIME_ROW_TITLE: Final = "Overlap of regime {name}"
 SUPPORT_REGIMES: Final = "Regimes"
 SUPPORT_NO_REGIMES: Final = "The fit declares no regimes, so there is no overlap to report."
-SUPPORT_WORST: Final = "Least supported"
+SUPPORT_WORST: Final = "Least overlap"
 SUPPORT_REGIME_TABLE: Final = "How much the data support each regime"
 SUPPORT_REGIME_ONE_TABLE: Final = "How much the data support the regime"
 SUPPORT_POLICY_TABLE: Final = "How much the data support the policy"
@@ -4129,7 +4057,7 @@ NOTE_CODES = MappingProxyType({**NOTE_CODES, **T2_NOTE_CODES})
 
 T2_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
     {
-        "check_experimental": "cleverly marks this check experimental. {reason}",
+        "check_experimental": "Read this check with caution. {reason}",
         "check_splits": (
             "Each number is the mean over {k} fold splits, the first of them the fit's own."
         ),
@@ -4210,7 +4138,7 @@ SEARCH_WORK: Final = "Search work"
 COVARIATES_SEARCHED: Final = "Covariates searched"
 ADJUSTMENT: Final = "Multiple testing"
 #: What a step-down max-T note adds before its label's reason when the label is experimental.
-ADJUSTMENT_EXPERIMENTAL: Final = "This claim is experimental."
+ADJUSTMENT_EXPERIMENTAL: Final = "Read the adjustment conditions."
 LOSS: Final = "Loss"
 BEST: Final = "Best candidate"
 ENSEMBLE_RISK: Final = "Ensemble CV risk"
@@ -4584,8 +4512,7 @@ T1_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "the interval in the result's main table can be wider."
         ),
         "cv_other_report": (
-            "The result reports the {headline} estimate. Its evidence label does not cover the "
-            "{other} estimate, which is experimental in this report."
+            "The result reports the {headline} estimate. Read the {other} estimate separately."
         ),
         "cv_first_split": (
             "Both estimates combine {repeats} splits by their median; the fold columns "
@@ -4626,8 +4553,8 @@ T1_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         "multiple_testing_bh": (
             "The adjusted p-values aim at a false discovery rate over the {count} tests "
             "(Benjamini-Hochberg). No theorem guarantees that rate for two-sided tests that "
-            "share rows, and correlated two-sided tests can exceed it, so this claim is "
-            "experimental. adjustment='max_t' controls the family-wise error rate instead."
+            "share rows, and correlated two-sided tests can exceed it. "
+            "adjustment='max_t' controls the family-wise error rate instead."
         ),
         "separate_fits": (
             "Each row comes from its own fit with that candidate as the treatment; the "
@@ -5163,7 +5090,7 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "it as descriptive."
         ),
         "limits_descriptive_estimate": (
-            "No validation study licenses the {what}: the estimate behind it is experimental, "
+            "No validation study licenses the {what}: the study omits this estimate, "
             "and a limit cannot read better than the estimate it adjusts, so read it as "
             "descriptive."
         ),
@@ -5175,7 +5102,7 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         "tilt_descriptive_between": (
             "No validation study licenses the interval for {names} at gamma {gammas}: the "
             "study of this kind of fit measured gamma {measured} only, and a gamma between "
-            "them is covered only when the estimate itself is supported, which it is not here, "
+            "them is covered only when the study covers the estimate. It does not cover this one, "
             "so read those rows as descriptive."
         ),
         "tilt_descriptive_width": (
@@ -5359,7 +5286,6 @@ SCORE_ASSESSMENT_COLUMNS: Final[tuple[str, ...]] = (
     "std err",
     "lower",
     "upper",
-    "status",
 )
 SCORE_ASSESSMENT_SPAN_TITLE: Final = "Model update"
 SCORE_ASSESSMENT_SPAN_LINE: Final = (
@@ -5372,17 +5298,14 @@ EFFECT_CURVE_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "projection_target": "note",
         "curve_outside_range": "note",
         "curve_band": "note",
-        "curve_experimental": "note",
         "curve_few_units": "note",
         "curve_withheld": "warning",
         "curve_no_band": "note",
         "score_external": "note",
         "score_paired": "note",
-        "score_experimental": "note",
         "score_withheld": "note",
         "ep_target": "note",
         "ep_no_interval": "note",
-        "ep_experimental": "note",
         "ep_clipped": "note",
     }
 )
@@ -5404,15 +5327,10 @@ EFFECT_CURVE_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "The band holds jointly at {level} over the {points} declared grid points, with "
             "critical value {critical}. {coverage}"
         ),
-        "curve_experimental": (
-            "{reason} Its intervals are computed as for a validated fit; read them with more "
-            "caution."
-        ),
         "curve_few_units": (
             "Fewer than {threshold} {units} decide {names}. "
             "cleverly widens the interval there for the leverage of those {units}, reads it on a "
-            "Student t reference and marks it experimental: no validation study supports it "
-            "there."
+            "Student t reference. With so few, the interval can still be too narrow."
         ),
         "curve_withheld": "No standard error or interval for {names}. {reason}",
         "ep_target": (
@@ -5423,7 +5341,6 @@ EFFECT_CURVE_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "This curve has no confidence interval: the EP learner's source proves rates, not "
             "a limit law for the curve. For intervals, declare model= and fit method='tmle'."
         ),
-        "ep_experimental": "{reason}",
         "ep_clipped": (
             "{share} of the in-sample predictions were clipped to [-{width}, {width}], the range "
             "a difference of two means of this outcome can take."
@@ -5440,10 +5357,6 @@ EFFECT_CURVE_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "better. Its interval covers this one pair, named before the fit, and not the "
             "best of several pairs tried."
         ),
-        "score_experimental": (
-            "{reason} The intervals are computed as for a validated fit; read them with more "
-            "caution."
-        ),
         "score_withheld": (
             "Rows marked {mark} report the estimate with no interval: fewer than three "
             "clusters leave no degrees of freedom for the variance."
@@ -5451,28 +5364,6 @@ EFFECT_CURVE_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
     }
 )
 NOTE_TEXTS = MappingProxyType({**NOTE_TEXTS, **EFFECT_CURVE_NOTE_TEXTS})
-
-#: The ``{coverage}`` sentence of the ``curve_band`` note when the band reads ``supported``: a
-#: registered study measured its joint coverage in this configuration.
-CURVE_BAND_MEASURED: Final = (
-    "A registered study measures its joint coverage in this kind of fit, with {kind} "
-    "multipliers and {draws} draws."
-)
-
-#: The clause both readings of an unmeasured band open with, naming its configuration.
-_CURVE_BAND_UNMEASURED_CLAUSE: Final = (
-    "No registered study measures its joint coverage in this kind of fit with {kind} "
-    "multipliers and {draws} draws"
-)
-
-#: The ``{coverage}`` sentence when it does not, naming the band's configuration.
-CURVE_BAND_UNMEASURED: Final = (
-    f"{_CURVE_BAND_UNMEASURED_CLAUSE}, so the status above covers the coefficients and not "
-    "the band."
-)
-
-#: The same sentence in the band note of ``curve.plot()``, which prints no status line.
-CURVE_BAND_UNMEASURED_FIGURE: Final = f"{_CURVE_BAND_UNMEASURED_CLAUSE}, so it is experimental."
 
 # ------------------------------------------------------------ targeting curves (X92 PR-5)
 
@@ -5489,7 +5380,6 @@ TARGETING_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "targeting_split": "note",
         "targeting_band": "note",
         "targeting_withheld": "note",
-        "targeting_experimental": "note",
         "targeting_gain_interval": "note",
     }
 )
@@ -5508,17 +5398,13 @@ TARGETING_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "other {n_eval}. The result describes that refit, not the curve fitted on every row."
         ),
         "targeting_band": (
-            "The band for {score} is {support}. {reason} "
+            "For {score}, "
             "The band targets {level} joint coverage over the {points} grid points below the whole "
             "population, with critical value {critical}. It says nothing between grid points."
         ),
         "targeting_withheld": (
-            "Rows marked {mark} report the estimate with no interval. The status_reason column "
+            "Rows marked {mark} report the estimate with no interval. The assumptions column "
             "of to_frame() gives the reason."
-        ),
-        "targeting_experimental": (
-            "{reason} The intervals are computed as for a validated fit; read them with more "
-            "caution."
         ),
         "targeting_gain_interval": (
             "The gap of the gain to the line q times the average effect is q times the TOC, so "
@@ -6199,8 +6085,8 @@ DOSE_SETTINGS_DECLARATION: Final = (
     "{kernel}. Each row is the curve averaged over doses within one bandwidth of its dose."
 )
 DOSE_SETTINGS_BAND: Final = "The band over every row reads {label}."
-DOSE_SETTINGS_BAND_REASON: Final = "Why the band is experimental: {reason}"
-DOSE_SETTINGS_ROWS_REASON: Final = "Why the rows are experimental: {reason}"
+DOSE_SETTINGS_BAND_REASON: Final = "Conditions for the band: {reason}"
+DOSE_SETTINGS_ROWS_REASON: Final = "Conditions for these estimates: {reason}"
 #: The conditions a direct fit rests on, which a fit through a study reads off its
 #: identification record instead.
 DOSE_RESPONSE_ASSUMPTIONS: Final[tuple[str, ...]] = (
@@ -6341,7 +6227,7 @@ MEDIATION_SETTINGS_BOUND_INCREMENTAL: Final = (
     "h and r are bounded below at {bound:.3g}, and g is not truncated; the largest relative "
     "score of any tilt is {tol:.2g}."
 )
-MEDIATION_SETTINGS_REASON: Final = "Why the rows are experimental: {reason}"
+MEDIATION_SETTINGS_REASON: Final = "Conditions for these estimates: {reason}"
 #: The conditions a direct fit rests on, which a fit through a study reads off its
 #: identification record instead.
 MEDIATION_ASSUMPTIONS: Final[tuple[str, ...]] = (

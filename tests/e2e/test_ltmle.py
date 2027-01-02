@@ -544,10 +544,9 @@ def test_the_tidy_frame_uses_the_same_column_names_as_a_point_treatment_fit(
         for part in (
             "lower",
             "upper",
-            "support",
-            "support_reason",
-            "support_evidence",
-            "support_limits",
+            "cautions",
+            "caution_counts",
+            "assumptions",
         )
     }
     assert set(frame.columns) == set(result["ey_regimen[always]"].to_dict()) | band

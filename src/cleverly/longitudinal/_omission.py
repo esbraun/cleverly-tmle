@@ -182,6 +182,10 @@ def clipped_mass(
     """
     if plan.fold_average or fit.ratio_trim is not None or plan.label in mechanism.ratio_trims:
         return None
+    # The numerator of a policy node is the plan's whole product, and an odds tilt has no density
+    # before the mechanism is attached, so a plan with both is left out before it is asked.
+    if plan.has_tilt and plan.has_policy:
+        return None
     # A hazard fit's record holds the observed arm's probabilities, and an iterated-mean fit's
     # the plan's.  The mechanism gives the plan's for both, except for a learned rule, whose
     # fold rules only the fit's record knows.

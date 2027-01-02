@@ -735,7 +735,7 @@ def test_a_zero_tipping_value_reads_no_tilted_limit() -> None:
 
 
 OUTSIDE_WORDS = "it covers no gamma outside -1 to 2"
-BETWEEN_WORDS = "a gamma between them is covered only when the estimate itself is supported"
+BETWEEN_WORDS = "a gamma between them is covered only when the study covers the estimate"
 LEVEL_WORDS = "it measured 95% limits and not 80%"
 
 

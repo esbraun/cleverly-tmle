@@ -152,14 +152,20 @@ def read_targeting_curve(curve: Any, text: str) -> None:
     for cells, quantity in zip(areas, ("autoc", "qini"), strict=True):
         row = curve.area(quantity)
         for shown, key in zip(cells[1:5], keys, strict=True):
-            assert close(shown, float(row[key])), (cells, key)
+            assert close(
+                shown.removesuffix("†") if key in {"upper", "band_upper"} else shown,
+                float(row[key]),
+            ), (cells, key)
     tocs = _table(text, "TOC")
     rows = curve.rows("toc")
     assert len(tocs) == len(rows)
     for cells, row in zip(tocs, rows, strict=True):
         assert cells[0].rstrip("*") == f"{row['q']:g}"
         for shown, key in zip(cells[1:7], (*keys, "band_lower", "band_upper"), strict=True):
-            assert close(shown, float(row[key])), (cells, key)
+            assert close(
+                shown.removesuffix("†") if key in {"upper", "band_upper"} else shown,
+                float(row[key]),
+            ), (cells, key)
         assert cells[7] == f"{int(row['rows_in_top']):,}"
 
 

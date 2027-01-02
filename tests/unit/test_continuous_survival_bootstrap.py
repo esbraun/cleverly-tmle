@@ -390,7 +390,15 @@ def test_the_percentile_interval_is_the_shared_percentile_of_the_stored_draws(
         assert estimate.bootstrap.ci == expected.ci
         assert estimate.bootstrap.std_error == expected.std_error
     frame = in_sample.to_frame()
-    assert {"bootstrap_ci_lower", "bootstrap_ci_upper", "bootstrap_support"} <= set(frame.columns)
+    assert {
+        "bootstrap_ci_lower",
+        "bootstrap_ci_upper",
+        "bootstrap_cautions",
+        "bootstrap_caution_counts",
+        "bootstrap_assumptions",
+    } <= set(frame.columns)
+    assert "bootstrap_support" not in frame
+    assert frame["bootstrap_cautions"].str.contains("experimental").all()
     record = in_sample.to_dict()["bootstrap"]
     assert record["status"] == "ran" and record["n_requested"] == 24 and record["failures"] == []
 
@@ -621,7 +629,21 @@ def test_the_summary_names_the_bootstrap_or_says_it_was_withheld() -> None:
     assert "continuous_bootstrap" in ran.note_codes
     assert "continuous_bootstrap_withheld" not in ran.note_codes
     assert "40 of 40 refits" in ran.note("continuous_bootstrap").text
-    assert "Why the bootstrap band is experimental" in str(ran)
+    text = ran.note("continuous_bootstrap").text
+    assert "bootstrap band and 8 more" in text
+    competing = survival_continuous.two_causes()
+    joint = result_module.attach_bootstrap(
+        competing,
+        survival_continuous._replicates(competing, 0),
+        interval="percentile",
+        simultaneous=True,
+        alpha=0.05,
+        cross_fitted=True,
+    )
+    assert "bootstrap band and 16 more" in joint.summary().note("continuous_bootstrap").text
+    gap = "the theory does not establish the error rate of this interval for the continuous-time bootstrap"
+    assert gap in text
+    assert " ".join(str(ran).split()).count(gap) == 1
     withheld = survival_continuous.bootstrap_withheld().summary()
     assert "continuous_bootstrap_withheld" in withheld.note_codes
     assert "continuous_bootstrap" not in withheld.note_codes

@@ -32,7 +32,6 @@ from .._inference_status import STATUS_RECORDS
 from .._interval import IntervalCheckMixin
 from .._planned_fits import PlanBuilder, PlannedFits, point_shapes
 from .._summary import Detail, Summary, check_detail
-from .._summary._estimates import DF_SHOWN_BELOW
 from .._summary._learners import learner_name
 from .._support import FLOOR_ALTERNATIVE, Support, combine_support, few_event_reason
 from .._typing import FloatArray, IntArray, Learner
@@ -570,14 +569,11 @@ class DoseResponseResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
 
     @property
     def few_rows_pairs(self) -> tuple[str, ...]:
-        """The supported pairs whose interval rests on few rows, in report order.
-
-        A pair is listed when its ``effective_df`` is below 250, the value under which the
-        summary prints a df. A few rows then carry most of the interval's uncertainty, and its
-        coverage can stay below the nominal level. It is a display rule, not a support floor.
-        """
+        """Pairs with fewer than 60 effective rows in their dose window, in report order."""
         return tuple(
-            cell.name for cell in self.pair_support if _few_rows(self.estimates[cell.name])
+            cell.name
+            for cell in self.pair_support
+            if any(c.code == "few_rows" for c in self.estimates[cell.name].cautions)
         )
 
     @property
@@ -718,16 +714,14 @@ class DoseResponseResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         DataFrame
             Columns ``bandwidth``, ``dose`` and ``stratum`` (on a fit with strata), then the
             columns of :meth:`ParameterEstimate.to_dict <cleverly.ParameterEstimate.to_dict>`
-            (``estimand``, ``psi``, ``support``, ``std_err``, ``ci_lower``, ``ci_upper``,
-            ``p_value``, the scale, interval-scale, inference-status and support reason
+            (``estimand``, ``psi``, ``cautions``, ``assumptions``, ``std_err``, ``ci_lower``,
+            ``ci_upper``, ``p_value``, the scale, interval-scale and inference-status
             columns), then the band's columns, ``past_band``, ``rows``, ``kish`` and
             ``low_support``. ``past_band`` marks a pair whose own interval reaches past the band
             on at least one side (:attr:`band_shortfalls`). The
             band's columns are ``band_lower`` and ``band_upper``, its limits, and
-            ``band_support``, ``band_support_reason``, ``band_support_evidence`` and
-            ``band_support_limits``, the label of the band as a whole
-            (``result.band.support``). That label can be ``experimental`` where the pair's own
-            ``support`` is ``supported``.
+            ``band_cautions``,
+            ``band_caution_counts`` and ``band_assumptions`` apply to the whole band.
         """
         stratified = any(cell.stratum is not None for cell in self.pair_support)
         rows = [self.estimates[support.name].to_dict() for support in self.pair_support]
@@ -795,9 +789,8 @@ class DoseResponseResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
 class DoseResponseSupportReport:
     """The support of every declared pair: the fit's stored records, restated.
 
-    No pair passes or fails: the node Kish floor bounds a label measured on simulated laws, not a
-    positivity test of this sample, and a pair below it already carries the experimental
-    ``low_dose_support_plugin`` interval (roadmap X95).
+    The node Kish count describes how many rows contribute to each estimate.
+    With few nearby rows the interval can be too narrow.
 
     Parameters
     ----------
@@ -1281,25 +1274,6 @@ DOSE_RESPONSE_BAND_DRAWS: Final[int] = DEFAULT_N_REPLICATES
 DOSE_RESPONSE_KERNEL: Final[str] = "epanechnikov"
 
 
-def _few_rows(estimate: ParameterEstimate) -> bool:
-    """Whether a supported pair's df is below the value under which the summary prints it."""
-    df = estimate.effective_df
-    return estimate.support.label == "supported" and df is not None and df < DF_SHOWN_BELOW
-
-
-def _few_rows_limit(estimate: ParameterEstimate) -> str:
-    """The limit a supported pair carries when a few rows set its interval's width."""
-    assert estimate.effective_df is not None
-    return (
-        "A few rows carry most of this interval's uncertainty (df "
-        f"{distinct_texts(estimate.effective_df, DF_SHOWN_BELOW, spec='.1f')[0]}), because of a "
-        "large dose weight or an uncommon or extreme outcome. Coverage can then stay below the "
-        "nominal level, and when the curve is skewed the misses fall mostly on one side. More "
-        "rows near this dose help. A wider bandwidth can also help, but it estimates a more "
-        "smoothed mean."
-    )
-
-
 def _past_band(
     estimates: Mapping[str, ParameterEstimate], band: SimultaneousBands, names: Sequence[str]
 ) -> tuple[str, ...]:
@@ -1400,15 +1374,14 @@ def dose_response_support(
 ) -> tuple[Support, Support]:
     """The support of a dose-response fit's pointwise intervals and of its band.
 
-    A fit's intervals read ``supported`` when its configuration is one of
+    A fit matches the pointwise study when its configuration is one of
     :data:`DOSE_RESPONSE_MEASURED` and it is cross-fitted on at least
     :data:`DOSE_RESPONSE_MEASURED_FOLDS` folds, unweighted, smooths with
     :data:`DOSE_RESPONSE_KERNEL`, keeps a support floor of at least the default, and fits its
-    dose density on every adjustment column.  Its band reads ``supported`` when, in addition, the
+    dose density on every adjustment column. The band study also requires that the
     configuration is :data:`DOSE_RESPONSE_BAND_MEASURED` and the band is the Mammen multiplier
-    band with the normal reference at at least :data:`DOSE_RESPONSE_BAND_DRAWS` draws.  Otherwise
-    each reads ``experimental``, with every reason that applies.  A pair below the support
-    floor is experimental whatever this returns (status ``low_dose_support_plugin``).
+    band with the normal reference and at least :data:`DOSE_RESPONSE_BAND_DRAWS` draws.
+    A pair below the floor has status ``low_dose_support_plugin``.
 
     Parameters
     ----------
@@ -1434,9 +1407,8 @@ def dose_response_support(
     kernel : {"epanechnikov", "triweight", "uniform"}, default="epanechnikov"
         The smoothing kernel of the declaration.
     support_floor : float, default=60.0
-        The node-Kish and row-count floor below which a pair reads experimental.  The study
-        measured the ``supported`` label at the default floor only and validates no lower one,
-        so a lower floor reads experimental; a higher floor is stricter and keeps the label.
+        The node-Kish and row-count floor for each pair. The study used the default
+        floor. Raising it requires more rows.
     few_events : str or None, default=None
         The sentence of :func:`~cleverly._support.few_event_reason` for the outcome floor of the
         logistic fluctuation, or ``None`` when the floor has enough events.
@@ -1453,8 +1425,8 @@ def dose_response_support(
     ...     outcome="continuous", fluctuation="linear", strata=False,
     ...     n_folds=5, weighted=False,
     ... )
-    >>> pairs.label, band.label
-    ('supported', 'experimental')
+    >>> bool(pairs.evidence), bool(band.evidence)
+    (True, False)
     """
     configuration = (outcome, fluctuation, bool(strata))
     reasons: list[str] = []
@@ -1581,25 +1553,6 @@ def _restricted_mechanism(data: CausalData) -> bool:
     return names is not None and set(names) != set(data.covariate_names)
 
 
-def _experimental_notes(data: CausalData, *, cross_fit: bool) -> list[str]:
-    """Name the accepted compositions that no registered study has measured."""
-    notes = []
-    if _restricted_mechanism(data):
-        notes.append(
-            "experimental: a declared treatment-mechanism subset; no registered study measures "
-            "a restricted dose density"
-        )
-    if not cross_fit:
-        notes.append(
-            "experimental: an in-sample fit; the registered study measures cross-fitted fits only"
-        )
-    if not np.allclose(data.weights, data.weights[0]):
-        notes.append(
-            "experimental: observation weights; no registered study measures a weighted curve"
-        )
-    return notes
-
-
 class DoseResponseTMLE:
     """CV-TMLE of a kernel-smoothed dose-response curve at declared bandwidths and doses.
 
@@ -1636,12 +1589,10 @@ class DoseResponseTMLE:
     n_replicates : int, default=10_000
         Multiplier draws behind the band.
     multiplier_kind : {"mammen", "rademacher", "normal"}, default="mammen"
-        The multiplier distribution behind the band.  A band other than the Mammen band reads
-        ``experimental``.
+        The multiplier distribution behind the band.
     band_reference : {"normal", "t"}, default="normal"
         The reference of the band's critical values
-        (:func:`~cleverly.inference.multiplier.simultaneous_bands`).  The ``"t"`` reference
-        reads ``experimental``.
+        (:func:`~cleverly.inference.multiplier.simultaneous_bands`).
     random_state : int or None
         Seed of the split, the learners and the band.
     n_jobs : int
@@ -2042,19 +1993,6 @@ class DoseResponseTMLE:
                     band.support, limits=(*band.support.limits, _shortfall_limit(past))
                 ),
             )
-        # After the band's label: combine_support() reads records with different limits as two
-        # support rows, so these limits would turn a measured band experimental.
-        estimates = {
-            name: replace(
-                estimate,
-                support=replace(
-                    estimate.support, limits=(*estimate.support.limits, _few_rows_limit(estimate))
-                ),
-            )
-            if _few_rows(estimate)
-            else estimate
-            for name, estimate in estimates.items()
-        }
         notes: list[str] = []
         if shift > QUADRATURE_TOLERANCE:
             notes.append(
@@ -2062,13 +2000,12 @@ class DoseResponseTMLE:
                 "raise nodes_per_piece"
             )
             warn(notes[-1], DataWarning, stacklevel=3)
-        notes.extend(_experimental_notes(data, cross_fit=self.cross_fit))
         low = [s.name for s in supports if s.below_floor]
         if low:
             notes.append(
                 f"{len(low)} pair(s) have a node Kish effective size, or a window row count, below "
                 f"{curve.support_floor:g}; "
-                "their intervals are labelled low_dose_support_plugin"
+                "their intervals can be too narrow"
             )
             warn(notes[-1], DataWarning, stacklevel=3)
         return DoseResponseResult(
@@ -2359,6 +2296,19 @@ class DoseResponseTMLE:
                     # A boundary pair's kernel weight is signed, so its target has no (0, 1)
                     # range for a logit; the skew-widened t needs none (X290).
                     skew_interval=True,
+                )
+                from ..inference._readings import annotate, design
+                from ..inference._readings import rows as read_rows
+
+                measured = design(estimates[name], data.cluster, data.family == "binomial")
+                measured = read_rows(
+                    measured, min(report.kish, report.rows), DEFAULT_SUPPORT_FLOOR, name
+                )
+                estimates[name] = annotate(
+                    measured,
+                    notes=(
+                        "poor_overlap not checked for a continuous dose. No expected count exists.",
+                    ),
                 )
             out.append((estimates, tuple(supports), scores))
         return out

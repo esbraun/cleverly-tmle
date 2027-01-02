@@ -244,7 +244,7 @@ class TestW18StatusRouting:
         for estimate in result.estimates.values():
             assert np.isfinite(estimate.std_error)
             assert len(estimate.ci) == 2
-        assert "experimental" in result.summary()
+        assert "estimated weights as known" in " ".join(str(result.summary()).split())
 
     def test_k_a_retarget_from_a_closed_form_estimator_withholds_inference(self) -> None:
         """The status follows the names a call reports, not the constructor's list (B1)."""

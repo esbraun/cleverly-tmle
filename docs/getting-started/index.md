@@ -33,3 +33,5 @@ The [examples](../examples/index.md) list every analysis by situation. The
 [workflow](../workflow.md) walks through the stages of one analysis, and
 [read cleverly's output](../user-guide/reading-output.md) explains how to read a
 fitted result.
+
+Before reporting an interval, read the [cautions](../user-guide/reading-output.md#cautions) for your fit.

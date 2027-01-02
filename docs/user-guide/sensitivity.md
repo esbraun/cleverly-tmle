@@ -12,8 +12,7 @@ Keep the interval's [outcome assumptions](../technical-reference/inference.md#ra
 with any sensitivity result based on it. For example, a large E-value for an interval endpoint
 cannot rule out missing a rare cost in the sample. Nor, with clusters, can it rule out
 [a kind of cluster the sample missed](inference.md#kinds-of-clusters-the-sample-can-miss). Read both
-conditions in the E-value summary notes. The full summary lists any further reasons for an experimental label
-under Settings.
+conditions in the E-value summary notes. Read the fit's [cautions](reading-output.md#cautions) too.
 
 A sensitivity analysis differs from a [refutation](refutation.md) test, which checks that the analysis recovers a known answer on changed
 data and says nothing about a variable the data do not hold.
@@ -634,7 +633,7 @@ limits](../technical-reference/validation-methods.md#targeted-missingness-tilt))
 shifted estimate can drift by a large part of its standard error.
 
 The study checked 95% intervals at `gamma` -1, 1 and 2. An interval at any other nonzero `gamma`
-between -1 and 2 is covered only when the estimate itself is labelled `supported`. Outside that
+between -1 and 2 depends on the assumptions for the original estimate. Outside that
 range, or at another confidence level, the numbers still print and the summary says why they are
 descriptive. The default grid runs from -2 to 2, so its rows at -2 and -1.5 are descriptive.
 Giving the arms different tilts with `arm_gamma=` makes every shifted interval descriptive too.

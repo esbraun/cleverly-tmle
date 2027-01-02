@@ -34,10 +34,8 @@ Gateaux derivative of the functional), ``tests/unit/test_remainder_mediation.py`
 second-order remainder and the robustness table), and ``tests/unit/test_mediation_exact.py``,
 ``test_mediation_targeting.py`` and ``test_mediation_crossfit.py`` (the engine on the finite law,
 the solved scores and the fold rule).  The registered ``mediation-static`` and
-``mediation-incremental`` studies measure the configurations of :data:`MEDIATION_MEASURED`, which
-read ``supported`` when cross-fitted on at least :data:`MEDIATION_MEASURED_FOLDS` folds with two
-arms (:func:`mediation_support`).  Every other configuration reads ``experimental``.  Without ``Z``
-that includes the static effects on the ratio scale, and every effect of a continuous outcome.
+``mediation-incremental`` studies measure the configurations of :data:`MEDIATION_MEASURED`
+with two arms and at least :data:`MEDIATION_MEASURED_FOLDS` cross-fitting folds.
 
 Robustness (plan X5 2.4, pinned on the finite law): the estimate is consistent when any one of
 ``g``, ``q``, ``h``, ``r``, ``b`` and the pseudo-regressions is wrong, and under the pairs
@@ -266,16 +264,14 @@ def mediation_support(
 ) -> Support:
     """The support of a mediation fit's intervals.
 
-    A fit reads ``supported`` when a registered study measures its configuration
+    A fit matches a registered study when the study measures its configuration
     (:data:`MEDIATION_MEASURED`) on its effect scale, it is cross-fitted on at least
     :data:`MEDIATION_MEASURED_FOLDS` folds and it has two arms.
-    Otherwise it reads ``experimental``, with every reason that applies.  The blocks are measured
+    The blocks are measured
     on the difference scale, so a fit reads the blocks' support with ``scale="difference"`` and
     its effects' support with its own scale.
 
-    The label does not read the learners: a cross-fitted fit of a measured configuration reads
-    ``supported`` whatever learners fill its slots, the default Super Learner included.  The
-    claim is conditional on them.  The study validates the interval with correctly specified
+    The study validates the interval with correctly specified
     nuisances, and the interval holds under rate conditions you check for your own learners:
     those of Theorem 3 of Díaz et al. (2021) for the static functionals, and for
     ``"incremental"`` those of Theorem 4.1 of Hejazi et al. (2023), including its condition C4
@@ -293,19 +289,19 @@ def mediation_support(
         The outcome type.
     n_folds : int
         The realized folds of the fit's split, ``1`` for an in-sample fit. Below
-        :data:`MEDIATION_MEASURED_FOLDS` a cross-fitted fit reads ``experimental``.
+        :data:`MEDIATION_MEASURED_FOLDS` a cross-fitted fit differs from the study.
     arms : int
         The treatment levels.
     scale : {"difference", "ratio"}
         The scale of the estimates the support describes.
     tilt_ratio : float or None, default None
         For ``"incremental"``, the largest ``max(delta, 1 / delta)`` over the fit's
-        interventions. Above :data:`MEDIATION_MEASURED_TILT_RATIO` the fit reads
-        ``experimental``. Read only for ``"incremental"``.
+        interventions. The largest ratio the study measured is
+        :data:`MEDIATION_MEASURED_TILT_RATIO`. Read only for ``"incremental"``.
     bound : float or None, default None
         The lower bound of the treatment probabilities the fit divides by, or ``None`` for
         ``g_bounds="auto"``. The studies ran ``"auto"``, so a bound above ``"auto"`` at ``n``
-        makes the fit experimental: a bound inside the range of the true propensity leaves a
+        exceeds the studied setting. A bound inside the true propensity range leaves a
         first-order remainder the interval does not include.
     n : float or None, default None
         The sample size ``"auto"`` resolves at. Needed with ``bound``.
@@ -323,22 +319,11 @@ def mediation_support(
     Examples
     --------
     >>> from cleverly.estimators.mediation import mediation_support
-    >>> mediation_support(
-    ...     functional="interventional",
-    ...     confounder=True,
-    ...     outcome="binary",
-    ...     n_folds=10,
-    ...     arms=2,
-    ... ).label
-    'supported'
-    >>> mediation_support(
-    ...     functional="interventional",
-    ...     confounder=True,
-    ...     outcome="binary",
-    ...     n_folds=5,
-    ...     arms=2,
-    ... ).label
-    'experimental'
+    >>> settings = dict(functional="interventional", confounder=True, outcome="binary", arms=2)
+    >>> bool(mediation_support(n_folds=10, **settings).evidence)
+    True
+    >>> bool(mediation_support(n_folds=5, **settings).evidence)
+    True
     """
     theorem = (
         "Theorem 4.1 of Hejazi et al. (2023)"
@@ -637,11 +622,8 @@ class MediationResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         fit has no separate reference. For two static arms the log Wald interval
         can cover too rarely when risk is close to one.
 
-        An odds ratio reads experimental: no study measures it.  A risk ratio reads the
-        support of the fit's effects on the ratio scale.  A study measures those for the
-        interventional effects of a binary outcome with a mediator-outcome confounder only, so
-        every other risk ratio is experimental, an interventional one without the confounder
-        included (X162-F1, X224).
+        The study measured interventional risk ratios for a binary outcome
+        with a mediator-outcome confounder.
 
         Parameters
         ----------
@@ -819,9 +801,8 @@ class MediationResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         -------
         DataFrame
             The columns of :meth:`ParameterEstimate.to_dict
-            <cleverly.ParameterEstimate.to_dict>`: ``estimand``, ``psi``, ``support``,
-            ``std_err``, ``ci_lower``, ``ci_upper`` and ``p_value`` on an estimate with
-            inference, and the support reason columns on an experimental one.
+            <cleverly.ParameterEstimate.to_dict>` include ``estimand``, ``psi``, ``cautions``,
+            ``assumptions`` and ``std_err``, ``ci_lower``, ``ci_upper`` and ``p_value``.
         """
         rows = [estimate.to_dict() for estimate in self.estimates.values()]
         keys = list(dict.fromkeys(key for row in rows for key in row))
@@ -957,7 +938,8 @@ class MediationTMLE:
     pseudo_learner : estimator or None
         The pseudo-regressions ``u`` and ``v`` on ``(A, W)``, a regression.
     cross_fit : bool
-        Fit the nuisances out of fold.  An in-sample fit reads experimental.
+        Fit the nuisances out of fold. An in-sample fit uses the same rows for learning
+        and estimation.
     n_folds : int
         The cross-fitting folds.
     learner_folds : int
@@ -1481,6 +1463,7 @@ class MediationTMLE:
         self,
         data: MediationData,
         targeting: IncrementalTargeting,
+        nuisance: MediationNuisance,
         support: Support,
         low: float,
         width: float,
@@ -1488,6 +1471,30 @@ class MediationTMLE:
         """The incremental blocks and, per intervention, their three effects."""
         labels = [item.name for item in self.interventions]
         names = incremental_block_names(labels)
+        from ..inference._hidden import Node, PolicyRecord, Population
+        from ..inference._readings import annotate, read_record
+        from ..inference.thin_data import unseen_error
+        from ..utils.bounds import expit
+        from ._mediation_targeting import _IncrementalState, _shifted, incremental_blocks
+
+        binary = data.family == "binomial"
+        observed = data.observed.astype(bool)
+        error = unseen_error(data.outcome[observed], binary=binary, span=width)
+        blocks = incremental_blocks(self._deltas(data))
+        state = targeting.state
+        population = None
+        if isinstance(state, _IncrementalState) and nuisance.oof.g is not None:
+            # The incremental loop tilts g. Its h and r floors never apply to g.
+            g1 = expit(state.g)
+            limited = np.column_stack((1 - g1, g1))
+            node = Node(data.treatment.astype(np.int64), limited, nuisance.oof.g, data.weights > 0)
+            population = Population(
+                np.arange(data.n),
+                data.weights,
+                np.where(observed, data.outcome, np.nan),
+                (1, None),
+                (node,),
+            )
         estimates: dict[str, ParameterEstimate] = {}
         cells = constant_outcome_cells(
             data.outcome, data.treatment, data.observed.astype(bool), weights=data.weights
@@ -1511,6 +1518,23 @@ class MediationTMLE:
             )
             if data.family == "binomial" and targeting._records:
                 estimates[name] = replace(estimates[name], _record=targeting._records[k])
+            if population is None or error is None:
+                estimates[name] = annotate(
+                    estimates[name],
+                    notes=(f"poor_overlap and limits_bind not checked for {name}.",),
+                )
+            else:
+                shifted, _ = _shifted(g1, blocks[k][0])
+                chance = np.column_stack((1 - shifted, shifted))
+                record = PolicyRecord(population, (chance,), (nuisance.oof.b[:, :, 0],), ())
+                marks, notes = read_record(
+                    record, name, estimates[name].plugin_std_error, error, binary, None
+                )
+                notes.append(
+                    "Only the exposure model was checked for overlap and limits. "
+                    "The mediator ratio was not checked."
+                )
+                estimates[name] = annotate(estimates[name], marks, notes)
         for j, label in enumerate(labels):
             role = {
                 "natural": names[0],
@@ -1570,10 +1594,94 @@ class MediationTMLE:
         )
         if isinstance(targeting, IncrementalTargeting):
             a, c = data.treatment_levels[1], data.treatment_levels[0]
-            estimates = self._incremental_estimates(data, targeting, support, low, width)
+            estimates = self._incremental_estimates(data, targeting, nuisance, support, low, width)
         else:
             a, c = self.treated, self.control
             estimates = self._static_estimates(data, targeting, support, effect_support, low, width)
+            from .._cautions import findings
+            from .._cautions import notes as inherited_notes
+            from ..inference._hidden import Node, PolicyRecord, Population
+            from ..inference._readings import annotate, read_record
+            from ..inference.thin_data import unseen_error
+
+            binary = data.family == "binomial"
+            error = unseen_error(
+                data.outcome[data.observed.astype(bool)], binary=binary, span=width
+            )
+            g = nuisance.oof.g
+            node = Node(
+                data.treatment.astype(np.int64),
+                np.maximum(g, self._lower_bound(data.n)),
+                g,
+                data.weights > 0,
+            )
+            population = Population(
+                np.arange(data.n),
+                data.weights,
+                np.where(data.observed, data.outcome, np.nan),
+                (1, None),
+                (node,),
+            )
+            blocks = (block_name(a, a), block_name(a, c), block_name(c, c))
+            for key, arm in zip(blocks, (a, a, c), strict=True):
+                code = int(data.arm_code(arm))
+                chance = np.broadcast_to(np.eye(g.shape[1])[code], g.shape)
+                prediction = nuisance.oof.b[:, :, 0]
+                exposure = PolicyRecord(population, (chance,), (prediction,), ())
+                if error is not None:
+                    estimates[key] = annotate(
+                        estimates[key],
+                        *read_record(
+                            exposure,
+                            f"exposure {arm}",
+                            estimates[key].plugin_std_error,
+                            error,
+                            binary,
+                            None,
+                        ),
+                    )
+            for effect, pair in zip(
+                effect_names(self.functional, self.scale), ((1, 2), (0, 1), (0, 2)), strict=True
+            ):
+                parents = [estimates[blocks[j]] for j in pair]
+                estimates[effect] = annotate(
+                    estimates[effect], findings(parents), inherited_notes(parents)
+                )
+        from .._cautions import Caution
+        from ..inference._readings import annotate, design
+        from ..inference.thin_data import rarer_events
+
+        items = []
+        if not self.cross_fit:
+            items.append(Caution("fit_setting", "same_rows", None, None, "mediation"))
+        for arm in (a, c):
+            mask = (
+                (data.treatment == data.arm_code(arm))
+                & (data.weights > 0)
+                & data.observed.astype(bool)
+            )
+            if data.family == "binomial" and np.any(mask):
+                count = rarer_events(data.outcome[mask])
+                if count < 10:
+                    items.append(
+                        Caution(
+                            "thin_data",
+                            "few_events",
+                            count,
+                            10,
+                            f"exposure {arm}",
+                            non_events=bool(data.outcome[mask].mean() > 0.5),
+                        )
+                    )
+        unavailable = (
+            ("poor_overlap not checked for the mediator ratio.",)
+            if isinstance(targeting, IncrementalTargeting)
+            else ()
+        )
+        estimates = {
+            name: annotate(design(part, None, data.family == "binomial"), items, unavailable)
+            for name, part in estimates.items()
+        }
         notes: list[str] = []
         if not self.cross_fit:
             theorem = (
@@ -1582,7 +1690,7 @@ class MediationTMLE:
                 else "Theorem 3 of Díaz et al. (2021)"
             )
             notes.append(
-                f"experimental: an in-sample fit; {theorem} needs cross-fitting or a Donsker class"
+                f"This fit used the same rows. {theorem} needs cross-fitting or a Donsker class"
             )
         provenance = record(
             data, folds, random_state=self.random_state, run_id=self.run_id, learners=(self,)

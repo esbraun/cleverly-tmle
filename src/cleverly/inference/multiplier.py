@@ -197,6 +197,8 @@ import numpy as np
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
 
+from .. import _cautions as annotations_for
+from .._cautions import Caution
 from .._inference_status import (
     CONSTANT_ARM_CELL_STATUS,
     FEW_CLUSTER_THRESHOLD,
@@ -204,6 +206,7 @@ from .._inference_status import (
     OUT_OF_RANGE_STATUS,
     SEPARATED_SCORE_STATUS,
 )
+from .._signature import hide_parameters
 from .._support import UNCLASSIFIED, Support
 from .._typing import BoolArray, FloatArray, IntArray
 from ..exceptions import CapabilityError, Refusal, RefusalReason, refuse_inference
@@ -440,6 +443,7 @@ def _block_size(n_rows: int, n_replicates: int) -> int:
     return max(_MIN_BLOCK, min(block, max(1, n_replicates)))
 
 
+@hide_parameters("support")
 @dataclass(frozen=True)
 class SimultaneousBands:
     """Joint confidence bands across several estimands.
@@ -459,14 +463,10 @@ class SimultaneousBands:
     draw_critical_values : tuple of float
         On a repeated longitudinal fit, the critical value of each draw of the
         cross-fitting split, whose median is :attr:`critical_value`. Empty otherwise.
-    support : Support, default=UNCLASSIFIED
-        What the package states about the evidence for the joint band. A direct call to
-        :func:`simultaneous_bands` or :func:`median_bands` leaves the study unclassified
-        but carries the hidden-variance flags of the included estimates. A fit sets it
-        from its row, the band options, the draws and the support of its estimates, and for a t
-        band also from its shape. Where the row requires a particular family and confidence
-        level, the set of estimands left after exclusions and the level given by ``1 - alpha``
-        must both match the study.
+    cautions : tuple of Caution, default=()
+        What may make the joint band misleading.
+    assumptions : tuple of str, default=()
+        What the joint band assumes.
     band_scale : {"logit", "identity"}, default="identity"
         The scale the bands were requested on.
     scales : dict of str to str, default={}
@@ -496,7 +496,13 @@ class SimultaneousBands:
     n_replicates: int
     kind: str
     draw_critical_values: tuple[float, ...] = ()
-    support: Support = UNCLASSIFIED
+    cautions: tuple[Caution, ...] = field(
+        metadata={"interval_annotation": True}, default=(), compare=False, repr=False, kw_only=True
+    )
+    assumptions: tuple[str, ...] = field(
+        metadata={"interval_annotation": True}, default=(), compare=False, repr=False, kw_only=True
+    )
+    support: Support = field(default=UNCLASSIFIED, repr=False)
     band_scale: str = "identity"
     scales: dict[str, str] = field(default_factory=dict)
     reference: str = "normal"
@@ -524,8 +530,8 @@ class SimultaneousBands:
         -------
         dataframe
             The columns ``estimand``, ``lower``, ``upper``, ``scale`` (the scale each band
-            was built on), and the label of the whole band on every row: ``support``,
-            ``support_reason``, ``support_evidence`` and ``support_limits``, in ``backend``.
+            was built on), with ``cautions``,
+            ``caution_counts`` and ``assumptions`` for the band.
         """
         from ..utils.frames import frame_from_dict
 
@@ -587,18 +593,9 @@ def band_support_columns(
     Returns
     -------
     dict of str to list
-        ``<prefix>``, the label, then ``<prefix>_reason``, ``<prefix>_evidence`` and
-        ``<prefix>_limits``, the last two joined by ``;``. The reason is present for a supported
-        band too, so a table read without its fit still says what was measured. Every value is
-        ``None`` on a row the band leaves out.
+        The band's codes, exact readings and assumptions. Nonmembers have null cells.
     """
-    support = band.support
-    values = {
-        prefix: support.label,
-        f"{prefix}_reason": support.reason,
-        f"{prefix}_evidence": ";".join(support.evidence),
-        f"{prefix}_limits": ";".join(support.limits),
-    }
+    values = annotations_for.export(band, prefix.removesuffix("support"))
     return {
         column: [value if name in band.bands else None for name in names]
         for column, value in values.items()
@@ -1109,6 +1106,8 @@ def simultaneous_bands(
     if band_reference == "normal":
         bands, scales = _band_endpoints(items, critical, band_scale)
         return SimultaneousBands(
+            cautions=annotations_for.findings(item for _, item in items),
+            assumptions=annotations_for.notes(item for _, item in items),
             support=_flag_band(UNCLASSIFIED, (item for _, item in items)),
             critical_value=critical,
             bands=bands,
@@ -1190,6 +1189,8 @@ def _sidak_bands(
         return replace(band, critical_rule="sidak")
     bands, scales = _band_endpoints(items, critical, band_scale)
     return SimultaneousBands(
+        cautions=annotations_for.findings(item for _, item in items),
+        assumptions=annotations_for.notes(item for _, item in items),
         support=_flag_band(UNCLASSIFIED, (item for _, item in items)),
         critical_value=critical,
         bands=bands,
@@ -1311,6 +1312,8 @@ def _replicate_bands(
     if band_reference == "normal":
         bands, scales = _band_endpoints(items, critical, band_scale)
         return SimultaneousBands(
+            cautions=annotations_for.findings(item for _, item in items),
+            assumptions=annotations_for.notes(item for _, item in items),
             support=_flag_band(UNCLASSIFIED, (item for _, item in items)),
             critical_value=critical,
             bands=bands,
@@ -1336,6 +1339,8 @@ def _replicate_bands(
         scales.update(scale)
     names = [name for name, _ in items]
     return SimultaneousBands(
+        cautions=annotations_for.findings(item for _, item in items),
+        assumptions=annotations_for.notes(item for _, item in items),
         support=_flag_band(UNCLASSIFIED, (item for _, item in items)),
         critical_value=critical,
         bands=bands,
@@ -1457,6 +1462,8 @@ def _t_bands(
         scales.update(scale)
     names = [name for name, _ in items]
     return SimultaneousBands(
+        cautions=annotations_for.findings(item for _, item in items),
+        assumptions=annotations_for.notes(item for _, item in items),
         support=_flag_band(UNCLASSIFIED, (item for _, item in items)),
         critical_value=critical,
         bands=bands,
@@ -2019,6 +2026,8 @@ def median_bands(
         )
     bands, scales = _band_endpoints(items, critical, band_scale)
     return SimultaneousBands(
+        cautions=annotations_for.findings(item for _, item in items),
+        assumptions=annotations_for.notes(item for _, item in items),
         support=_flag_band(UNCLASSIFIED, (item for _, item in items)),
         critical_value=critical,
         bands=bands,

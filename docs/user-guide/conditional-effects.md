@@ -33,24 +33,16 @@ curve.plot(modifier="age")  # the curve over age, with its intervals and band
 
 A simulation study checked these intervals in repeated samples: they covered the true
 coefficients about 95% of the time, on both scales and with three treatment levels, weights,
-clusters and missing outcomes. The `support` column of `fit.to_frame()` reads `supported` for a
-fit like the one the study ran, with one outcome model per arm (`outcome_by_arm=True`), and
-`curve.summary()` prints the same label on its `Status:` line. The clustered fits in that study
-had 800 equal clusters, so a fit with fewer clusters, or with clusters of unequal size, reads
-`experimental`. A second study checked one pooled
-outcome model on plain rows, so that fit reads `supported` too. A combination no study ran (a
-pooled model with weights, or weights together with clusters, for example) reads
-`experimental`: it is computed the same way, and no study has checked it. The label appears in
-`fit.summary()` only when it is experimental
-([read the support label](reading-output.md#read-the-support-label)).
+clusters and missing outcomes. A second study checked one pooled outcome model
+on plain rows. For your own fit, read the [cautions](reading-output.md#cautions)
+for each coefficient.
 
-The band over a grid has its own label, in its note in `curve.summary()` and in the notes of the
+Read the band cautions in `curve.summary()` and in the notes of the
 `curve.plot()` figure, because a study can check the coefficients without checking the band. A
 study checked the default band (random signs as multipliers,
 1,000 draws) on fits like the one above, on both scales, with clusters and with repeated
-cross-fitting, and it held at all grid points together about 95% of the time. Other band
-settings, and fits that study did not run, read `experimental`. `fit.summary()` also prints a
-band over the coefficients themselves, and its own note says whether a study measured it
+cross-fitting, and it held at all grid points together about 95% of the time.
+`fit.summary()` also prints a band over the coefficients themselves
 ([bands](inference.md#bands-that-cover-several-estimates-at-once)).
 
 Every modifier must also be an adjustment column. A column outside the adjustment set is
@@ -112,8 +104,8 @@ slope to a ratio per unit of its modifier.
 
 With complete data and unchanged known treatment probabilities, the log-ratio interval
 uses observed outcomes to correct the fitted arm totals. This also applies when checking
-the calibration of an external score. The point stays the same. The intervals remain
-experimental, and the fit can withhold one when an arm has few events at one end of
+the calibration of an external score. The point stays the same. The fit can
+withhold an interval when an arm has few events at one end of
 the score. See [how often this happened](../technical-reference/conditional-effects.md#known-assignment-probabilities-for-log-ratios).
 
 `fit.heterogeneity_test()` tests whether every coefficient but the intercept is zero. Its p-value
@@ -141,8 +133,8 @@ A coefficient, or a point on the curve, rests on the rows that share its modifie
 of 2,000 patients live in a shelter. The effect for that group rests on those 6, however large the
 study is, so its interval is wider and uses a t distribution sized for them.
 
-Below about 24 such rows with cross-fitting, or 40 without it, the estimate is labelled
-`experimental`. Below 3 it has no interval, and the other groups keep theirs. The band over a grid is
+Check for a caution below about 24 deciding rows with cross-fitting or 40 without it.
+Below 3 the group has no interval, and the other groups keep theirs. The band over a grid is
 left out when a grid point rests on few rows.
 
 The rows also have to show some variation in the outcome. If a small group has no event at all, or
@@ -214,7 +206,7 @@ Every check needs the fit the curve came from, which `effect_curve()` and a save
 curve built without that fit refuses each check and asks you to fit it again.
 
 You [choose and validate the learners](methods-learners.md#choosing-and-checking-learners)
-for your analysis, including the outcome and treatment models. No support label certifies them.
+for your analysis, including the outcome and treatment models.
 `curve.diagnostics.learners()` checks the models that produced the curve, including those
 for a controlled direct effect. For an EP curve, it checks the first-stage models.
 
@@ -255,7 +247,7 @@ refused.
 On the difference scale the last step fits the curve to the corrected differences with least squares
 on those functions. `final_learner=` replaces it with a learner of your own: a scikit-learn
 regressor on the difference scale, or, on the log-ratio scale, a classifier with `predict_proba`
-whose `fit` takes `sample_weight`. Such a fit reads `experimental`, because the theory does not
+whose `fit` takes `sample_weight`. The theory does not
 cover it.
 
 ```python
@@ -272,17 +264,15 @@ boosted = effect.estimate(
 )
 ```
 
-The status line of `curve.summary()` reads `supported` for a fit like the one the EP simulation
-studies ran: the rule they used for the number of functions, 3 + floor(log2(n / 1000)) per modifier
+The EP simulation studies used 3 + floor(log2(n / 1000)) functions per modifier
 (3, 4 and 5 at 1,000, 2,000 and 4,000 rows; `measured_schedule` above), one outcome model per arm
 (`outcome_by_arm=True`), five or more cross-fitting folds (the default is ten), two arms, an
 estimated treatment model and no weights, clusters or missing outcomes. The curve's studies drew
 both a continuous and a binary outcome on the difference scale, and a binary one on the log-ratio
-scale. Any other rule, a fixed number among them, reads `experimental`. The method's theory backs
-that label only under the paper's conditions on the models and the rule, which you have to judge.
+scale. Check the paper's conditions on the models and the rule.
 
-A fit outside that setting reads `experimental`. That covers the default, a number chosen by
-cross-validation, and a final learner you supply, which the theory does not cover. It also covers a
+Other settings include the default, a number chosen by
+cross-validation, and a final learner you supply, which the theory does not cover. Other settings include a
 log-ratio curve on a continuous outcome, a pooled outcome model, weights, clusters, missing outcomes, three or more arms,
 treatment probabilities you declare, and a fixed number of functions with `model=None`. They are
 computed the same way, and no study has checked them.
@@ -317,7 +307,7 @@ point to the default fit on `model=curve.model.basis`, which you fit yourself
 ([assessing a curve](../technical-reference/conditional-effects.md#assessing-a-curve)).
 
 With `model=` declared, `method="ep"` estimates the same projection as the default fit, without
-intervals. That fixed-basis fit reads `supported` on a binary or a continuous outcome, because the
+intervals. The
 EP studies measured it on both ([ep-cate](../technical-reference/method-evidence/ep-cate.md) on a
 binary outcome,
 [ep-outcome-types](../technical-reference/method-evidence/ep-outcome-types.md) on a continuous
@@ -399,8 +389,7 @@ They come from the same fit as the paired row, so they can differ slightly from 
 results. Trying many scores and reporting the best one is a selection the interval does not
 account for.
 
-`check.status` reads `supported` for a check like the ones a simulation study ran and
-`experimental` otherwise; [Status and evidence](../technical-reference/conditional-effects.md#status-and-evidence)
+[Status and evidence](../technical-reference/conditional-effects.md#status-and-evidence) describes the studies and
 lists them. The check works on the difference scale or, with `scale="log_ratio"`, on the log
 risk ratio scale.
 
@@ -439,18 +428,16 @@ with more weight on large fractions. Both have their own intervals.
 the straight line of treating at random.
 
 For one fraction, read its interval and `status` in `gain.to_frame()`. For all the listed fractions
-below 100% together, read the simultaneous band (`band_lower`, `band_upper`) and its own label
-(`band_support`). The band covers the grid when it includes the true TOC at every one of those
+below 100% together, read the simultaneous band (`band_lower`, `band_upper`)
+and `band_cautions`. The band covers the grid when it includes the true TOC at every one of those
 fractions. It says nothing about fractions between them.
 
-On the default grid with 1,000 rows, the top 10% contains only 100 rows. That fraction reads
-`experimental` even if the top 20% through 90% all read `supported`. Because every fraction below 100%
-contributes to the same band, the band reads `experimental` throughout. Even if each TOC row
-reads `supported`, the shorter grid in the code above falls outside the
+On the default grid with 1,000 rows, the top 10% contains only 100 rows.
+That falls below 200, so the caution follows that fraction into the band even
+if the top 20% through 90% have enough rows. The shorter grid falls outside the
 [joint coverage study](../technical-reference/conditional-effects.md#simultaneous-coverage-of-the-toc).
 
-Read `band_support_reason` for the explanation. The summary gives the primary score's label and
-reason when it shows the band. For the score in a plot, use `fig = gain.plot()` and read
+Check `band_caution_counts`. For the score in a plot, use `fig = gain.plot()` and read
 `cleverly.plotting.notes(fig)`.
 
 A second column passed as `compare=`, with its own `compare_computed_from=`, is scored on the
@@ -472,9 +459,8 @@ carries no interval, which does not withhold the band
 ([targeting curves](../technical-reference/conditional-effects.md#targeting-curves)).
 :::
 
-For individual rows, `status_reason` in `gain.to_frame()` explains an `experimental` label.
-An individual TOC below 100% can read `supported` when a
-[simulation study](../technical-reference/method-evidence/targeting-curves.md) checked its
+For each TOC below 100%, compare your design with the
+[simulation study](../technical-reference/method-evidence/targeting-curves.md). It checked its
 setting and its intervals covered at close to 95%. That setting is a two-arm treatment,
 cross-fitting with at least ten folds (the default), rows without weights, clusters or missing outcomes, and at least 200 rows in the
 top group. The score comes from other data for a continuous or a binary outcome, or from the
@@ -488,7 +474,7 @@ came out a little wide: it covered 96% of the time.
 Four more settings fit the coefficients of a working model. A
 [validation study](../technical-reference/method-evidence/projection-compositions.md) checked
 groups and repeated splits with the default cross-fitting, and a missing treatment and the
-bootstrap with `cross_fit=False`. Check the [conditions for each label](../technical-reference/conditional-effects.md#status-and-evidence)
+bootstrap with `cross_fit=False`. Check the [study settings](../technical-reference/conditional-effects.md#status-and-evidence)
 separately for the usual interval, the bootstrap and the band over the curve.
 
 - **Rows with no recorded treatment.** Declare the column that marks a recorded treatment with
@@ -508,11 +494,11 @@ separately for the usual interval, the bootstrap and the band over the curve.
   summary prints the standard error without that addition in the next column, for comparison
   (`result.se_without_displacement`).
 - **The bootstrap.** `n_bootstrap=200` refits the whole analysis on 200 resamples of the rows
-  for both differences and log ratios. For a [supported percentile interval](../technical-reference/conditional-effects.md#bootstrap),
+  for both differences and log ratios. To match the [percentile interval study](../technical-reference/conditional-effects.md#bootstrap),
   the fit must qualify with `cross_fit=False` at 95% confidence and all 200 refits must succeed.
   Each coefficient needs 200 finite values. A failed refit affects every coefficient, while
   a missing value affects the coefficient that lost it. Affected intervals and cross-fitted
-  intervals read `experimental` in the `bootstrap_support` column of `fit.to_frame()`. When a group is
+  intervals need separate checks in `fit.to_frame()`. When a group is
   so small that more than half of the resamples cannot estimate the model, the fit gives no bootstrap
   limits and says why.
 - **A small group.** When a group has its own term and nobody in it has a recorded outcome under
@@ -559,12 +545,12 @@ two more conditions than the plain conditional effect: no unmeasured variable th
 `Z` and the outcome, given the treatment and the covariates, and some rows with `Z` at the held
 value in every treatment arm at every covariate value. A simulation study checked this fit, with
 one outcome model per arm and the default cross-fitting, and its intervals covered the true
-coefficients about 95% of the time, so it reads `supported`. Other settings, such as weights or a
-fit without cross-fitting, read `experimental`. The score checks and the held-out curve checks refuse on it,
+coefficients about 95% of the time. Other settings, such as weights or a
+fit without cross-fitting, go beyond that study. The score checks and the held-out curve checks refuse on it,
 because they would check the total effect instead. [Effects by group](../examples/subgroup-effects.ipynb)
 fits this effect by group under its Go deeper, with a 7-day doctor's visit held at no and at yes.
 
-## What is not supported yet
+## Which fits are unavailable?
 
 An interval for the EP curve, a variable held fixed together with groups (`strata=`) or with the EP
 curve, and rows with no recorded treatment combined with cross-fitting each refuse before any model
@@ -587,7 +573,7 @@ same, and an age line beside the groups.
 Under [learned treatment rules](learned-rules.md#learned-treatment-rules),
 `LearnedRule(loss="ep", modifiers=...)` fits this EP curve in each fold and treats where it is
 above zero, and [its study](../technical-reference/method-evidence/learned-rule-ep.md) gives its
-label.
+findings.
 
 The [conditional effects reference](../technical-reference/conditional-effects.md) gives
 the exact targets, the formulas behind the intervals and the evidence.

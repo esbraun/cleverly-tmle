@@ -406,16 +406,14 @@ def influence_report(
 _IN_SAMPLE_ADVICE = (
     "Refit with n_bootstrap=199, bootstrap_interval='bca' (Inference(n_bootstrap=199, "
     "bootstrap_interval='bca') on a method object) for an interval that reads the skew, and "
-    "see result.diagnostics.influence(). The BCa interval is experimental until a "
-    "registered study measures it."
+    "see result.diagnostics.influence()."
 )
 #: The advice of an in-sample fit whose percentile bootstrap already ran.
 _PERCENTILE_ADVICE = (
     "The percentile bootstrap interval keeps the skew shortfall. Refit with "
     "bootstrap_interval='bca' (Inference(bootstrap_interval='bca') on a method object) for an "
     "interval that reads the skew, and see "
-    "result.diagnostics.influence(). The BCa interval is experimental until a registered "
-    "study measures it."
+    "result.diagnostics.influence()."
 )
 #: The advice of a cross-fitted fit: its bootstrap is a diagnostic only (roadmap X20).
 _CROSS_FITTED_ADVICE = (
@@ -436,7 +434,7 @@ _POLICY_VARIANCE_ADVICE = (
     "For a modified treatment policy, variance='policy_weighted' (with simultaneous=False; "
     "Inference(variance='policy_weighted') on a method object) adds a standard error that "
     "reads the density ratio at each row's policy dose and reports the larger of the two. It "
-    "is validated only on the configurations its support label names, with an exact or known "
+    "is validated only on the configurations studied, with an exact or known "
     "ratio or, for a learned ratio, a correct outcome model. On "
     "the five-node price rows of its study it covers 0.980 to 0.985, where the default interval "
     "covers 0.918 to 0.937 and the BCa interval 0.908 to 0.923. See "
@@ -477,7 +475,7 @@ def warn_sparse_influence(
     bootstrap_measured : bool, default=True
         ``False`` for a hazard-model or isotonic-projected fit, whose bootstrap no study
         measures. The text then does not advise the bootstrap. Any other in-sample fit gets
-        the BCa advice, which says the interval is experimental.
+        the BCa advice.
     percentile_bootstrap : bool, default=False
         Whether the fit already ran a percentile bootstrap. The advice then names the BCa
         interval and not a new bootstrap.

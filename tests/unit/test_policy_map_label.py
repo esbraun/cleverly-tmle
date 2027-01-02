@@ -455,7 +455,7 @@ def _numbers(estimate: Any) -> tuple[float, ...]:
 def _check_outputs(result: Any, row: str, names: set[str], failure: str = "") -> None:
     label = "experimental" if failure else "supported"
     assert set(result.estimates) == names
-    assert set(result.to_frame()["support"]) == {label}
+    assert "support" not in result.to_frame()
     record = next(record for record in registered_rows() if record.id == row)
     conditions = [c for c in result.config.support_conditions if is_policy_map_condition(c)]
     assert len(conditions) == int(bool(failure))
@@ -852,7 +852,7 @@ def test_t21_grid_by_target(bins: int, targets: tuple[str, ...]) -> None:
     reasons = ("T21 used 3 core bins",) if bins == 3 else ()
     _labels(r.estimates, eligible, *reasons, property_only=bins == 20)
     table = r.to_frame()
-    assert dict(zip(table["estimand"], table["support"], strict=True)) == {
+    assert {name: r.estimates[name].support.label for name in table["estimand"]} == {
         name: "supported" if name in eligible else "experimental" for name in names
     }
     replay = _replay(r, density_bins=320 if bins != 320 else 20)

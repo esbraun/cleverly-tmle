@@ -812,7 +812,9 @@ def jackknife_estimates(
             continue
         before = replace(estimate, inference=estimate.design_status or "influence_curve")
         out[name] = keep_withheld(estimate, with_jackknife(before, record), jackknife=record)
-    return out
+    from ._readings import refresh_inputs
+
+    return refresh_inputs(out)
 
 
 def with_jackknife(

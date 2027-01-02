@@ -1190,21 +1190,47 @@ class TestSurfaces:
         assert "wide_design" in summary.note_codes
         assert "in_sample_flexible" not in summary.note_codes
         text = flat(summary.as_text())
-        # The bootstrap note carries the neutral text; the full summary adds the interval's.
-        assert text.count("This label extends to 0.02 for this kind of interval.") == 1
-        assert text.count(NARROW) == (detail == "full")
-        assert text.count(OPENING) == 1 + (detail == "full")
+        assert text.count("The outcome model has too many columns") == 1
+        assert "This label extends" not in text
+        estimates = summary.note("interval_assumptions").text
+        assert "† Read the caution for this interval." in estimates
+        assert estimates.count("all intervals: see the warning about too many columns.") == 1
+        assert "interval of ate, ey1 and ey0. Cross-fit" in summary.note("wide_design").text
+        assert (
+            "The cautions above apply to the band too." in summary.note("simultaneous_bands").text
+        )
+        assert (
+            "The cautions above apply to the bootstrap too."
+            in summary.note("bootstrap_cautions").text
+        )
+        assert "Try cross-fitting." not in text
 
     def test_the_band_keeps_distinct_gaps_around_the_width(self, wide: Any) -> None:
+        from cleverly._cautions import Caution
+
         band = wide.simultaneous
+        own = Caution("thin_data", "few_clusters", 8, 40, "clusters")
         reason = f"Unmeasured family. {band.support.reason} Unmeasured level."
-        changed = replace(band, support=replace(band.support, reason=reason))
+        gaps = ("The family is fixed in advance.", "The level is fixed in advance.")
+        changed = replace(
+            band,
+            support=replace(band.support, reason=reason),
+            cautions=(*band.cautions, own),
+            assumptions=(*band.assumptions, *gaps),
+        )
         result = replace(wide, simultaneous=changed)
         for detail in ("short", "full"):
             text = result.summary(detail=detail).note("simultaneous_bands").text
-            assert "Unmeasured family." in text and "Unmeasured level." in text
-            assert OPENING not in text and NARROW not in text
-            assert OPENING in changed.summary(detail=detail).note("simultaneous_bands").text
+            alone = changed.summary(detail=detail).note("interval_assumptions").text
+            assert "The cautions above apply to the band too." in text
+            assert "fitted and evaluated on the same rows" not in text
+            assert alone.count("fitted and evaluated on the same rows") == 1
+            for shown in (text, alone):
+                assert all(shown.count(gap) == 1 for gap in gaps)
+                assert shown.count("about 8 effective clusters") == 1
+                assert own.advice() in shown
+                assert OPENING not in shown and NARROW not in shown
+                assert "Unmeasured family" not in shown and "Unmeasured level" not in shown
         assert changed.support.reason == reason
 
     def test_a_flexible_mechanism_keeps_its_own_advice(self) -> None:
@@ -1221,19 +1247,20 @@ class TestSurfaces:
         note = fit.summary().note("wide_design").text
         assert "could not count the columns" in note
         assert "too many columns" not in note
+        assert "see the warning about columns that could not be counted" in str(fit.summary())
 
     def test_exported_rows_and_the_plot_carry_it(self, wide: Any) -> None:
         exported = wide.to_frame()
-        assert set(exported["support"]) == {"experimental"}
-        assert exported["support_reason"].map(lambda text: text.count(OPENING)).eq(1).all()
+        assert "support" not in exported
+        assert exported["cautions"].str.contains("same_rows").all()
         notes = " ".join(estimate_interval(wide["ate"]).notes)
-        assert notes.count(OPENING) == 1
+        assert "evaluated on the same rows" in notes
 
     def test_the_assessment_carries_it(self, wide: Any) -> None:
         report = wide.assess()
         items = [*report.validation.items, *report.diagnostics.items, *report.sensitivity.items]
         item = next(item for item in items if item.name == "nuisance_models")
-        assert item.detail.count(OPENING) == 1
+        assert "fitted and evaluated on the same rows" in item.detail
 
     def test_a_contrast_and_a_loaded_result_carry_it(self, wide: Any, tmp_path: Any) -> None:
         loaded = cleverly_load(wide.save(tmp_path / "fit.cleverly"))

@@ -187,7 +187,7 @@ def check(namespace: dict[str, Any]) -> None:
     )["ate"]
     assert f"{linear.psi:.3f}" == f"{unweighted.psi:.3f}"
 
-    # The groups: every row is experimental, each interval covers its own fit's target, and the
+    # The groups: each interval covers its own fit's target, and the
     # unweighted rows sit above the weighted ones in both groups.
     fits = namespace["fits"]
     for group, (side, _) in zip((1.0, 0.0), groups.values(), strict=True):
@@ -204,7 +204,7 @@ def check(namespace: dict[str, Any]) -> None:
     assert namespace["support"].truncated["fraction"] == 0.0
     assert namespace["weights_report"].effective_n < len(frame)
 
-    # The missing-offer lesson: about a quarter of records hidden, experimental, covers 1.0.
+    # The missing-offer lesson hides about a quarter of records and covers 1.0.
     patchy = namespace["patchy"]
     assert 0.65 < float(patchy["offer_recorded"].mean()) < 0.80
     assert patchy["transition_navigation"].isna().sum() == (patchy["offer_recorded"] == 0).sum()
@@ -216,8 +216,7 @@ def check(namespace: dict[str, Any]) -> None:
     plans_frame = namespace["plans_frame"]
     assert set(np.round(1 / plans_frame["w"], 6)) == {0.3, 0.9}
 
-    # The two-decision lesson: weighted intervals cover both plans, unweighted miss both, and
-    # every row is supported.
+    # The weighted intervals cover both plans. The unweighted ones miss both.
     rows = namespace["plan_rows"]
     assert [(row["fit"], row["plan"], row["covers"]) for row in rows] == [
         ("weighted", "always", True),
@@ -225,7 +224,7 @@ def check(namespace: dict[str, Any]) -> None:
         ("unweighted", "always", False),
         ("unweighted", "never", False),
     ]
-    assert all(row["support"] == "supported" for row in rows)
+    assert all(row["CI low"] < row["estimate"] < row["CI high"] for row in rows)
     assert all(row["estimate"] < row["true"] for row in rows if row["fit"] == "unweighted")
 
     # The review probe: each quoted count recomputed from its committed rows.

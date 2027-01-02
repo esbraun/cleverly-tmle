@@ -1,5 +1,7 @@
 # Policy ratio intervals
 
+Read [cautions](../user-guide/reading-output.md#cautions) for the two policies together with those for their ratio.
+
 This study asks whether a nominal 95% interval covers the truth when two
 policies share observations and one group has few outcomes of one kind.
 Every check passes. The lower 99% confidence limit for coverage is at
@@ -238,9 +240,8 @@ and 1.024 times when the policies part in both directions (`two_ways`).
 In `tilt_few` the bound was withheld in 20.8% of the samples.
 
 Of the 108,000 samples 153 were lost, 97 of them in `natural`, 37 in
-`separable_ratio` and 16 in `empty_side`. Every ratio of two policies outside
-the mediation laws carries the label `experimental`. The verdicts count the
-labels of the mediation and attributable-risk laws.
+`separable_ratio` and 16 in `empty_side`. The verdicts count the recorded classifications
+of the mediation and attributable-risk laws.
 
 The [committed results](https://github.com/esbraun/cleverly-tmle/tree/main/tests/canonical/policy_ratio_interval)
 hold every sample, the verdicts and the record of the run.

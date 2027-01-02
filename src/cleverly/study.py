@@ -2976,7 +2976,7 @@ class CounterfactualMean:
     Parameters
     ----------
     treatment : Any or None
-        One treatment level to retain. ``None`` reports every supported level.
+        One treatment level to retain. ``None`` reports every available level.
 
     See Also
     --------
@@ -3480,10 +3480,9 @@ class LearnedRuleContrast:
     the regime.  The contrast with the natural course is exact when the outcome regression
     is consistent or the treatment mechanism is declared; with a misspecified outcome
     regression and a fitted treatment mechanism no result says its variance is
-    conservative.  The learned rule's value and the contrast read
-    experimental, for the reason :class:`LearnedRuleValue` gives.  The comparator's own value
-    reads experimental because no registered row covers a fit with a learned rule.  Request the
-    comparator in a fit of its own to read its label there.  The "Learned rules" section of
+    conservative. The learned value and contrast carry the experimental caution
+    described in :class:`LearnedRuleValue`. The comparator alone is a separate target.
+    The "Learned rules" section of
     ``docs/technical-reference/point-treatment-tmle.md`` says which compositions a study
     measured.
 
@@ -3557,8 +3556,8 @@ class OptimalRuleContrast:
     and the natural course carry no regret.
 
     The fold-evaluated fit beside a ``Static`` level, with known treatment probabilities,
-    reads supported; every other composition, a random plan or the natural course among
-    them, reads experimental.
+    is the configuration measured in the study. A random plan or the natural course
+    requires its own assumptions.
 
     Parameters
     ----------
@@ -5062,8 +5061,8 @@ def _all_arm_statements(scope: _ArmScope) -> tuple[str, str]:
     """State support at every declared arm: the shared case for ``ate``, ``rr`` and ``or``."""
     return (
         f"positivity: P({scope.treatment} = a | W) > 0 almost surely for every "
-        f"supported treatment level a in {list(scope.levels)!r}",
-        f"for every supported treatment level b in {list(scope.levels)!r} "
+        f"declared treatment level a in {list(scope.levels)!r}",
+        f"for every treatment level in the analysis, b in {list(scope.levels)!r} "
         "almost surely over the target population",
     )
 
@@ -6687,7 +6686,7 @@ class ExplicitAdjustmentProvider:
     name: str = "explicit-adjustment"
 
     def identify(self, study: CausalStudy, estimand: PointEstimand) -> IdentifiedEffect:
-        """Bind a supported estimand to the design's observed-data functional.
+        """Bind an estimand to the design's observed-data functional.
 
         Parameters
         ----------
@@ -8124,8 +8123,11 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         """
         records = self._listed_methods()
         # Table output comes back in the study's backend (X147-F9).
+        methods = self._design_methods(records)
+        if self.functional.axis == "learned_rule":
+            methods = tuple(replace(record, _rule_value=True) for record in methods)
         return MethodAvailabilities(
-            self._design_methods(records), question=records.question, backend=self._output_backend()
+            methods, question=records.question, backend=self._output_backend()
         )
 
     def _design_methods(self, records: MethodAvailabilities) -> tuple[MethodAvailability, ...]:
@@ -9268,7 +9270,7 @@ DoseResponseResult, MediationResult or ContinuousSurvivalResult
 
         See Also
         --------
-        IdentifiedEffect.available_methods : Report supported methods before fitting.
+        IdentifiedEffect.available_methods : List methods before fitting.
         TMLEMethod : Configure the default estimation method.
 
         Examples

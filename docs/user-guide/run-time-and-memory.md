@@ -140,8 +140,7 @@ ensemble, so each of these is a lever:
 - **Learned treatment rules.** To size the interval, a fit that learns a treatment rule also
   learns it without each pair of folds. With ten folds that is 45 more fits of the outcome model
   beside its usual 10; five folds need 10 more. `LearnedRule(fold_covariance=False)` skips them, but
-  the interval is then too short when the treatment effect is small, and the result reads
-  `experimental` ([learned treatment rules](learned-rules.md#what-the-interval-allows-for)).
+  the interval can be too short when the treatment effect is small ([learned treatment rules](learned-rules.md#what-the-interval-allows-for)).
 - **Plans learned over time.** With ten folds, `LearnedRegimen()` adds 45 fits. At two
   decisions that adds 360 outcome regressions to the usual 80, plus up to 180 treatment
   and dropout models. At three decisions it adds 765 to 170, plus up to 270 models.
@@ -168,7 +167,7 @@ ensemble, so each of these is a lever:
   before any learner: `print(plan.summary())` shows it as Serial CPU, and `plan.walk_frame()`
   lists its cells by regime and node. `fit(frame, **columns, resolution=1.0)` maps the times to a
   grid of width 1, so the cost grows linearly again. The fit then targets the risk on that grid,
-  an approximation of the continuous-time risk, and its label says so
+  an approximation of the continuous-time risk
   ([coarsened times](../technical-reference/continuous-time-longitudinal.md#coarsened-times)).
   For a treatment at baseline, each pass of `ContinuousSurvivalTMLE` visits every
   person at each grid time for each cause. At fixed cause count this grows linearly
@@ -438,3 +437,5 @@ subfolder of the checkpoint folder.
 The learner checks of `result.diagnostics.learners()` take no checkpoint. The subsample
 ladder (a tuple `subset_fraction`: 120 refits per rung, so 240 from 800 units) cannot resume yet: it has no
 checkpoint until roadmap item X130 (A2).
+
+Before reporting an interval, read the [cautions](reading-output.md#cautions) for your fit.

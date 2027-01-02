@@ -49,6 +49,7 @@ import numpy as np
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
 
+from .._cautions import Caution, merge, variance_refit
 from .._support import UNCLASSIFIED, Support
 from .._typing import FloatArray, IntArray
 from .._warnings import suppressed as _suppressed
@@ -157,6 +158,8 @@ class _BootstrapDesign:
 
 
 class _IntervalMarks(TypedDict, total=False):
+    cautions: tuple[Caution, ...]
+    assumptions: tuple[str, ...]
     diagnostic: bool
     withheld: bool
     boundary_node: bool
@@ -204,6 +207,10 @@ class BootstrapResult:
         no positive weight. If all refits fail and this count is positive, the original
         estimate and analytic interval stand and :attr:`withheld_reason` explains why
         there is no bootstrap interval.
+    cautions : dict of str to tuple of Caution, default={}
+        What may make each estimand's percentile interval misleading, by estimand alias.
+    assumptions : dict of str to tuple of str, default={}
+        What each estimand's percentile interval assumes, by estimand alias.
     _first_success : frozenset of str or None, default=None
         Original band candidates before padding missing percentile targets.
     _marks : dict, optional
@@ -220,10 +227,29 @@ class BootstrapResult:
     _first_success: frozenset[str] | None = None
     _marks: dict[str, _IntervalMarks] = field(default_factory=dict, repr=False)
 
+    cautions: dict[str, tuple[Caution, ...]] = field(
+        metadata={"interval_annotation": True},
+        default_factory=dict,
+        compare=False,
+        repr=False,
+        kw_only=True,
+    )
+    assumptions: dict[str, tuple[str, ...]] = field(
+        metadata={"interval_annotation": True},
+        default_factory=dict,
+        compare=False,
+        repr=False,
+        kw_only=True,
+    )
+
     def _with_marks(self, summaries: Mapping[str, BootstrapSummary | None]) -> BootstrapResult:
         marks = self._marks.copy()
+        cautions = self.cautions.copy()
+        assumptions = self.assumptions.copy()
         for name, summary in summaries.items():
             if summary is not None:
+                cautions[name] = summary.cautions
+                assumptions[name] = summary.assumptions
                 marks[name] = _IntervalMarks(
                     diagnostic=summary.diagnostic,
                     withheld=summary.withheld,
@@ -232,7 +258,7 @@ class BootstrapResult:
                     below_floor=summary.below_floor,
                     cluster_floor=summary.cluster_floor,
                 )
-        return replace(self, _marks=marks)
+        return replace(self, _marks=marks, cautions=cautions, assumptions=assumptions)
 
     @property
     def withheld_reason(self) -> str | None:
@@ -421,7 +447,9 @@ class BootstrapResult:
             raise ValueError(f"interval must be 'percentile' or 'bca'; got {interval!r}")
         if interval == "bca" and (estimate is None or acceleration is None):
             raise ValueError("a BCa interval needs the full-sample estimate and acceleration")
-        marks = self._marks.get(name, _IntervalMarks())
+        marks = self._marks.get(name, _IntervalMarks()).copy()
+        marks["cautions"] = self.cautions.get(name, ())
+        marks["assumptions"] = self.assumptions.get(name, ())
         draws = self.draws[name]
         finite = draws[np.isfinite(draws)]
         nan = float("nan")
@@ -649,17 +677,19 @@ class BootstrapBand:
         Joint significance level.
     n_replicates : int
         Replicates whose every estimate and standard error was finite and positive.
-    support : Support, default=UNCLASSIFIED
-        Whether a registered row measures the band for the fit. A row that lists the
-        ``bootstrap_band`` kind, with every banded estimate supported on it, makes it
-        ``supported``. Every other band is ``experimental``.
     """
 
     critical_value: float
     bands: dict[str, tuple[float, float]]
     alpha: float
     n_replicates: int
-    support: Support = UNCLASSIFIED
+    cautions: tuple[Caution, ...] = field(
+        metadata={"interval_annotation": True}, default=(), compare=False, repr=False, kw_only=True
+    )
+    assumptions: tuple[str, ...] = field(
+        metadata={"interval_annotation": True}, default=(), compare=False, repr=False, kw_only=True
+    )
+    support: Support = field(default=UNCLASSIFIED, repr=False)
 
 
 def studentized_critical_value(
@@ -726,9 +756,6 @@ def bootstrap_band(
         The full-sample standard error of each alias.
     alpha : float
         Joint significance level.
-    support : Support, default=UNCLASSIFIED
-        The band's support, from :func:`~cleverly._support.band_support` with the
-        ``bootstrap_band`` kind.
 
     Returns
     -------
@@ -764,6 +791,10 @@ def bootstrap_band(
         for name in names
     }
     return BootstrapBand(
+        cautions=merge(item for name in names for item in bootstrap.cautions.get(name, ())),
+        assumptions=tuple(
+            dict.fromkeys(note for name in names for note in bootstrap.assumptions.get(name, ()))
+        ),
         critical_value=critical,
         bands=bands,
         alpha=alpha,
@@ -1029,7 +1060,8 @@ def _run_draws(
 
     def replicate(draw: _BootstrapDraw) -> Mapping[str, Any] | _Unidentified | _Weightless | None:
         try:
-            return call(draw)
+            with variance_refit():
+                return call(draw)
         except KeepingError:
             raise  # a defect in cleverly, never a failed replicate
         except _UnidentifiedProjectionError:

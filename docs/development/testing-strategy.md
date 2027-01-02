@@ -46,6 +46,10 @@ PROPERTY_DIFFERENTIAL_SUBJECTS=canonical-tmle pytest -q tests/canonical/property
 This checks that each clause has a witness and each witness decides its clause. A comma-separated
 list selects several studies. Without a selection the job needs every study's rows.
 
+For a new method or combination, decide [which evidence it needs](method-benchmarking.md#when-a-change-needs-a-study)
+before choosing tests. An exact-law check can miss small-sample bias. A change to the
+wording of a [caution](../user-guide/reading-output.md#cautions) alone needs no study.
+
 Run a registered study only when a change gives a reason to rerun it: the change is meant to fix
 the study, or there is strong reason to believe its passing result is false.
 [When a study reruns](method-benchmarking.md#when-a-study-reruns) gives the rule. A change that can

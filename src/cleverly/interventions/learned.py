@@ -1964,6 +1964,7 @@ def mean_over_splits(
         estimate on a ratio or transformed scale, or an estimate that carries a validation
         partition (a clustered split).  No declaration or data reaches it.
     """
+    from .._cautions import notes, repeated
     from ..inference.fold_covariance import mean_folds
     from ..inference.influence import restamp_parameter_statuses, with_components
     from ..inference.regret import mean_regret
@@ -2019,6 +2020,9 @@ def mean_over_splits(
             folds=folds,
             support=support,
             _record=split_record([part._record for part in parts]),
+            _readings=(),
+            cautions=repeated(parts),
+            assumptions=notes(parts),
             components=None,
             # The gap of the mean is the mean gap of the splits.
             regret=mean_regret([part.regret for part in parts]),

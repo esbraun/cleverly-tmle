@@ -1176,8 +1176,8 @@ T_REFERENCE_NOTE: Final[str] = (
     "mass{stratum}. The df "
     "column gives each estimate's degrees of freedom, and 'normal' marks the normal "
     "reference. The validation evidence for few clusters uses parametric models for the "
-    "outcome and the treatment, so a fit with a data-adaptive outcome or treatment learner is "
-    "experimental; Wang et al. (2024), Remark 3, caution against complex learners at about 20 "
+    "outcome and the treatment. Wang et al. (2024), Remark 3, caution against complex "
+    "learners at about 20 "
     "clusters. For information, few-cluster-adaptive-learners measured the default learner "
     f"library cross-fitted, stacked TMLE at {min(_STACKED_COUNTS)} to {max(_STACKED_COUNTS)} "
     "clusters and LTMLE at "
@@ -1631,7 +1631,8 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
         "truncated_cumulative_plugin": StatusRecord(
             plain_reason=(
                 "The cumulative bound (g_bounds=) leaves too much out of the estimate or of a "
-                "level it reads (bound_ratio below 0.95 with an omission_reach of at least 0.65), "
+                "level it reads (bound_ratio below 0.95, with an omission_reach of at least 0.65 "
+                "or one that cannot be computed), "
                 "or a plan admits weights so large that few rows carry the curve, and no "
                 "result gives an interval for that fit. "
                 "Lower a bound that clips, or add data. A bound_ratio of 0 can mean that a learner "
@@ -1640,15 +1641,18 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             ),
             reason=(
                 "The cumulative bound can leave too much out of this coefficient, including "
-                "retention before a blip visit. A ratio below 0.95 together with reach at least "
-                "0.65 withholds inference. The point remains available. The plug-in spread and "
+                "retention before a blip visit. A ratio below 0.95 withholds inference "
+                "when omission_reach is at least "
+                "0.65 or cannot be computed. The point remains available. The plug-in spread and "
                 "interval are diagnostics. A function inherits a refusal from a named input. "
                 "An LTMLE or SDR plan estimate reports no confidence interval, no p-value and no "
                 "standard error in three cases. First, its bound_ratio is below 0.95: the "
                 "ratio of its standard error to the error that the same residuals give at the "
                 "weights before the cumulative bound (g_bounds=), and its omission_reach is "
-                "at least 0.65: the clipped part of the population is large enough to hide an "
-                "error of that many standard errors. Second, it is a contrast of a "
+                "at least 0.65, or cannot be computed: an upper bound clips, or the plan has a "
+                "modified dose, an odds tilt, trimmed ratios or a policy whose retention is "
+                "not predicted for each arm. Then the ratio decides alone. "
+                "Second, it is a contrast of a "
                 "level that is withheld. Third, for plans alone under automatic bounds, "
                 "the resolved bound lies below 0.01, "
                 "a regimen it reads admits a cumulative probability below 0.01, and a few rows "
@@ -2772,6 +2776,22 @@ def supplies_inference(status: str) -> bool:
     if status == "influence_curve":
         return True
     return STATUS_RECORDS[status].interval == "shown"
+
+
+def display_status(status: str) -> str:
+    """Return the public interval status, preserving each reason for withholding.
+
+    Parameters
+    ----------
+    status : str
+        Internal inference status of an estimate.
+
+    Returns
+    -------
+    str
+        The ordinary status for a shown interval, otherwise its refusal status.
+    """
+    return "influence_curve" if supplies_inference(status) else status
 
 
 def is_labelled(status: str) -> bool:

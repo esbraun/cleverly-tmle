@@ -57,10 +57,12 @@ def _close(shown: str, value: float) -> bool:
 
 
 def _check_cell(shown: str, value: Any, where: tuple[Any, ...]) -> None:
+    if where[-2] in (vocabulary.UPPER, vocabulary.ADJUSTED_P_VALUE):
+        shown = shown.removesuffix("†")
     if value is None:
         assert shown in (vocabulary.MISSING, ""), where
     elif isinstance(value, tuple):
-        low, high = (part.strip() for part in shown.strip("[]").split(","))
+        low, high = (part.strip() for part in shown.removesuffix("†").strip("[]").split(","))
         assert _close(low, float(value[0])) and _close(high, float(value[1])), where
     elif isinstance(value, PValue):
         if shown.startswith("<"):
@@ -145,7 +147,6 @@ def estimate_values(estimate: Any, level: str = "95%") -> dict[str, Any]:
         values[vocabulary.P_VALUE] = PValue(estimate._reported_pvalue())
     else:
         values[vocabulary.SPREAD_LABELS["plugin_std_err"]] = estimate.plugin_std_error
-    values[vocabulary.SUPPORT] = estimate.support.label
     values[vocabulary.DF] = _df_value(estimate)
     return values
 

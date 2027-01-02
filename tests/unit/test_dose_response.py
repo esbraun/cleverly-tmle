@@ -736,19 +736,23 @@ def test_the_curve_notes_state_the_band_and_the_points_apart(
             text = list(read_notes(fig))
             plt.close(fig)
             joined = " ".join(text)
-            assert any(n.startswith("The estimate is experimental.") for n in text) == points
-            labelled = [n for n in text if n.startswith("The simultaneous band is experimental.")]
+            assert any(e.support.label == "experimental" for e in held.estimates.values()) == points
+            assert "experimental" not in joined
+            for e in held.estimates.values():
+                for c in e.cautions:
+                    assert "".join(c.advice().split()) in "".join(joined.split())
+            labelled = [n for n in text if n.startswith("simultaneous band (")]
             assert "band holds" not in joined
             if choice == "none":
                 assert not labelled and "built to cover" not in joined
                 assert "No simultaneous band is drawn" in joined
-                assert ("which is experimental" in joined) == band
+                assert "which is experimental" not in joined
             else:
                 assert "No simultaneous band is drawn" not in joined
                 assert "built to cover every declared pair at once" in joined
-                assert bool(labelled) == band
+                assert bool(labelled) == bool(held.band.cautions)
                 if "n_replicates" in settings:
-                    assert "10,000 multiplier draws" in labelled[0]
+                    assert "10,000 multiplier draws" in held.band.support.reason
 
 
 # ------------------------------------------------- the estimator's own targeting, exactly
@@ -1306,14 +1310,20 @@ def _stratified_curve_fit(strata: bool) -> object:
 
 @pytest.mark.parametrize("strata", [True, False])
 def test_the_short_summary_names_an_unlicensed_band(strata: bool) -> None:
-    """X158-F4: a stratified band reads experimental, and the short summary says so."""
+    """A short summary reports the band's own findings and assumptions."""
     result = _stratified_curve_fit(strata)
-    text = str(result.summary())  # type: ignore[attr-defined]
-    band = result.band.support  # type: ignore[attr-defined]
-    if band.label == "supported":
-        assert "The band is" not in text
-    else:
-        assert f"The band is {band.label}:" in text
+    summary = result.summary()  # type: ignore[attr-defined]
+    text = summary.note("simultaneous_bands").text
+    joint = result.band  # type: ignore[attr-defined]
+    band = joint.support
+    assert "The band is" not in text
+    assert "95% joint coverage" in text
+    assert joint.cautions and joint.assumptions
+    assert "The cautions above apply to the band too." in text
+    estimates = summary.note("interval_assumptions").text
+    assert "fewer than 1 effective rows" in estimates and "Try a wider window." in estimates
+    assert "Overlap could not be checked." in estimates
+    assert "effective rows" not in text and "Assumptions:" not in text
     if strata:
         assert band.label != "supported"
 
