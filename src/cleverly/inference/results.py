@@ -1729,8 +1729,17 @@ def smooth_contrast(
                     variance = next((p.variance for same, p in found if same), result.variance)
                     return replace(result, variance=variance)
                 if exact:
+                    # The stored difference labels the smaller plan. Its new components
+                    # already give that count under the individual arm's name.
+                    supplied = {
+                        replace(m, where="the followers of the plan")
+                        for arm in (a, b)
+                        for m in arm.cautions
+                        if m.code == "few_rows" and m.where == f"{arm.name} arm"
+                    }
                     return replace(
                         stored,
+                        cautions=tuple(m for m in stored.cautions if m not in supplied),
                         name=result.name,
                         alpha=alpha,
                         components=(a, b),
@@ -2270,8 +2279,8 @@ def median_derived(
     reported_inputs : mapping of str to ParameterEstimate or None, default=None
         Input medians whose flags apply to the derived report.
     counted : mapping of str to ParameterEstimate or None, default=None
-        Input medians whose findings read after pooling, such as the count of followers over
-        all splits, apply to the derived report. No split holds such a finding.
+        Input medians with arm or plan row counts measured across all splits.
+        Other findings follow the split rule even when the report has a separate reading.
     indexed : callable or None, default=None
         ``function`` for a caller that also reads the draw's own record: it takes the draw's
         index, counted from 0, and then the draw's estimates.  Pass one of the two.
@@ -2345,7 +2354,8 @@ def median_derived(
         item
         for key, estimate in (counted or {}).items()
         for item in estimate.cautions
-        if not any(item in draw[key].cautions for draw in per_draw if key in draw)
+        if item.code == "few_rows"
+        and not any(item in draw[key].cautions for draw in per_draw if key in draw)
     ]
     if pooled:
         median = replace(median, cautions=annotations_for.merge((*median.cautions, *pooled)))

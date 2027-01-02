@@ -2326,7 +2326,8 @@ def test_allowance_for_missing_outcomes_is_no_caution_by_itself():
             assert only[name].assumptions == fit[name].assumptions
 
 
-def test_restored_ratio_keeps_both_arm_counts():
+@pytest.mark.parametrize("repeats", [1, 2, 3])
+def test_restored_ratio_keeps_both_arm_counts(repeats):
     from cleverly.estimators import TMLE
     from cleverly.interventions import Rule, Static
     from cleverly.learners._sklearn_logistic import logistic_regression
@@ -2340,12 +2341,14 @@ def test_restored_ratio_keeps_both_arm_counts():
             ],
             outcome_learner=logistic_regression(),
             treatment_learner=logistic_regression(),
-            cross_fit=False,
+            cross_fit=repeats > 1,
+            n_folds=2,
+            repeats=repeats,
             simultaneous=False,
             random_state=918267,
         )
         .fit(
-            data(np.random.default_rng(43), 100, 0.3, 0),
+            data(np.random.default_rng(43), 100 if repeats == 1 else 35, 0.3, 0),
             outcome="Y",
             treatment="A",
             covariates=["W"],
@@ -2353,6 +2356,25 @@ def test_restored_ratio_keeps_both_arm_counts():
         .single()
     )
     names = ("ey_regime[rule]", "ey_regime[always 0]")
+    if repeats > 1:
+        native = fit["ate_regime[always 0 vs rule]"]
+        (count,) = [m.count for m in native.cautions if m.code == "few_rows"]
+        for order in (names, names[::-1]):
+            for item in (
+                fit[names[0]],
+                fit.contrast(lambda x: x[0] - x[1], order),
+                fit.ratio(*order),
+                fit.ratio(*order, kind="or"),
+            ):
+                assert not item.supplies_inference
+                assert [m.count for m in item.cautions if m.code == "few_rows"] == [count]
+        return
+    for order in (names, names[::-1]):
+        gap = fit.contrast(lambda x: x[0] - x[1], order)
+        assert gap._restored
+        assert [m for m in gap.cautions if m.code == "few_rows"] == [
+            m for name in order for m in fit[name].cautions if m.code == "few_rows"
+        ]
     for kind in ("rr", "or"):
         for order in (names, names[::-1]):
             ratio = fit.ratio(*order, kind=kind)
@@ -2380,7 +2402,12 @@ def test_longitudinal_contrasts_carry_the_findings_of_both_plans():
         contrasts = [fit["ate_regimen[always vs never]"]] + [
             fit.ratio(*order, kind=kind) for kind in ("rr", "or") for order in (pair, pair[::-1])
         ]
+        rows = [m for name in pair for m in fit[name].cautions if m.code == "few_rows"]
         for contrast in contrasts:
+            if fit.n_repeats > 1:
+                assert [m for m in contrast.cautions if m.code == "few_rows"] == [
+                    min(rows, key=lambda m: m.count)
+                ]
             assert {each(m) for m in contrast.cautions} == expected
             assert notes <= set(contrast.assumptions)
 
@@ -2423,3 +2450,34 @@ def test_a_contrast_over_several_splits_keeps_the_count_over_all_splits():
         *(fit.ratio(*order, kind=kind) for order in (pair, pair[::-1]) for kind in ("rr", "or")),
     ):
         assert counts(item) == [count]
+
+
+def test_a_single_outcome_floor_does_not_bypass_the_split_rule():
+    import pandas as pd
+
+    from cleverly.estimators import TMLE
+    from cleverly.learners._sklearn_logistic import logistic_regression
+    from cleverly.validation.score import score_check
+
+    rng = np.random.default_rng(16)
+    w = rng.normal(size=160)
+    a = rng.binomial(1, 0.5, 160)
+    y = rng.binomial(1, 1 / (1 + np.exp(-3.6 * w + 0.3)))
+    fit = (
+        TMLE(
+            outcome_learner=logistic_regression(C=10),
+            treatment_learner=logistic_regression(),
+            n_folds=2,
+            repeats=3,
+            random_state=1,
+            simultaneous=False,
+            estimands=("ey1", "ey0", "ate", "rr"),
+        )
+        .fit(pd.DataFrame({"W": w, "A": a, "Y": y}), outcome="Y", treatment="A", covariates=["W"])
+        .single()
+    )
+    floors = [r.outcome_floor for r in score_check(fit).rows if r.outcome_floor]
+    assert len(floors) == 3 and sum(f.few_events for f in floors) == 1
+    pair = ("ey1", "ey0")
+    for item in (fit.contrast(lambda x: x[0] - x[1], pair), fit.ratio(*pair)):
+        assert not any(m.code == "few_events" for m in item.cautions)

@@ -1108,7 +1108,13 @@ def with_arm_leverage(
         raise ValueError("a clustered correction after repeated splits needs draws=")
     for name, estimate in estimates.items():
         per_draw = [draw[name] for draw in counts if draw is not None and name in draw]
-        if not per_draw or not supplies_inference(estimate.inference):
+        if not per_draw:
+            continue
+        if not supplies_inference(estimate.inference):
+            # The export still reports the arm count without a variance correction.
+            if all(_readable(draw) for draw in per_draw):
+                smallest = min(draw.label_count for draw in per_draw)
+                out[name] = rows(estimate, smallest, estimand_floor(name, cross_fit), f"{name} arm")
             continue
         if not all(_readable(draw) for draw in per_draw):
             out[name] = annotate(estimate, notes=("few_rows not checked for the smaller arm.",))
