@@ -2229,3 +2229,15 @@ def test_actual_fit_summaries_cover_the_vocabulary():
                 detail,
             ), detail
     assert seen == set(CODES)
+
+
+def test_an_assumption_of_the_estimate_and_its_bootstrap_prints_once() -> None:
+    from types import SimpleNamespace
+
+    shared, own = "No outcome bounds were declared.", "Refits were few."
+    estimate = replace(level("one"), assumptions=(shared,))
+    draws = SimpleNamespace(cautions=(), assumptions=(shared, own))
+    from cleverly._cautions import display_notes
+
+    kept = display_notes({"one bootstrap": draws}, omit=estimate.assumptions)
+    assert [n.text for n in kept] == [f"Assumptions: {own}"]

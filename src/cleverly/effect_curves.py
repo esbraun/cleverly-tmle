@@ -57,7 +57,9 @@ from ._score_cells import (
     risk_move,
     silent_cells,
 )
+from ._signature import hide_parameters
 from ._support import (
+    CLUSTER_POPULATION,
     CLUSTER_SIZE,
     REPLICATE_BELOW_FLOOR_REASON,
     Support,
@@ -441,6 +443,7 @@ def _joint_law(statistic: float, tested: Sequence[ParameterEstimate]) -> JointPV
     return max(out)
 
 
+@hide_parameters("support")
 @dataclass(frozen=True)
 class CurveBand:
     """A simultaneous band of the projection curve over a declared finite grid.
@@ -1035,6 +1038,7 @@ class ProjectionCurve:
         )
 
 
+@hide_parameters("status", "status_reason")
 @dataclass(frozen=True)
 class EffectCurveResult(IntervalCheckMixin):
     """A fitted conditional effect curve: its model, its predictions and how it was fitted.
@@ -1899,6 +1903,7 @@ def score_assessment_support(
     )
 
 
+@hide_parameters("status", "status_reason")
 @dataclass(frozen=True)
 class ScoreAssessment:
     """The risk difference and calibration of a fixed external score, with intervals.
@@ -2991,6 +2996,8 @@ def score_assessment(
         for (label, item), derivative in zip(estimates.items(), derivatives, strict=True):
             found_items = []
             notes = ["poor_overlap not checked for a score."]
+            if CLUSTER_POPULATION in item.support.reason:
+                notes.append(CLUSTER_POPULATION)
             readings = []
             for a, h, q in zip(pair, derivative, (q_t, q_r), strict=True):
                 col = propensity.column_for(a)

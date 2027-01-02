@@ -892,6 +892,7 @@ def test_curves_and_scores_state_it() -> None:
     for estimate in assessed.estimates.values():
         assert estimate.support.reason.count(CLUSTER) == 1
         assert estimate.sampled_clusters == SampledClusters(60)
+        assert CLUSTER in estimate.assumptions
     assert "cluster_population" in assessed.summary().note_codes
     observing = {**learners, "missingness_learner": LogisticRegression()}
     partly = _quietly(lambda: _conditional(45).assess_score("score", **score, **observing))

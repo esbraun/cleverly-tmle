@@ -320,7 +320,8 @@ class TestBootstrapAndBand:
         }
         mutated = replace(result, estimates=estimates)
         assert not any(e.bootstrap.cautions for e in mutated.estimates.values())
-        with pytest.raises(AssertionError):
+        # The bootstrap note then has nothing left to say, so it is absent.
+        with pytest.raises(KeyError, match="bootstrap_cautions"):
             self.check(mutated)
 
     def test_a_band_without_its_support_fails(self, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -641,7 +641,19 @@ def _bootstrap(result: TMLEResult, decimals: int, level: str) -> tuple[SummaryTa
         ca.display_notes(
             attached,
             code="bootstrap_cautions",
-            omit=(CLUSTER_POPULATION,),
+            # The estimates' own note already prints what both intervals assume.
+            omit=(
+                CLUSTER_POPULATION,
+                *(
+                    m
+                    for m in {m for b in attached.values() for m in b.assumptions}
+                    if all(
+                        m in e.assumptions
+                        for e in result.estimates.values()
+                        if e.bootstrap is not None and m in e.bootstrap.assumptions
+                    )
+                ),
+            ),
             mark=any(
                 b.cautions and not b.diagnostic and not b.below_floor for b in attached.values()
             ),

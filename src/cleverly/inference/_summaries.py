@@ -181,7 +181,9 @@ def estimate_summary(estimate: ParameterEstimate, detail: Detail) -> Summary:
     if estimate.bootstrap is not None:
         notes.extend(
             ca.display_notes(
-                {estimate.name + " bootstrap": estimate.bootstrap}, code="bootstrap_cautions"
+                {estimate.name + " bootstrap": estimate.bootstrap},
+                code="bootstrap_cautions",
+                omit=estimate.assumptions,
             )
         )
     sections: list[SummarySection] = []

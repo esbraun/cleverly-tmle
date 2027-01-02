@@ -10,7 +10,7 @@ from .. import _cautions as ca
 from .._inference_status import FEW_CLUSTER_THRESHOLD, FEW_DECIDING_UNITS_STATUS, status_record
 from .._support import CLUSTER_POPULATION
 from . import Cell, Note, Summary, SummarySection, SummaryTable, check_detail, note, vocabulary
-from ._estimates import reason_kind
+from ._estimates import cluster_population_note, reason_kind
 from ._render import count_text, decimals_for, number_text, share_text
 
 __all__ = ["effect_curve_summary", "score_assessment_summary"]
@@ -196,9 +196,15 @@ def effect_curve_summary(result: Any, *, detail: str = "short") -> Summary:
             vocabulary.NOTE_TEXTS["projection_target"].format(target=result.target_sentence),
         )
     ]
-    if CLUSTER_POPULATION in result.status_reason:
+    clustered = CLUSTER_POPULATION in result.status_reason
+    if clustered:
         notes.append(note("cluster_population", CLUSTER_POPULATION))
-    notes.extend(ca.display_notes(dict(getattr(result.fit, "estimates", {}))))
+    notes.extend(
+        ca.display_notes(
+            dict(getattr(result.fit, "estimates", {})),
+            omit=(CLUSTER_POPULATION,) if clustered else (),
+        )
+    )
     notes.extend(coefficient_count_notes(result))
     if result.outside_share > 0:
         notes.append(
@@ -432,9 +438,14 @@ def score_assessment_summary(result: Any, *, detail: str = "short") -> Summary:
                 vocabulary.NOTE_TEXTS["score_withheld"].format(mark=vocabulary.NO_INFERENCE_MARK),
             )
         )
+    named = {f"{score} {name}": e for score, name, e in rows_of}
+    population = cluster_population_note(named)
+    if population:
+        notes.append(population)
     notes.extend(
         ca.display_notes(
-            {f"{score} {name}": e for score, name, e in rows_of},
+            named,
+            omit=(CLUSTER_POPULATION,) if population else (),
             mark=any(e.cautions for e in shown),
         )
     )
