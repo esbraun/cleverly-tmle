@@ -3778,6 +3778,9 @@ For one remaining slope $c$, multiply that risk's allowance by $c^2$. For two
 opposite slopes $(c,-c)$, multiply the difference's own allowance by $c^2$.
 A constant shift contributes no variance. This is a first-order rule even for a
 nonlinear function because its linear approximation has the same influence curve.
+A multiple of one risk or of a difference, plus a constant, also takes the fitted
+interval, scaled and shifted. A nonlinear function gets a symmetric interval instead,
+because the range of a risk does not give the range of the function.
 
 For other gradients, such as the mean of two risks, there is no general rule.
 If an input with nonzero slope has extra variance and the contrast adds none,

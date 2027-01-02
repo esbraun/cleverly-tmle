@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from itertools import chain
+from itertools import chain, product
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, Protocol, TypeVar, cast
 
 import numpy as np
@@ -75,6 +75,7 @@ from .cluster_jackknife import reads_refits
 from .delta import (
     Transform,
     _delta_gradient,
+    _scalar_value,
     delta_method,
     log_odds_ratio_influence,
     log_ratio_influence,
@@ -1721,7 +1722,10 @@ def smooth_contrast(
             )
         )
         estimate = _missing_contrast(
-            estimate, [(inputs[j], float(slopes[j])) for j in active], numeric=gradient is None
+            estimate,
+            [(inputs[j], float(slopes[j])) for j in active],
+            numeric=gradient is None,
+            linear=lambda: _is_linear(function, [item.psi for item in inputs], slopes),
         )
     if estimate._added and estimate._inherited_flag == _DROPPED_REASON:
         estimate = replace(estimate, _inherited_flag="")
@@ -1895,10 +1899,45 @@ def _clustered_attributable_difference(
     )
 
 
+def _is_linear(
+    function: Callable[[FloatArray], float],
+    values: Sequence[float],
+    slopes: Sequence[float] | FloatArray,
+) -> bool:
+    """Whether ``function`` is linear in at most two risks that it reads.
+
+    The value and the slopes at the estimates cannot tell ``p**2`` from a line. Every other
+    combination of a risk halved toward 0, kept, or halved toward 1 can, and stays inside the
+    range, where a logarithm is finite.
+    """
+    psi, weight = np.asarray(values, dtype=float), np.asarray(slopes, dtype=float)
+    active = np.flatnonzero(weight)
+    size = float(np.max(np.abs(weight)))
+    try:
+        value = _scalar_value(function, psi.copy())
+        for probe in product(*[(psi[j] / 2, psi[j], (1 + psi[j]) / 2) for j in active]):
+            at = psi.copy()
+            at[active] = probe
+            line = value + float(weight @ (at - psi))
+            if abs(_scalar_value(function, at.copy()) - line) > 1e-8 * size + 1e-14 * abs(value):
+                return False
+    except (ArithmeticError, ValueError):
+        return False
+    return True
+
+
 def _missing_contrast(
-    estimate: ParameterEstimate, active: list[tuple[ParameterEstimate, float]], *, numeric: bool
+    estimate: ParameterEstimate,
+    active: list[tuple[ParameterEstimate, float]],
+    *,
+    numeric: bool,
+    linear: Callable[[], bool],
 ) -> ParameterEstimate:
-    """Carry the allowance of the local linear contrast, in its reported units."""
+    """Carry the allowance of the local linear contrast, in its reported units.
+
+    A function that is not ``linear`` takes the allowance to first order, in a symmetric
+    interval. The range and the components of its inputs say nothing about its own range.
+    """
     from ._hidden import _Mar
 
     if estimate.scale not in ("level", "difference") or any(
@@ -1910,7 +1949,7 @@ def _missing_contrast(
         if level._mar is None or not level._mar.gross:
             return estimate
         scaled = replace(level._mar, gross=c**2 * level._mar.gross)
-        if level._range_scale() is not None and level.bounds is not None:
+        if level._range_scale() is not None and level.bounds is not None and linear():
             lo, hi = sorted(estimate.psi + c * (v - level.psi) for v in level.bounds)
             return replace(estimate, _mar=scaled, bounds=(lo, hi), range_interval=True)
         return replace(estimate, _mar=scaled)
@@ -1943,6 +1982,7 @@ def _missing_contrast(
         and right._record.surface is not None
         and left._before_level is None
         and right._before_level is None
+        and linear()
     ):
         shift = estimate.psi - c * (left.psi - right.psi)
         bounded = replace(estimate, bounds=(shift - c, shift + c), _unit=c, _shift=shift)

@@ -2210,6 +2210,38 @@ def test_missing_uncovered_contrast(missing_fit, weights):
     assert e._inherited_flag and e._inherited_flag in e.support.reason
 
 
+@pytest.mark.parametrize(
+    "function,names,key,slope",
+    [
+        (lambda p: p[0] ** 2, ["ey1"], "ey1", lambda x: 2 * x),
+        (lambda p: (p[0] - p[1]) ** 2, ["ey1", "ey0"], "ate", lambda x: 2 * x),
+    ],
+)
+def test_missing_nonlinear_function_has_no_range(missing_fit, function, names, key, slope):
+    e = missing_fit.contrast(function, names)
+    assert not e.range_interval and e.components is None and e.bounds is None
+    if missing_fit._median_draws > 1:
+        return
+    assert e.std_error == pytest.approx(
+        abs(slope(missing_fit[key].psi)) * missing_fit[key].std_error, rel=1e-6
+    )
+    low, high = e.ci
+    assert e.psi - low == pytest.approx(high - e.psi)
+
+
+def test_linear_probe():
+    from cleverly.inference.results import _is_linear
+
+    psi = [0.0512, 0.0512]
+    assert _is_linear(lambda p: 3 - 2 * (p[0] - p[1]), psi, [-2.0, 2.0])
+    # The same value and slopes as the difference at these estimates.
+    assert not _is_linear(lambda p: p[0] - p[1] + (p[0] - p[1]) ** 2, psi, [1.0, -1.0])
+    assert not _is_linear(
+        lambda p: p[0] - p[1] + (p[0] - psi[0]) * (p[1] - psi[1]), psi, [1.0, -1.0]
+    )
+    assert not _is_linear(lambda p: np.log(p[0]), psi, [1 / psi[0], 0.0])
+
+
 def test_missing_supplied_gradient_is_exact(missing_fit):
     def doubled(gap):
         return missing_fit.contrast(

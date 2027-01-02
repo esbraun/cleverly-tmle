@@ -1299,7 +1299,8 @@ class TMLEResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         With missing outcomes, a multiple of one risk or of a risk difference keeps
         its allowance for hidden outcomes. Adding a constant leaves the allowance
         unchanged. The rule uses the local slopes, so for a nonlinear function it
-        applies only to the first-order approximation. If an input with nonzero
+        applies only to the first-order approximation, and the interval is symmetric.
+        If an input with nonzero
         slope has extra variance and the contrast adds none, the support reason
         warns that the interval can be too short.
 
