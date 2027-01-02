@@ -117,6 +117,18 @@ In 60 samples of 600 people, an indicator for a group of 8 lost its interval 19 
 For groups of 12, 20 and 40 the counts were 15, 3 and 0. With effect coding the intercept
 also depends on that group and loses its interval too.
 
+### When a working model uses a visit with only one outcome
+
+In a survival model fitted with SDR or IPSI, check `event_free_visits` in the exported
+table. It names the plan and visit behind a missing interval. That includes a visit where
+everyone still following the plan had the event, or was predicted to have it later. Report the estimate alone. The limits under
+`plugin_interval_lower` and `plugin_interval_upper` describe the fitted spread.
+
+Other coefficients can keep their intervals. A contrast that selects the affected
+coefficient loses its interval even if its slope is zero. One affected split suffices.
+A bootstrap cannot restore the interval. Both kinds of simultaneous band leave that
+coefficient out and need at least two eligible estimates.
+
 ## When every patient has had an event
 
 An interval for readmission and one for death can both look reasonable even when their

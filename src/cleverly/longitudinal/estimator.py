@@ -260,6 +260,7 @@ from ..inference.influence import (
     ClusterReference,
     ParameterEstimate,
     Scale,
+    _EventHit,
     _flag_band,
     bars_default_band,
     bound_hides,
@@ -564,6 +565,7 @@ from .sequential import (
     SequentialStep,
     StitchedInitial,
     SuppliedFactors,
+    _constant_endpoints,
     _filled_matrix,
     _level_rows,
     _level_scale,
@@ -4394,7 +4396,9 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         Returns
         -------
         dataframe
-            One row per working-model coefficient in the input backend.
+            One row per working-model coefficient in the input backend. On either scale,
+            ``event_free_visits`` identifies visits at which an SDR or IPSI survival
+            regression used only zeros or only ones, when any coefficient reads one.
         """
         if scale not in ("link", "ratio"):
             raise ValueError(f"scale must be 'link' or 'ratio'; got {scale!r}")
@@ -4535,6 +4539,9 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         dataframe
             One row per reported parameter, in the backend the data arrived in.  A fit with
             a time grid adds a ``time`` column, the grid time of each parameter's horizon.
+            The optional ``event_free_visits`` column explains which visits withhold
+            an SDR or IPSI coefficient interval, including visits where the regression
+            used only ones.
             A fit with a simultaneous band adds ``simultaneous_lower``, ``simultaneous_upper``
             and the label of the band as a whole (``simultaneous_support`` and its ``_reason``,
             ``_evidence`` and ``_limits``), null on a row the band leaves out.
@@ -8299,6 +8306,16 @@ def _limit_sentences(fits: Iterable[RegimenFit]) -> str:
     )
 
 
+def _event_warning(estimates: Mapping[str, ParameterEstimate]) -> str:
+    visits = [
+        f"{name}. {hit.sentence()}" for name, item in estimates.items() for hit in item._event_hits
+    ]
+    event_note = " ".join(visits[:_WARNED_NAMES])
+    if len(visits) > _WARNED_NAMES:
+        event_note += f" And {len(visits) - _WARNED_NAMES} more."
+    return event_note
+
+
 def _warn_parameter_statuses(
     estimates: Mapping[str, ParameterEstimate],
     boundary_reach: str | None = None,
@@ -8322,6 +8339,11 @@ def _warn_parameter_statuses(
     for name, item in estimates.items():
         if item._level_source is not None:
             _warn(f"{name}, {item._level_hits[0]}. " + _LEVEL_WARNING, DataWarning, stacklevel=3)
+    event_note = _event_warning(estimates)
+    if event_note and not any(
+        item.inference == CONSTANT_NODE_STATUS for item in estimates.values()
+    ):
+        _warn(event_note, DataWarning, stacklevel=3)
     fits = tuple(fits)
     limits = _limit_sentences(fits)
     if limits:
@@ -8361,7 +8383,9 @@ def _warn_parameter_statuses(
             )
             continue
         advice = ""
-        if data is not None and data.is_survival:
+        if event_note:
+            advice = ""
+        elif data is not None and data.is_survival:
             advice = (
                 " Report horizons at which the followers of every regimen hold both "
                 "outcome values, or declare a coarser grid, for intervals there."
@@ -8397,9 +8421,10 @@ def _warn_parameter_statuses(
         _warn(
             f"{len(names)} reported parameter(s) take the {status!r} status: {shown}{more} "
             "(constant_node_parameters(result) lists them). "
-            + status_record(status).reason
+            + (status_record(status).plain_reason if event_note else status_record(status).reason)
             + kind
-            + advice,
+            + advice
+            + (" " + event_note if event_note else ""),
             DataWarning,
             stacklevel=3,
         )
@@ -8545,10 +8570,46 @@ def _finish_inner(
     return result
 
 
+def _msm_event_hits(
+    data: LongitudinalData, model: MSMRegimenFit, engine: str
+) -> list[tuple[int, _EventHit]]:
+    """Candidates before restricting to the cells each coefficient reads."""
+    if engine not in ("sdr", "ipsi") or not data.is_survival:
+        return []
+    return [
+        (
+            k,
+            _EventHit(f.regimen.label, model.cause, f.horizon, t, False, value == 1),
+        )
+        for k, f in enumerate(model.fits)
+        for t, value in sorted(_constant_endpoints(f))
+    ]
+
+
+def _withhold_visits(
+    estimates: dict[str, ParameterEstimate], classification: Classification | None
+) -> dict[str, ParameterEstimate]:
+    """Apply the visit veto after the design sets the variance and diagnostic reference."""
+    for name, item in estimates.items():
+        if item._event_hits:
+            status = precedent_status((item.inference, CONSTANT_NODE_STATUS))
+            if status != item.inference:
+                estimates[name] = replace(
+                    item,
+                    inference=status,
+                    reference_df=None,
+                    deciding_df=None,
+                    _event_df=item._test_df(),
+                    support=_support_of(classification, status, None),
+                )
+    return estimates
+
+
 def _msm_estimates(
     data: LongitudinalData,
     msm_fits: Sequence[MSMRegimenFit],
     *,
+    engine: str,
     alpha_sig: float,
     inference: InferenceStatus,
     classification: Classification | None = None,
@@ -8583,6 +8644,8 @@ def _msm_estimates(
         Validated time-ordered study data.
     msm_fits : sequence of MSMRegimenFit
         One projection per cause, in the order the causes are reported.
+    engine : str
+        The estimator used for this draw.
     alpha_sig : float
         Significance level of the reported intervals.
     inference : str
@@ -8656,7 +8719,8 @@ def _msm_estimates(
             and not _observed_course(data, by_label[f.regimen.label], f.horizon)
             and any(data.node_kind(t) == "categorical" for t in range(1, f.horizon + 1))
         ]
-        if checked:
+        candidates = _msm_event_hits(data, msm_fit, engine)
+        if checked or candidates:
             from .._model_scope import _row_support
             from ..msm import link_for
 
@@ -8746,6 +8810,11 @@ def _msm_estimates(
                                 inference = precedent_status((inference, CONSTANT_NODE_STATUS))
                                 if block is None:
                                     break
+            events = tuple(
+                hit._replace(unresolved=bool(failed[column]))
+                for cell, hit in candidates
+                if failed[column] or loaded[:, cell, column].any()
+            )
             # Composed forward, as every other name here is: a term may contain a
             # bracket, and a cause may contain the separator.
             inside = term if msm_fit.cause is None else f"{term}{CAUSE_INFIX}{msm_fit.cause}"
@@ -8797,6 +8866,8 @@ def _msm_estimates(
                 if record is None
                 else replace(estimate, **record.coefficient(position, first_order))
             )
+            if events:
+                estimates[name] = replace(estimates[name], _event_hits=events)
     estimates = restamp_cluster_reference(
         estimates,
         _cluster_reference(data, contributors=contributors),
@@ -8804,6 +8875,9 @@ def _msm_estimates(
         minimum=cluster_interval_floor(family, longitudinal=True),
         floors={name: floor for name, (floor, _) in floor_records.items()},
     )
+    # Linearized surveys still need their replicate variance and reference.
+    if data.replicates is None:
+        estimates = _withhold_visits(estimates, classification)
     shifts = np.concatenate(
         [
             np.zeros(len(msm_fit.model.terms))
@@ -10717,7 +10791,7 @@ class _SequentialEstimator:
             # median over splits reads each split's own, and the band reads the stamped
             # curves (X2).
             def stamp(items: Mapping[str, ParameterEstimate]) -> dict[str, ParameterEstimate]:
-                return replicate_estimates(
+                stamped = replicate_estimates(
                     items,
                     rw,
                     support_of=lambda name, status, df: _support_of(
@@ -10726,6 +10800,8 @@ class _SequentialEstimator:
                     weights=np.asarray(prepared.weights, dtype=float),
                     psu_floor=DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
                 )
+
+                return _withhold_visits(stamped, classification)
 
             repeats = tuple(
                 replace(repeat, estimates=stamp(repeat.estimates)) for repeat in repeats
@@ -12819,6 +12895,7 @@ class _SequentialEstimator:
                     else _msm_estimates(
                         prepared,
                         msm_fits,
+                        engine=self._estimator,
                         level_plans=plans if levels else (),
                         diagnostic=None
                         if truncation == "off"
@@ -17341,6 +17418,7 @@ def _refit_bound(
         reported = _msm_estimates(
             result.data,
             msm_fits,
+            engine=recipe.estimator,
             level_plans=recipe.plans,
             diagnostic=None
             if truncation == "off"
@@ -17392,6 +17470,7 @@ def _refit_bound(
         replayed = replicate_estimates(
             {name: replayed[name] for name in result.estimates}, result.data.replicates
         )
+        replayed = _withhold_visits(replayed, None)
     reasons = {
         row: _replay_truncation(result, recipe.estimator, bounds, row)
         for row in {

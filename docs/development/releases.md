@@ -6,12 +6,6 @@ standards behind this process.
 
 ## Next release
 
-Corrected the whole-node diagnostic spread for very few independent units.
-
-A binary rule mean can now have a wider interval when followers at one final treatment
-level all had the same outcome. Check [the assumptions](../technical-reference/inference.md#a-binary-rule-mean-with-a-constant-final-level).
-The interval is withheld if a saved or edited point estimate loses its arm correction.
-
 A weighted point-treatment fit now stops before training if a requested treatment group
 has only rows of weight zero. Previously it could report a mean and interval based on
 extrapolation alone. The error names the group and, where relevant, its stratum or training
@@ -33,6 +27,12 @@ between −9 and 14 moved them by up to 0.118, 0.052 and 0.053 standard errors, 
 These comparisons use the standard error after deleting the excluded rows. With all
 weights positive, the estimates, intervals and influence curves matched the previous
 fits bit for bit, both in sample and with five folds.
+
+Corrected the whole-node diagnostic spread for very few independent units.
+
+A binary rule mean can now have a wider interval when followers at one final treatment
+level all had the same outcome. Check [the assumptions](../technical-reference/inference.md#a-binary-rule-mean-with-a-constant-final-level).
+The interval is withheld if a saved or edited point estimate loses its arm correction.
 
 Rows with zero observation weight no longer count toward
 [declared stopping thresholds](../technical-reference/point-treatment-tmle.md#the-three-rules)
@@ -66,6 +66,15 @@ Rows with zero observation weight no longer affect treatment density bins, their
 records or dose support counts. Weighted estimates, intervals and warnings can change.
 A [dose-response curve](../technical-reference/dose-response.md#the-estimator) now requires
 at least 20 distinct doses and an interval inside the range among rows with positive weight.
+
+`SDR` and `IPSI` survival working models now withhold a coefficient's interval when the
+coefficient uses a visit where the regression saw only zeros or only ones. The estimate
+stays the same. The `event_free_visits` column
+[names the plan and visit](../user-guide/inference.md#when-a-working-model-uses-a-visit-with-only-one-outcome).
+
+`ParametricGFormula` now fits a plan that changes the odds of treatment at one visit and
+follows a stochastic or modified treatment policy at another. Previously such a
+[plan](../technical-reference/parametric-gformula.md) stopped with an error.
 
 Changing a time grid from weeks to days now scales both limits of a
 [restricted mean difference](../technical-reference/longitudinal-tmle.md#restricted-means-declared-on-the-estimand)

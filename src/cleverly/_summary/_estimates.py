@@ -756,6 +756,9 @@ def estimates_table(
                         spreads=listed,
                     )
                 )
+        sentences.extend(
+            f"{name}. {hit.sentence()}" for name, item in items for hit in item._event_hits
+        )
         notes.append(note("no_inference", " ".join(sentences)))
     qualifications: dict[str, list[str]] = {}
     for name, estimate in items:
