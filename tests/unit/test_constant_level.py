@@ -2313,6 +2313,43 @@ def test_hazard_difference_transform():
                 assert scaled.inference == held.inference
 
 
+@pytest.mark.parametrize(
+    "fn, gradient, unused",
+    [
+        (lambda x: x[0] - x[2], None, True),
+        (lambda x: x[0] - x[1], lambda x: [1 + 5.01e-10, -1 + 5.01e-10], False),
+        (lambda x: (20 + x[0]) - (20 + x[1]), None, False),
+        (lambda x: (10000 + x[0]) - (10000 + x[1]), None, False),
+        (None, None, True),
+    ],
+    ids=["unused", "rounded", "cancelled", "large_shift", "linear"],
+)
+def test_hazard_pair_refusal(fn, gradient, unused):
+    from cleverly.inference import Transform
+    from cleverly.inference.results import linear_functional, transform_estimate
+
+    fit = _event_paths()
+    a, b = [f"risk_regimen[{k} @ t=3]" for k in ("two", "one")]
+    key = "ate_regimen[two vs one @ t=3]"
+    held = replace(fit[key], inference="constant_node_plugin", _level_loss=None)
+    result = replace(fit, estimates={**fit.estimates, key: held})
+    transform = Transform.range_logit(-1, 1)
+    for names in ([a, b], [b, a]):
+        if unused:
+            names.insert(1, "risk_regimen[two @ t=1]")
+        if fn is None:
+            weights = dict(zip(names, (2, 0, -2), strict=True))
+            plain = linear_functional(
+                result.estimates, weights, n=fit.n, name="d", scale="difference"
+            )
+        else:
+            plain = result.contrast(fn, names, gradient=gradient)
+            direct = result.contrast(fn, names, gradient=gradient, transform=transform)
+            assert direct.inference == held.inference
+        assert plain.inference == held.inference
+        assert transform_estimate(plain, transform).inference == held.inference
+
+
 def test_hazard_other_contrasts():
     from cleverly.inference import Transform
 
