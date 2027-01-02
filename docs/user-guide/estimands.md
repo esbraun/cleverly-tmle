@@ -35,6 +35,10 @@ states. See
 
 ## Arm-indexed questions
 
+A comparison needs observations with [positive weight](data-design.md#observation-weights-are-not-estimand-weights)
+in both groups, including the reference group. To ask only for one mean in a two-group
+study, use `CounterfactualMean(treatment=...)`.
+
 | question | typed estimand | reported quantity |
 | --- | --- | --- |
 | Average treatment effect | `ATE` | mean under an arm minus mean under the reference arm |

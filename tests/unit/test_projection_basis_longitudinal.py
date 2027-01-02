@@ -344,7 +344,7 @@ def test_the_scaled_rule_reads_the_weighted_score_parts(clustered: bool) -> None
     ("old", "new"),
     [
         ("combine(terms * weights)", "combine(terms)"),
-        ("np.allclose(weights, 1.0, rtol=0.0, atol=1e-12)", "True"),
+        ("_unit_weights(weights, self._stop)", "True"),
     ],
     ids=["unweighted", "reported"],
 )

@@ -444,6 +444,7 @@ def _solve_one_step_free(
         raise ValueError(f"step_size must be positive; got {step_size}")
 
     current = initial.started(floor)
+    score_factor = stop.score_factor if declared and stop is not None else 1.0
     start = current
     basis = FreeBasis(y, current, submodel, w, mask, target_weights=target_weights)
     epsilon = np.zeros(submodel.dim)
@@ -461,7 +462,7 @@ def _solve_one_step_free(
     while steps < max_steps and (ratio > 1.0 if ratio is not None else state.statistic > tol):
         if state.norm == 0.0:
             break
-        step = dx * basis.direction(state)
+        step = dx * basis.direction(state, score_factor)
         candidate = apply_logistic(current, basis.submodel, step, floor)
         candidate_state = basis.state(candidate)
         if candidate_state.norm > state.norm:

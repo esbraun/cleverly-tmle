@@ -18,6 +18,7 @@ import numpy as np
 
 from .._typing import BoolArray, FloatArray, IntArray
 from .._warnings import warn as _warn
+from ..data.weighting import positive_rows
 from ..exceptions import PositivityWarning
 from ..utils.bounds import OutcomeFloor
 from ._moments import block_rows, row_blocks
@@ -82,7 +83,7 @@ def tails(omega: FloatArray, rows: BoolArray, weights: FloatArray) -> Tails:
 
     The observed state is the one the residual is multiplied at, so a tail there moves the
     curve; the intervention-state representer does not show it. The summaries read the rows
-    where ``omega != 0``, so a rare arm with a constant representer reads no tail.
+    with positive weight where ``omega != 0``, so an arm with a constant representer reads no tail.
 
     Parameters
     ----------
@@ -99,7 +100,7 @@ def tails(omega: FloatArray, rows: BoolArray, weights: FloatArray) -> Tails:
         The summaries and the flag.
     """
     omega = np.asarray(omega, dtype=float)
-    mask = np.asarray(rows, dtype=bool) & (omega != 0.0)
+    mask = positive_rows(weights, np.asarray(rows, dtype=bool) & (omega != 0.0))
     values = np.abs(omega[mask])
     mass = values * np.asarray(weights, dtype=float)[mask]
     squared = float(np.sum(mass**2))
@@ -191,6 +192,8 @@ def clipping(
     outcome: FloatArray,
     rows: BoolArray,
     floor: OutcomeFloor,
+    *,
+    positive: BoolArray | None = None,
 ) -> Clipping:
     """The clipping shares of one stage.
 
@@ -206,6 +209,8 @@ def clipping(
         The residual rows.
     floor : OutcomeFloor
         The interval of the solve.
+    positive : ndarray of bool or None
+        Positive full-sample rows, before selecting residuals.
 
     Returns
     -------
@@ -213,6 +218,9 @@ def clipping(
         The three shares.
     """
     mask = np.asarray(rows, dtype=bool)
+    if positive is not None:
+        mask = mask & positive
+        targeted_plugin = targeted_plugin[positive]
     low, high = floor.lower, floor.upper
 
     def at_clip(values: FloatArray) -> float:
@@ -426,7 +434,9 @@ def direct_diagnostics(
     balance = 0.0
     seen = representer.history.cells[level]
     for fold in range(len(member.fits)):
-        test = np.flatnonzero(representer.folds == fold)
+        test = np.flatnonzero(positive_rows(w, representer.folds == fold))
+        if not test.size:
+            continue
         train = representer.train_rows[fold]
         # The unpenalized fit on the cell column alone, on the fold's training rows. The
         # dictionary's column 0 is 1, so the column is the cell at the observed state and 1

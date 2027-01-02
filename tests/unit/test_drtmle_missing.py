@@ -1128,3 +1128,34 @@ def test_a_complete_treatment_reaches_the_learners(
     with pytest.raises(AssertionError, match="before any learner is fitted"):
         _missing_treatment_fit(frame)
     assert NeverFit.calls > 0
+
+
+def test_zero_mass_missing_bar(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cleverly.estimators import targeting
+
+    frame = _trial(300)
+    frame["wt"] = (np.arange(300) < 240).astype(float)
+    counts = []
+    bar = targeting._negligible_bar
+
+    def record(n: int) -> float:
+        counts.append(n)
+        return bar(n)
+
+    seen = []
+    solve = targeting.solve_bounded_mechanism
+
+    def observe(*args, **kwargs):
+        seen.append(kwargs["positive"])
+        return solve(*args, **kwargs)
+
+    monkeypatch.setattr(targeting, "solve_bounded_mechanism", observe)
+    monkeypatch.setattr(targeting, "_negligible_bar", record)
+    _estimator().fit(
+        frame, outcome="Y", treatment="A", covariates=["W1", "W2"], delta="Delta", weights="wt"
+    )
+    assert counts and set(counts) == {240}
+    assert targeting._solved(0.5, 4e-6, 1e-6, bar(counts[-1]))
+    assert seen
+    for mask in seen:
+        np.testing.assert_array_equal(mask, frame.wt.to_numpy() > 0)
