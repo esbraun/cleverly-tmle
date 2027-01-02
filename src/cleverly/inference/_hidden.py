@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from math import fsum
+from math import fsum, ulp
 from typing import TYPE_CHECKING, overload
 
 import numpy as np
 
 from .._typing import BoolArray, FloatArray, IntArray
 from .delta import reference_quantile
-from .node_variance import hazard_bound
+from .node_variance import BOUNDARY_ALPHA_SPLIT, hazard_bound
 
 if TYPE_CHECKING:
     from ..longitudinal.separable import _FactorRecord
@@ -62,6 +62,30 @@ class PointPredictions(Sequence[FloatArray]):
 
 
 @dataclass(frozen=True, eq=False)
+class _Surface:
+    """Targeted predictions and component curves in validation block order."""
+
+    fitted: FloatArray
+    curve: FloatArray
+    units: IntArray
+    sizes: tuple[int, ...]
+    means: tuple[float, ...]
+
+    @classmethod
+    def join(cls, records: list[PolicyRecord]) -> _Surface | None:
+        parts = [r.surface for r in records if r.surface is not None]
+        if len(parts) != len(records):
+            return None
+        return cls(
+            np.vstack([p.fitted for p in parts]),
+            np.concatenate([p.curve for p in parts]),
+            np.concatenate([p.units for p in parts]),
+            tuple(n for p in parts for n in p.sizes),
+            tuple(x for p in parts for x in p.means),
+        )
+
+
+@dataclass(frozen=True, eq=False)
 class PolicyRecord:
     population: Population
     chances: tuple[FloatArray, ...]
@@ -80,6 +104,7 @@ class PolicyRecord:
     final_score: FloatArray | None = None
     ratio_route: str = ""
     natural: bool = False
+    surface: _Surface | None = None
 
     @property
     def decisions(self) -> int:
@@ -202,6 +227,7 @@ def fold_record(parts: list[PolicyRecord | None]) -> PolicyRecord | None:
         )
         if all(r.orders for r in records)
         else (),
+        surface=_Surface.join(records),
         response=np.vstack([r.response for r in records if r.response is not None])
         if all(r.response is not None for r in records)
         else None,
@@ -350,6 +376,36 @@ def _moved_means(
 _CUT_BLOCK = 8192
 
 
+_Grouped = tuple[IntArray, tuple[FloatArray, FloatArray] | None]
+_Noise = Callable[[FloatArray, FloatArray], FloatArray]
+
+
+def _cluster_noise(
+    group: IntArray, units: IntArray, i: FloatArray, n: FloatArray, k: int, z: float
+) -> _Noise:
+    """Cache the inner products of the two normalized curves per fold."""
+    amounts = np.zeros((2 * k, int(units.max()) + 1))
+    np.add.at(amounts, (group, units), i)
+    np.add.at(amounts, (group + k, units), n)
+    gram = amounts @ amounts.T
+
+    def noise(b: FloatArray, o: FloatArray) -> FloatArray:
+        slopes = np.concatenate((-1 / o, b / o**2), axis=-1)
+        return (z / k) * np.sqrt(np.maximum(0.0, np.sum((slopes @ gram) * slopes, axis=-1)))
+
+    return noise
+
+
+def _cluster_bound(bound: float) -> float:
+    """Gross allowance before node credit, isolated for the omission control."""
+    return bound
+
+
+def _empty_squared(d: FloatArray, s: FloatArray | np.float64, moved: FloatArray) -> FloatArray:
+    """Additional squared reach needed for displacement plus moved noise."""
+    return (d + moved) ** 2 - s**2
+
+
 def _ratio_reach(
     cuts: _Cuts,
     group: IntArray,
@@ -364,10 +420,15 @@ def _ratio_reach(
     B: FloatArray,
     O: FloatArray,
     alpha: float,
+    *,
+    noise: _Noise | None = None,
 ) -> float:
     """Average signed changes across all folds before taking the absolute value."""
     carry = np.zeros((int(group.max(initial=-1)) + 1, 2, 6))
     # The mask can exclude every row of the last folds.
+    if noise is not None:
+        carry = np.zeros((len(B), 2, 6))
+        original = noise(B, O) if np.isnan(cuts[2]).any() else np.array(0.0)
     B0, O0 = B[: len(carry)], O[: len(carry)]
     best = 0.0
     z = reference_quantile(alpha)
@@ -382,6 +443,14 @@ def _ratio_reach(
             change[~finite] = 0.0
             reach = abs(_running_totals(change.T)[-1]) / len(B)
             keep = ((valid | ~touched) & finite).all(axis=1) & np.isfinite((reach / z) ** 2)
+            if noise is not None:
+                empty = np.isnan(cuts[2][block])
+                take = keep & np.repeat(empty, 1 + empty.astype(int))
+                if take.any():
+                    extra = _empty_squared(reach[take], original, noise(b[take], o[take]))
+                    reach[take] = np.maximum(
+                        reach[take], np.sqrt(np.where(np.isfinite(extra) & (extra > 0), extra, 0.0))
+                    )
         best = max(best, float(reach[keep].max(initial=0.0)))
     return best
 
@@ -393,6 +462,7 @@ def _qualifying_cuts(
     value: int | None,
     *,
     count_at_end: IntArray | None = None,
+    units: IntArray | None = None,
     prediction_atol: float = 0.0,
 ) -> _Cuts:
     """Return stable permutation, inclusive ends, common outcomes and opposite risks.
@@ -407,6 +477,12 @@ def _qualifying_cuts(
     y = y[idx]
     seen = np.isfinite(y)
     m = np.cumsum(seen)
+    if units is not None:
+        positions = np.flatnonzero(seen)
+        first = np.unique(units[idx[positions]], return_index=True)[1]
+        counts_seen = np.zeros(len(idx), dtype=np.int64)
+        counts_seen[positions[first]] = 1
+        m = np.cumsum(counts_seen)
     lo = np.minimum.accumulate(np.where(seen, y, np.inf))
     hi = np.maximum.accumulate(np.where(seen, y, -np.inf))
     # A zero raw chance gives an infinite weight, distinct from every finite weight.
@@ -419,7 +495,12 @@ def _qualifying_cuts(
     keep = end & ((m == 0) | hidden)
     counts = m[keep] if count_at_end is None else count_at_end[keep[end]]
     v = np.where(counts, lo[keep], np.nan)
-    q = np.fromiter((hazard_bound(int(i), alpha) if i else 1.0 for i in counts), float)
+    if units is None:
+        q = np.fromiter((hazard_bound(int(i), alpha) if i else 1.0 for i in counts), float)
+    else:
+        q = np.ones_like(counts, dtype=float)
+        some = counts > 0
+        q[some] = 1.0 - np.float_power(BOUNDARY_ALPHA_SPLIT * alpha, 1.0 / counts[some])
     return idx, np.flatnonzero(keep), v, q
 
 
@@ -1000,6 +1081,8 @@ def observed_variance(
     slopes: tuple[float | FloatArray, float | FloatArray],
     *,
     ratio: tuple[_RatioComponent, ...] | None = None,
+    grouped: _Grouped | None = None,
+    iid: tuple[FloatArray, FloatArray] | None = None,
     response_pair: tuple[FloatArray, FloatArray] | None = None,
     fraction: bool | None = None,
 ) -> float:
@@ -1024,6 +1107,24 @@ def observed_variance(
             [fsum(w) for w in np.split(p.weights, np.cumsum([r[0] for r in ratio[:-1]], dtype=int))]
         )
         unit = p.weights / sums[group]
+    units = None
+    noise: _Noise | None = None
+    par_noise = None
+    if grouped is not None or (iid is not None and ratio):
+        if grouped is not None:
+            ids, curves = grouped
+            units = noise_ids = np.unique(ids, return_inverse=True)[1]
+        else:
+            # Singleton noise IDs leave the row counts and signed credit unchanged.
+            noise_ids, curves = np.arange(len(group)), iid
+        if ratio and fraction:
+            assert curves is not None
+            noise = _cluster_noise(group, noise_ids, *curves, len(B), z)
+        elif ratio and curves is not None:
+            # The difference has constant slopes. Combine all folds of each unit
+            # before squaring, including rows outside the candidate cut.
+            i, n = curves
+            par_noise = z * np.sqrt(_cluster_credit((n - i) / len(B), noise_ids))
     bound = 0.0
     for a in range(g.shape[1]):
         on = slopes[0] * arm.chances[0][:, a]
@@ -1038,7 +1139,11 @@ def observed_variance(
         f = (node.taken == a) & np.isfinite(p.outcome)
         y = np.where(f, p.outcome, np.nan)[use]
         amount = np.where(f, left * arm.residuals[0] + right * natural.residuals[0], 0.0)
-        credit = np.sum(amount**2) / total**2
+        credit = (
+            np.sum(amount**2) / total**2
+            if units is None
+            else _cluster_credit(amount / total, units)
+        )
         with np.errstate(divide="ignore"):
             raw = mass / np.where(g[:, a] > 0, node.raw[:, a], 1.0)
         reach = 0.0
@@ -1064,6 +1169,19 @@ def observed_variance(
                 keys = (*keys, PB, PO)
             perm = np.lexsort((y, *(key[use] for key in reversed(keys))))
             rows = np.flatnonzero(use)[perm]
+        elif units is not None:
+            perm = np.lexsort(
+                (
+                    y,
+                    prediction[use, a],
+                    pi[use, a],
+                    g[use, a],
+                    node.taken[use] == a,
+                    on[use],
+                    p.weights[use],
+                )
+            )
+            rows = np.flatnonzero(use)[perm]
         small = large = 0.0
         for order, value in (
             (abs(left + right), None),
@@ -1071,11 +1189,24 @@ def observed_variance(
             (-prediction[:, a], 0),
             (prediction[:, a], 1),
         ):
-            small = max(small, _reach(order[use], mass[use], y, alpha, value))
+            if units is None:
+                small = max(small, _reach(order[use], mass[use], y, alpha, value))
+            else:
+                cuts = _qualifying_cuts(order[rows], y[perm], alpha, value, units=units[rows])
+                idx, ends, _, q = cuts
+                if ends.size:
+                    totals = _running_totals(mass[rows[idx], None])[:, 0]
+                    small = max(small, float(np.max(q * totals[ends])))
             if ratio:
-                cuts = _qualifying_cuts(order[rows], y[perm], alpha, value)
+                if units is None:
+                    cuts = _qualifying_cuts(order[rows], y[perm], alpha, value)
                 idx, ends, v, q = cuts
                 binary = np.isnan(v) | (v == 0) | (v == 1)
+                if par_noise is not None and natural.tilt is None:
+                    # Agreement with any responders retains only the slope floor.
+                    binary = np.isnan(v)
+                    if not binary.any():
+                        continue
                 args = (
                     (idx, ends[binary], v[binary], q[binary]),
                     group[rows],
@@ -1089,7 +1220,12 @@ def observed_variance(
                     t,
                 )
                 if fraction:
-                    reach = max(reach, _ratio_reach(*args, B, O, alpha))
+                    candidate = (
+                        _ratio_reach(*args, B, O, alpha)
+                        if noise is None or (grouped is None and not np.isnan(v).any())
+                        else _ratio_reach(*args, B, O, alpha, noise=noise)
+                    )
+                    reach = max(reach, candidate)
                 else:
                     # PAR remains defined even when the moved natural risk is zero.
                     carry = np.zeros((len(B), 2, 6))
@@ -1098,7 +1234,20 @@ def observed_variance(
                         _, _, cb, co, ab, ao = _risk_moves(*args, block, carry)
                         moved_b, moved_o, _ = _moved_means(B, O, cb, co, ab, ao)
                         change = (moved_o - moved_b) - (O - B)
-                        finite = abs(change[np.isfinite(change)])
+                        distance = abs(_mar_average(change))
+                        if par_noise is not None:
+                            # Empty cuts generate two endpoints, agreement only one.
+                            empty = np.isnan(args[0][2][block])
+                            take = np.repeat(empty, 1 + empty.astype(int))
+                            if take.any():
+                                d = distance[take]
+                                squared = _empty_squared(d, par_noise, np.full_like(d, par_noise))
+                                if grouped is not None:
+                                    distance = np.sqrt(np.maximum(0.0, squared))
+                                else:
+                                    extra = np.where(np.isfinite(squared), squared, 0.0)
+                                    distance[take] = np.maximum(d, np.sqrt(np.maximum(0.0, extra)))
+                        finite = distance[np.isfinite(distance)]
                         reach = max(reach, float(finite.max(initial=0.0)))
             if natural.tilt is not None:
                 large = max(
@@ -1114,7 +1263,7 @@ def observed_variance(
                 )
         best = max(max(small, large) / total, reach)
         bound += max(0.0, (best / z) ** 2 - credit)
-    return float(bound)
+    return _cluster_bound(float(bound)) if grouped is not None else float(bound)
 
 
 def _level_shift(x: FloatArray, mass: float, alpha: float) -> tuple[float, float]:
@@ -1197,3 +1346,302 @@ def _mean_shift(record: PolicyRecord, prefix: bytes, n: int, alpha: float) -> fl
     if not (np.isfinite(mass) and mass > 0 and np.isfinite(x).all() and np.all(x > 0)):
         return None
     return _level_shift(x, mass, alpha)[1]
+
+
+def _cluster_credit(amount: FloatArray, units: IntArray) -> float:
+    """Sum squared unit totals after combining both residual contributions."""
+    # Reduce contiguous unit runs in extended precision before squaring.
+    order = np.flatnonzero(amount)
+    if not order.size:
+        return 0.0
+    order = order[np.argsort(units[order], kind="stable")]
+    starts = np.r_[0, np.flatnonzero(np.diff(units[order])) + 1]
+    sums = np.add.reduceat(amount[order], starts, dtype=np.longdouble).astype(float)
+    return float(np.sum(sums**2, dtype=np.longdouble))
+
+
+def _mar_mode() -> str:
+    """The study alone disables this supplement."""
+    return "all"
+
+
+def _mar_floor(kind: str) -> bool:
+    """The study compares the production ratio rule with a slope floor."""
+    return kind in ("level", "difference")
+
+
+def _mar_reach(
+    d: FloatArray, z: float, s: float, moved: FloatArray, empty: BoolArray
+) -> FloatArray:
+    """Squared movement with noise evaluated at the new gradients."""
+    with np.errstate(over="ignore", invalid="ignore"):
+        change = np.asarray(d)
+        noise = z * np.asarray(moved)
+        old = z * np.float64(s)
+        reach = np.where(
+            empty, _empty_squared(change, old, noise), change**2 + np.maximum(0, noise**2 - old**2)
+        )
+    return np.where(np.isfinite(reach), reach, 0.0)
+
+
+def _mar_nonratio_reach(
+    responder: FloatArray,
+    empty: BoolArray,
+    d: FloatArray,
+    z: float,
+    s: float,
+    moved: FloatArray,
+) -> FloatArray:
+    """Place sampling noise beyond empty endpoints only. The slope floor applies separately."""
+    reach = responder * responder
+    if empty.any():
+        return np.where(empty, _mar_reach(d, z, s, moved, empty), reach)
+    return reach
+
+
+def _mar_link(kind: str, x: FloatArray, y: FloatArray) -> tuple[FloatArray, FloatArray, FloatArray]:
+    """Return the link and its two signed slopes."""
+    if kind == "level":
+        return x, np.ones_like(x), np.zeros_like(x)
+    if kind == "difference":
+        return x - y, np.ones_like(x), -np.ones_like(x)
+    if kind == "or":
+        return (
+            np.log(x) - np.log1p(-x) - np.log(y) + np.log1p(-y),
+            1 / (x * (1 - x)),
+            -1 / (y * (1 - y)),
+        )
+    if kind == "complement":
+        return np.log1p(-x) - np.log1p(-y), -1 / (1 - x), 1 / (1 - y)
+    return np.log(x) - np.log(y), 1 / x, -1 / y
+
+
+def _mar_pool(x: FloatArray, pooled: bool) -> FloatArray:
+    return _mar_average(x)[..., None] if pooled else x
+
+
+def _mar_average(x: FloatArray) -> FloatArray:
+    """Compensate signed fold changes independently for each candidate."""
+    if x.shape[-1] == 1:
+        return np.asarray(x[..., 0])
+    rows = x.reshape(-1, x.shape[-1])
+    return (_running_totals(rows.T)[-1] / x.shape[-1]).reshape(x.shape[:-1])
+
+
+def _mar_gram(
+    x: _Surface, y: _Surface, group: IntArray, units: IntArray, pooled: bool
+) -> FloatArray:
+    """Freeze original component contributions, adding folds within each unit."""
+    k = len(x.sizes)
+    scale = np.asarray(x.sizes)[group] * k
+    block = group if not pooled else np.zeros_like(group)
+    dim = 1 if pooled else k
+    amounts = np.zeros((2 * dim, int(units.max()) + 1))
+    np.add.at(amounts, (block, units), x.curve / scale)
+    np.add.at(amounts, (block + dim, units), y.curve / scale)
+    return amounts @ amounts.T
+
+
+def _mar_guard(
+    x: FloatArray, c: FloatArray, a: FloatArray, new: FloatArray, kind: str
+) -> BoolArray:
+    valid = np.ones_like(new, dtype=bool)
+    if kind in ("or", "complement"):
+        valid &= 1 - new > 8 * ulp(1.0)
+    if kind != "complement":
+        valid &= new > 8 * np.spacing(np.maximum(np.maximum(x, c), a))
+    return np.asarray(np.all(valid, axis=-1))
+
+
+@dataclass(frozen=True, eq=False)
+class _Mar:
+    first: PolicyRecord
+    second: PolicyRecord
+    kind: str
+    pooled: bool
+    gross: float
+
+    @classmethod
+    def make(
+        cls,
+        first: PolicyRecord | None,
+        second: PolicyRecord | None,
+        kind: str,
+        alpha: float,
+        *,
+        pooled: bool = False,
+        range_logit: bool = False,
+    ) -> _Mar | None:
+        if first is None or first.surface is None or first.splits or first.tilt is not None:
+            return None
+        if kind == "level":
+            second = first
+        if (
+            second is None
+            or second.surface is None
+            or second.splits
+            or second.tilt is not None
+            or not first.compatible(second)
+            or first.surface.sizes != second.surface.sizes
+            or not np.array_equal(first.surface.units, second.surface.units)
+        ):
+            return None
+        if kind in ("level", "difference") and (
+            first.response is not None or second.response is not None
+        ):
+            return None
+        if kind != "level" and first.identical(second):
+            return None
+        if _mar_mode() == "off":
+            return None
+        gross = _mar_bound(first, second, kind, alpha, pooled, range_logit)
+        return cls(first, second, kind, pooled, gross)
+
+    @classmethod
+    def folds(cls, parts: list[_Mar | None], alpha: float, range_logit: bool) -> _Mar | None:
+        items = [p for p in parts if p is not None]
+        if not items or len(items) != len(parts):
+            return None
+        return cls.make(
+            fold_record([p.first for p in items]),
+            fold_record([p.second for p in items]),
+            items[0].kind,
+            alpha,
+            range_logit=range_logit,
+        )
+
+
+def _mar_bound(
+    first: PolicyRecord,
+    second: PolicyRecord,
+    kind: str,
+    alpha: float,
+    pooled: bool,
+    range_logit: bool,
+) -> float:
+    """One maximum per treatment level, with one credit for its followers."""
+    from scipy.special import logit
+
+    x, y = first.surface, second.surface
+    assert x is not None and y is not None
+    fixed = first if first.response is None else second
+    p = fixed.population
+    node = p.nodes[0]
+    prediction = fixed.predictions[0]
+    units = np.unique(x.units, return_inverse=True)[1].reshape(-1)
+    k = len(x.sizes)
+    group = np.repeat(np.arange(k), x.sizes)
+    totals = np.array([fsum(w) for w in np.split(p.weights, np.cumsum(x.sizes)[:-1])])
+    u = p.weights / totals[group]
+    w = u / k
+    X, Y = np.asarray(x.means), np.asarray(y.means)
+    ratio = kind not in ("level", "difference")
+    z = reference_quantile(alpha)
+    with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+        old, s, t = _mar_link(kind, _mar_pool(X, pooled), _mar_pool(Y, pooled))
+    if not np.isfinite([old, s, t]).all():
+        return 0.0
+    gram = _mar_gram(x, y, group, units, pooled) if ratio else np.empty((0, 0))
+
+    def noise(a: FloatArray, b: FloatArray) -> FloatArray:
+        grad = np.concatenate((a, b), axis=-1)
+        square = np.sum((grad @ gram) * grad, axis=-1)
+        return np.asarray(np.sqrt(np.maximum(0, square)))
+
+    left, right = (s[0], t[0]) if pooled else (s[group], t[group])
+    if ratio:
+        baseline = float(noise(s, t))
+    else:
+        # Combine before squaring, even for nearly identical policies.
+        scale = np.asarray(x.sizes)[group] * k
+        curve = (left * x.curve + right * y.curve) / scale
+        baseline = float(np.sqrt(_cluster_credit(curve, units)))
+    total = 0.0
+    for j in range(node.bounded.shape[1]):
+        own = node.taken == j
+        h = first.chances[0][:, j]
+        g = second.chances[0][:, j] if kind != "level" else np.zeros_like(h)
+        mass = w * abs(left * h + right * g)
+        use = (mass > 0) & node.active
+        if not use.any():
+            continue
+        seen = own & np.isfinite(p.outcome) & (w > 0) & node.active
+        L = (
+            w
+            * left
+            * (h / node.bounded[:, j] if first.response is None else 1 / first.response[:, j])
+        )
+        V = (
+            w
+            * right
+            * (g / node.bounded[:, j] if second.response is None else 1 / second.response[:, j])
+        )
+        credit = _cluster_credit(
+            np.where(seen, L * first.residuals[0] + V * second.residuals[0], 0.0), units
+        )
+        H = h if first.response is None else own.astype(float)
+        J = g if second.response is None else own.astype(float)
+        F = x.fitted[:, j if first.response is None else 0]
+        D = y.fitted[:, j if second.response is None else 0]
+        U = prediction[:, j]
+        observed = np.where(seen, p.outcome, np.nan)
+        keys = (group, u, H, J, h, g, node.bounded[:, j], U, node.taken, F, D, L, V, observed)
+        rows = np.flatnonzero(use)[np.lexsort(tuple(a[use] for a in reversed(keys)))]
+        raw = np.divide(
+            mass, node.raw[:, j], out=np.full_like(mass, np.inf), where=node.raw[:, j] > 0
+        )
+        ones = np.ones_like(u)
+        best = 0.0
+        for order, value in ((abs(L + V), None), (raw, None), (-U, 0), (U, 1)):
+            idx, end, v, q = _qualifying_cuts(
+                order[rows], observed[rows], alpha, value, units=units[rows]
+            )
+            if not len(end):
+                continue
+            ordered = rows[idx]
+            cuts = (ordered, end, v, q)
+            carry = np.zeros((k, 2, 6))
+            slope = np.zeros((2, 1))
+            for lo in range(0, len(end), _CUT_BLOCK):
+                block = slice(lo, lo + _CUT_BLOCK)
+                if _mar_floor(kind):
+                    start = end[lo - 1] + 1 if lo else 0
+                    ends = end[block]
+                    weights = mass[ordered[start : ends[-1] + 1], None]
+                    run = _running_totals(weights, slope)
+                    bound = q[block] * run[ends - start + 1, 0]
+                    best = max(best, float(np.max(bound**2)))
+                stop, _, cx, cy, ax, ay = _risk_moves(
+                    cuts, group, u, H, J, F, D, ones, ones, 0.0, block, carry
+                )
+                a, b, _ = _moved_means(X, Y, cx, cy, ax, ay)
+                b = np.clip(b, 0.0, 1.0)
+                if ratio:
+                    valid = _mar_guard(X, cx, ax, a, kind) & _mar_guard(Y, cy, ay, b, kind)
+                    if not valid.any():
+                        continue
+                    a, b, stop = a[valid], b[valid], stop[valid]
+                with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+                    new, i, r = _mar_link(kind, _mar_pool(a, pooled), _mar_pool(b, pooled))
+                    d = abs(_mar_average(new - old))
+                    empty = np.isnan(v[np.searchsorted(end, stop)])
+                    if ratio:
+                        reach = _mar_reach(d, z, baseline, noise(i, r), empty)
+                    else:
+                        moved = np.full_like(d, baseline)
+                        responder = d
+                        if range_logit and kind == "level":
+                            before, after = float(_mar_average(X)), _mar_average(a)
+                            if 0 < before < 1:
+                                valid = _mar_guard(X, cx, ax, a, "or") & (after > 0) & (after < 1)
+                                inverse_gradient = before * (1 - before)
+                                delta = abs(logit(after) - logit(before)) * before * (1 - before)
+                                responder = np.where(valid, np.maximum(d, delta), d)
+                                d = np.where(valid, delta, d)
+                                moved[valid] *= inverse_gradient / (
+                                    after[valid] * (1 - after[valid])
+                                )
+                        reach = _mar_nonratio_reach(responder, empty, d, z, baseline, moved)
+                best = max(best, float(np.max(reach, initial=0.0)))
+        total += max(0.0, best / z**2 - credit)
+    return total

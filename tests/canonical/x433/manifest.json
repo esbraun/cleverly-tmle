@@ -1,0 +1,24 @@
+{
+  "study": "x433",
+  "commit": "a0147fe7e7bd241bb5d44eae9f6a5ea352815a26",
+  "replicates": 4800,
+  "stream": 433970123,
+  "cells": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+  ],
+  "study_module_sha256": {
+    "tests/studies/x433.py": "d83a88a87b21446906058b937aebf7d7113bd71fb04878e62be1bb5440f52fa1",
+    "tests/studies/x424.py": "f1888e14af077e6c1d19b8bb68e2a68ef3453ab628d94fb4b3dab6f99fc4f4ae"
+  },
+  "criteria_sha256": "4fbb0102112a8e52b26370ea00b3b8484e4254649e89174efe4d46b506e33d66",
+  "artifacts": {
+    "rows.parquet": "d901306a481663f16d1ad79652a51599d7faeca51764e4ab3f8fb88caddb382e",
+    "summary.csv": "ab8954c96087f6b7d224117ee0d71765b8e9cbf18eba52eea4178964befa610a"
+  }
+}
