@@ -10,7 +10,7 @@ from .. import _cautions as ca
 from .._inference_status import FEW_CLUSTER_THRESHOLD, FEW_DECIDING_UNITS_STATUS, status_record
 from .._support import CLUSTER_POPULATION
 from . import Cell, Note, Summary, SummarySection, SummaryTable, check_detail, note, vocabulary
-from ._estimates import cluster_population_note, reason_kind
+from ._estimates import cluster_population_note
 from ._render import count_text, decimals_for, number_text, share_text
 
 __all__ = ["effect_curve_summary", "score_assessment_summary"]
@@ -240,15 +240,6 @@ _SIEVE_MODES = {
     "schedule": "declared schedule",
     "cv": "chosen by cross-validation",
 }
-
-
-def _ep_reason_kind(result: Any) -> str:
-    """The kind of an EP curve's gap: ``"theory"`` outside the source's theorems."""
-    fit = result.fit
-    declared_learner = fit is not None and fit.estimator.final_learner is not None
-    if result.sieve.mode == "cv" or declared_learner:
-        return "theory"
-    return reason_kind(result.status_reason)
 
 
 def _curve_question(result: Any) -> str:

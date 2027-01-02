@@ -804,7 +804,7 @@ def measured_schedule(n: int) -> int:
     """The one sieve schedule the registered EP studies measured: ``3 + floor(log2(n / 1000))``.
 
     ``ep-cate`` and ``ep-crr`` fit 3, 4 and 5 terms per component at 1,000, 2,000 and 4,000 rows
-    and gate the curve's growth across them (X159-F3). A schedule matches the study
+    and gate the curve's growth across them (X159-F3). A fit matches the study
     only when its schedule gives these sizes there and at its own ``n``.
 
     Parameters
