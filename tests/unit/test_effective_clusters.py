@@ -47,7 +47,7 @@ from cleverly.inference.cluster import (
     rounded_clusters,
 )
 from cleverly.inference.replicate import concentrated_psus
-from cleverly.longitudinal import LTMLE
+from cleverly.longitudinal import LTMLE, DynamicRegimen, Regimen
 from cleverly.longitudinal import estimator as longitudinal_estimator
 from tests.conftest import linear_in_sample
 from tests.unit._inference_status_support import LONGITUDINAL_NODES, longitudinal_learners
@@ -760,7 +760,11 @@ class TestEachFamilyTakesItsArms:
         assert np.any(c1 == 0)
         for value in (0.0, 1.0):
             fit = SimpleNamespace(
-                policy=(), node_ratio=None, horizon=2, assignment=np.full((360, 2), value)
+                regimen=Regimen("fixed", (value, value)),
+                policy=(),
+                node_ratio=None,
+                horizon=2,
+                assignment=np.full((360, 2), value),
             )
             first, second = longitudinal_estimator._follow_arms(
                 result.data,
@@ -771,8 +775,15 @@ class TestEachFamilyTakesItsArms:
 
     def test_a_policy_node_reads_no_arms(self) -> None:
         result = self.ltmle(_clustered_panel(FIVE_TREATED))
+        from tests.unit._unseen_history_support import drawn, share_of
+
+        half = drawn(lambda h: share_of(0.5, h), "half")
         stochastic = SimpleNamespace(
-            policy=(np.full(360, 0.5),), node_ratio=None, horizon=1, assignment=np.ones((360, 1))
+            regimen=DynamicRegimen("mix", (half,)),
+            policy=(np.full((360, 2), 0.5),),
+            node_ratio=None,
+            horizon=1,
+            assignment=np.ones((360, 1)),
         )
         arms = longitudinal_estimator._follow_arms(
             result.data,

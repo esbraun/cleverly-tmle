@@ -426,8 +426,12 @@ treating at both time points and at neither. It reads `experimental`, because th
 support row measured no fewer than 20 clusters. The third column is 10, the
 degrees of freedom of the interval. Below 40 clusters the interval comes from a t distribution
 with the cluster count minus 2 degrees of freedom, which widens it. Clusters of unequal size or
-weight count as fewer ([the effective number of clusters](../technical-reference/inference.md#the-effective-number-of-clusters)). Below 3 clusters the fit
-reports no interval.
+weight count as fewer ([the effective number of clusters](../technical-reference/inference.md#the-effective-number-of-clusters)). Below 3 effective clusters the estimate has no interval.
+
+Suppose only 8 of 24 clinics gave the first treatment in your plan. Even if the plan draws the
+second treatment at random, its interval can rest on just those 8 clinics. The same applies if
+the plan gives one treatment zero chance and 16 clinics gave only that treatment. The fit still
+uses all clinics to calculate the standard error.
 
 Whatever the label, the interval assumes that the sampled clinics hold enough of every kind of clinic that matters ([kinds of clusters the sample can
 miss](inference.md#kinds-of-clusters-the-sample-can-miss)). The summary's note counts the clinics

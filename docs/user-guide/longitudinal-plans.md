@@ -521,6 +521,11 @@ states which fits it refuses and what it was validated against.
 
 ## Count the rows behind each plan
 
+At each visit, count people still under observation who have received treatments the plan
+could give them at every visit so far. Even a very small positive chance counts. A zero chance
+rules that treatment out. If those people come from only a few clinics, the
+[interval can widen](longitudinal.md#clustered-units-and-survey-weights).
+
 Look at the spread of the outcome among followers too. If all the followers who contribute
 to the last regression report the same cost, the estimate keeps its point but loses its interval.
 

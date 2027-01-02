@@ -4167,6 +4167,16 @@ holds the texts.
 `LTMLE.fit(id=...)` treats the cluster as the unit. The cluster is the fold unit and the variance
 unit, in sample and under cross-fitting. The table gives each part of a clustered fit.
 
+A plan contributes one indicator per visit through the horizon if it fixes treatment, applies
+a treatment rule or assigns zero probability to any arm for anyone under observation. At visit
+$t$, include a person still observed before $t$ whose recorded treatments through $t$ match
+each assignment and have strictly positive probability at each stochastic draw. A shift or
+odds tilt uses the natural treatment, so it requires only its presence. A plan that allows
+every arm throughout contributes no indicator.
+
+This convention can widen an interval discontinuously as a probability reaches zero. It
+does not measure concentration of the policy weights. Every cluster still enters the variance.
+
 | part | rule |
 | --- | --- |
 | outer split | `random_partition` draws whole clusters from the labels and `random_state`. `LTMLE.fit` checks the drawn split with `check_integrity` before any learner. A split cluster raises `DataError` |
@@ -4174,7 +4184,7 @@ unit, in sample and under cross-fitting. The table gives each part of a clustere
 | inner Super Learner folds | grouped on the same labels, at every mechanism and node regression |
 | targeting | the pooled fluctuation over every follower of each node, as on an unclustered fit |
 | curve and variance | the row curve summed within each cluster. The variance is $J\,\widehat{\mathrm{var}}(S_c)/n^2$, with $S_c = \sum_{i \in c} D_i$ and $J$ clusters, when the clusters hold equal masses, and the [general form](inference.md#unequal-cluster-sizes) otherwise |
-| status, reference and bands | the rules of [clusters](inference.md#clusters) for a longitudinal fit. Below 40 effective clusters $K$, the Kish count of the subjects' squared-weight masses, the reference is Student $t$ with $\max(K_{df}-2,1)$ degrees of freedom, $J - 2$ at equal masses. The label also reads the dominance factor $I$. Each estimate's count also reads the follow indicator, at every node through its horizon, of each regimen it reads: when the indicators' shares vary by cluster, $K$ is the smallest arm count over them, as for the treatment arms of a point fit. A plan with a stochastic policy node or a modified treatment policy has no follow indicator and reads the weights alone. Below its floor the fit takes `"few_cluster_plugin"`: 6 clusters in sample and 5 cross-fitted for the always-against-never contrast, the counts from which the registered floor studies pass. Every other estimate reads its own floor by panel design and kind, and takes `"few_cluster_estimand_plugin"` below it ([floors of `LTMLE` estimates](inference.md#floors-of-ltmle-estimates)). An estimate no study measured, such as any estimate on a panel of four nodes or a coefficient of a working model with unequal projection weights, reads 40 and takes `"unmeasured_estimand_plugin"` below it. Simultaneous bands need 40 or more |
+| status, reference and bands | the rules of [clusters](inference.md#clusters) for a longitudinal fit. Below 40 effective clusters $K$, the Kish count of the subjects' squared-weight masses, the reference is Student $t$ with $\max(K_{df}-2,1)$ degrees of freedom, $J - 2$ at equal masses when no arm or curve lowers the count. The label also reads the dominance factor $I$. Each estimate's count also reads the follow indicator, at every node through its horizon, of each regimen it reads: when the indicators' shares vary by cluster, $K$ is the smallest arm count over them, as for the treatment arms of a point fit. The visit rule above determines which plans contribute indicators. Below its floor the fit takes `"few_cluster_plugin"`: 6 clusters in sample and 5 cross-fitted for the always-against-never contrast, the counts from which the registered floor studies pass. Every other estimate reads its own floor by panel design and kind, and takes `"few_cluster_estimand_plugin"` below it ([floors of `LTMLE` estimates](inference.md#floors-of-ltmle-estimates)). An estimate no study measured, such as any estimate on a panel of four nodes or a coefficient of a working model with unequal projection weights, reads 40 and takes `"unmeasured_estimand_plugin"` below it. Simultaneous bands need 40 or more |
 | jackknife | `cluster_variance="jackknife"` replaces the cluster influence-curve variance, as [cluster jackknife](inference.md#cluster-jackknife) states. A study declares it as `Inference(cluster_variance="jackknife")` |
 | bootstrap | no support row lists `bootstrap` for a clustered cross-fitted fit, so the percentile interval is shown with the label `experimental`. Each replicate redraws a grouped split over its resampled clusters, so two copies of one cluster can land in different folds |
 

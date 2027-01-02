@@ -446,7 +446,7 @@ from .baselines import (
     mechanism_factors,
     mechanism_reads_parametric,
 )
-from .data import LongitudinalData, Repeated
+from .data import LongitudinalData, Repeated, assignment_matrix
 from .frequency import FrequencyReplicate, ReportedName, frequency_exact
 from .gformula import (
     GFormulaReport,
@@ -6356,30 +6356,41 @@ def _trimmed_status(inference: InferenceStatus, mechanism: Mechanism) -> Inferen
     return inference
 
 
-def _follow_arms(data: LongitudinalData, fits: Sequence[RegimenFit]) -> tuple[BoolArray, ...]:
-    """The follow indicator of each regimen of ``fits`` at each node through its horizon.
+def _plan_arms(data: LongitudinalData, fit: RegimenFit) -> tuple[BoolArray, ...]:
+    """Cumulative support through each visit, omitted for an unrestricted plan."""
+    regimen = fit.regimen
+    assignment = assignment_matrix(fit.assignment, data.n, data.n_times)
+    restricted = False
+    following = np.ones(data.n, dtype=bool)
+    prefixes = []
+    for time in range(1, fit.horizon + 1):
+        j = time - 1
+        present = data.node_present(time) & data.uncensored_through(j)
+        following &= present
+        # Identity nodes, shifts and tilts use the natural treatment. Neither a
+        # branch weight nor a residual ratio says whether that treatment enters.
+        natural = data.is_held_node(time) or (
+            isinstance(regimen, DynamicRegimen) and (regimen.is_mtp(time) or regimen.is_tilt(time))
+        )
+        if not natural:
+            policy = fit.policy[j] if fit.policy else None
+            if policy is None:
+                restricted = True
+                following &= data.node_codes(time) == assignment[:, j]
+            else:
+                rows = np.flatnonzero(present)
+                restricted |= bool(np.any(policy[rows] == 0))
+                codes = data.node_codes(time)[rows].astype(int)
+                following[rows] &= policy[rows, codes] > 0
+        prefixes.append(following.copy())
+    return tuple(prefixes) if restricted else ()
 
-    The indicator at node ``t`` is the rows uncensored through node ``t - 1`` whose treatment
-    matched the regimen's assignment at every node through ``t``. These are the arms the
-    effective count reads for a longitudinal estimate
-    (:func:`~cleverly.inference.cluster.effective_clusters`). A plan with a stochastic policy
-    node or a modified treatment policy has no follow indicator, so it reads none: the count of
-    the subject weights alone, as a continuous exposure does.
-    """
+
+def _follow_arms(data: LongitudinalData, fits: Sequence[RegimenFit]) -> tuple[BoolArray, ...]:
+    """Pool all restricted contributors for the joint cluster heterogeneity test."""
     if data.cluster is None:
         return ()
-    arms: list[BoolArray] = []
-    for fit in fits:
-        if any(node is not None for node in fit.policy) or fit.node_ratio is not None:
-            return ()
-        arms.extend(
-            np.asarray(
-                data.uncensored_through(time - 1) & data.followed_through(fit.assignment, time),
-                dtype=bool,
-            )
-            for time in range(1, fit.horizon + 1)
-        )
-    return tuple(arms)
+    return tuple(arm for fit in fits for arm in _plan_arms(data, fit))
 
 
 def _effective(
@@ -6410,7 +6421,10 @@ def _arms_read(
     """
     out: dict[str, ArmsRead] = {}
     for name, fits in contributors.items():
-        followed = [bool(_follow_arms(data, (fit,))) for fit in fits]
+        # Sampled clusters describe observed outcomes, independently of prefix support.
+        followed = [
+            fit.node_ratio is None and all(node is None for node in fit.policy) for fit in fits
+        ]
         if any(
             not own and data.node_kind(time) != "continuous"
             for fit, own in zip(fits, followed, strict=True)

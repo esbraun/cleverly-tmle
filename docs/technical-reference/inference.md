@@ -2694,8 +2694,10 @@ For a vector estimate each coordinate reads its own curve, and a band takes the 
 
 Each estimate also reads its own $K$, on the rows, arms and centring mass it reads, and that count
 can lie below the design count its fit's status read. A longitudinal estimate's arms are the
-follow indicators of its regimens, so a regimen whose followers sit in few clusters has a smaller
-$K$ than the fit. Below 3 such an estimate is withheld (`"no_cluster_variance_plugin"`), and below
+[follow indicators](longitudinal-tmle.md#clusters) of its contributing regimens. The joint
+test of arm shares includes every visit through the reported horizon for each plan that
+restricts treatment. If the test rejects, the smallest of the design and corrected arm counts
+sets $K$. An unrestricted plan adds no indicators and leaves the other plans' indicators in place. Below 3 such an estimate is withheld (`"no_cluster_variance_plugin"`), and below
 its floor, or where one cluster dominates, an `"influence_curve"` estimate takes
 `"few_cluster_plugin"`; a status that already says more stands. A point-treatment fit reads the
 conservative count over its baseline strata and arms, so no estimate's own count lies below it.
