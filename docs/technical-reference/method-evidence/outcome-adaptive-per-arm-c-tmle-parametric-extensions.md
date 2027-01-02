@@ -10,6 +10,10 @@ The run also predates the interval for attributable risk or fraction that accoun
 observations. This interval change leaves point estimates unchanged. Other changes also affected
 the refits. The verdicts recomputed from the refits agree with the recorded verdicts.
 
+This run predates X433. The [independent interval](../inference.md#independent-attributable-intervals)
+can widen for binary attributable effects when a group has no observed
+followers. Points and curves stay fixed, with no evidence of a change in verdict.
+
 The run predates the [binary PAF correction](../policy-ratio-interval.md) in X424.
 The point estimates stay fixed. No evidence suggests a shift as large as the acceptance margin.
 

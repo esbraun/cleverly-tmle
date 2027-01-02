@@ -816,16 +816,28 @@ def targeted_tilt_estimates(
                     tilt=tilt,
                     kappa=tilt_slope(arm.outcome, pi, tilt),
                 )
+                surfaces = (
+                    tilted_regression(arm.outcome, pi, tilt[None, :])[:, ref],
+                    tilted_regression(natural.outcome, natural.mechanism, tilt[None, :])[ix],
+                )
+                base, aligned = arm_means(target.group)
+                observed, own = natural_course()
+                iid = None
+                if np.allclose(
+                    np.average(np.stack(surfaces), axis=1, weights=w),
+                    [base[ref], observed],
+                    atol=1e-12,
+                    rtol=0,
+                ):
+                    iid = (aligned[:, ref] / size, own / size)
                 return attributable(
                     estimate,
                     first,
                     second,
-                    float(arm_means(target.group)[0][ref]),
-                    natural_course()[0],
-                    surfaces=(
-                        tilted_regression(arm.outcome, pi, tilt[None, :])[:, ref],
-                        tilted_regression(natural.outcome, natural.mechanism, tilt[None, :])[ix],
-                    ),
+                    float(base[ref]),
+                    observed,
+                    surfaces=surfaces,
+                    iid=iid,
                     response_pair=(pi[:, ref], natural.mechanism[ix]),
                 )
             if arms is None or reported.bounds != (-1.0, 1.0):
@@ -950,8 +962,22 @@ def targeted_tilt_estimates(
                 raise ValueError(f"no targeted tilt for the {kind!r} kind")
         return out
 
+    def restore_zero(values: dict[str, Any]) -> dict[str, Any]:
+        # Zero tilt reads this split's original solve, after any fold averaging.
+        if not point_only and not np.any(tilt):
+            attributable_names = {t.name for t in targets if t.kind in ("par", "paf")}
+            for name, value in values.items():
+                source = (repeat.estimates or {}).get(name, result[name])
+                if source._mar is not None:
+                    values[name] = replace(value, _mar=source._mar)
+                elif name in attributable_names or (
+                    source._contrast is not None and source._contrast.grouped
+                ):
+                    values[name] = replace(value, _contrast=source._contrast)
+        return values
+
     if folds is None:
-        return report(None), converged
+        return restore_zero(report(None)), converged
     from ..estimators.tmle import _average_over_folds, _fold_centring
 
     # The fold-evaluated construction: the equal 1/V average of the fold plug-ins, with the
@@ -971,4 +997,4 @@ def targeted_tilt_estimates(
     )
     if point_only:
         return {name: TiltPoint(float(averaged[name].psi)) for name in averaged}, converged
-    return averaged, converged
+    return restore_zero(averaged), converged

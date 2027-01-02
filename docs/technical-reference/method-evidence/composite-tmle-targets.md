@@ -1,5 +1,9 @@
 # Arm functionals of the composite TMLE
 
+**Recorded before** X426. The new allowance can widen binary mean, difference and ratio intervals with missing outcomes.
+These reporting cells set no coverage floor.
+The [ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md) identifies the run.
+
 This study checks the interval of every arm mean, difference and ratio that `TMLE` reports when
 both the treatment and the outcome are missing for some rows. The [composite
 indicator](../dr-tmle/theorem.md#observational-missing-data-the-composite-indicator) handles both

@@ -8,6 +8,10 @@ The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/
 identifies the recorded run.
 The run also predates the interval for the tilted attributable risk that accounts for shared observations. Point estimates stand. That version could withhold a limit. The 8,400 affected fits were refitted, with a withheld limit counted as a miss. One of 25,200 limits is withheld and the three coverage values lie between 0.954 and 0.957. No verdict changes, so the result stands.
 
+This run predates X433. The [independent interval](../inference.md#independent-attributable-intervals)
+can widen for binary attributable effects when a group has no observed
+followers. Points and curves stay fixed, with no evidence of a change in verdict. Clustered and replicate fits at nonzero tilt receive no attributable allowance.
+
 The run also predates X399. The [tilted interval](../validation-methods.md#targeted-missingness-tilt)
 can widen or return for PAR without changing the point. This favors the coverage
 and tail checks. The property checks read ATE. Tilted PAF remains descriptive.

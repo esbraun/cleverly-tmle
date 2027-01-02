@@ -113,6 +113,8 @@ from ..utils.bounds import OutcomeScaler, bound
 from ._hidden import (
     AdaptiveRecord,
     PolicyRecord,
+    _Grouped,
+    _Mar,
     _RatioComponent,
     adaptive_variance,
     hidden_variance,
@@ -2409,9 +2411,20 @@ class _PolicyInterval:
     decisions: int
     largest: float
     reason: str = ""
-    fold: tuple[PolicyRecord, PolicyRecord, tuple[float, float], _RatioComponent | None] | None = (
-        None
-    )
+    grouped: bool = False
+    net: bool = False
+    on_stamp: float | None = None
+    fold: (
+        tuple[
+            PolicyRecord,
+            PolicyRecord,
+            tuple[float, float],
+            _RatioComponent | None,
+            _Grouped | None,
+            tuple[FloatArray, FloatArray] | None,
+        ]
+        | None
+    ) = None
 
     @classmethod
     def pooled(
@@ -2424,16 +2437,42 @@ class _PolicyInterval:
         if not folds:
             return cls.mixture(parts, [1.0 / len(parts)] * len(parts))
         assert len(folds) == len(parts)
-        arm = fold_record([a for a, _, _, _ in folds])
-        natural = fold_record([b for _, b, _, _ in folds])
+        arm = fold_record([a for a, *_ in folds])
+        natural = fold_record([b for _, b, *_ in folds])
         assert arm is not None and natural is not None
-        gradients = np.vstack([np.tile(s, (len(a.population.rows), 1)) for a, _, s, _ in folds])
-        ratio = tuple(r for *_, r in folds if r is not None)
+        gradients = np.vstack([np.tile(s, (len(a.population.rows), 1)) for a, _, s, *_ in folds])
+        fraction = parts[0].scale == "fraction"
+        payloads = [g for *_, g, _ in folds if g is not None]
+        local = [pair for *_, pair in folds if pair is not None]
+        iid = None
+        if not payloads and len(local) == len(folds):
+            iid = (np.concatenate([x for x, _ in local]), np.concatenate([y for _, y in local]))
+        ratio = tuple(r for *_, r, _, _ in folds if r is not None)
+        if not payloads and iid is None and not fraction and natural.tilt is None:
+            ratio = ()
         assert not ratio or len(ratio) == len(folds)
+        grouped = None
+        if payloads:
+            assert len(payloads) == len(folds)
+            ids = np.concatenate([g[0] for g in payloads])
+            curves = [c for _, c in payloads if c is not None]
+            grouped = (
+                ids,
+                (np.concatenate([c[0] for c in curves]), np.concatenate([c[1] for c in curves]))
+                if curves
+                else None,
+            )
         bound = observed_variance(
-            arm, natural, alpha, (gradients[:, 0], gradients[:, 1]), ratio=ratio or None
+            arm,
+            natural,
+            alpha,
+            (gradients[:, 0], gradients[:, 1]),
+            ratio=ratio or None,
+            grouped=grouped,
+            fraction=fraction,
+            iid=iid,
         )
-        return cls(bound, 1, variance)
+        return cls(bound, 1, variance, grouped=grouped is not None)
 
     @classmethod
     def mixture(
@@ -2443,13 +2482,15 @@ class _PolicyInterval:
         if not any(p._contrast for p in parts):
             return None
         bound = sum(w * w * p._hidden for w, p in zip(weights, parts, strict=True))
-        return cls(bound, 1, max(p.variance for p in parts))
+        grouped = any(p._contrast and p._contrast.grouped for p in parts)
+        return cls(bound, 1, max(p.variance for p in parts), grouped=grouped, net=grouped)
 
     def mapped(self, slope: float) -> _PolicyInterval:
         return replace(
             self,
             bound=self.bound * slope**2,
             largest=self.largest * slope**2,
+            on_stamp=None if self.on_stamp is None else self.on_stamp * slope**2,
         )
 
 
@@ -2864,9 +2905,13 @@ class ParameterEstimate:
         default=None, compare=False, repr=False, kw_only=True
     )
     _adaptive_checked: bool = field(init=False, default=False, compare=False, repr=False)
+    # A pooled level can have neither a split contrast nor a variance addition.
+    _pooled: bool = field(default=False, compare=False, repr=False, kw_only=True)
     _split_implicit: bool = field(default=False, compare=False, repr=False, kw_only=True)
     _split_adaptive: bool = field(default=False, compare=False, repr=False, kw_only=True)
     _split_base: float | None = field(default=None, compare=False, repr=False, kw_only=True)
+    _mar: _Mar | None = field(default=None, compare=False, repr=False, kw_only=True)
+    _before_mar: float = field(init=False, default=0.0, repr=False)
     _record: PolicyRecord | None = field(default=None, compare=False, repr=False, kw_only=True)
     _before_level: ParameterEstimate | None = field(
         default=None, compare=False, repr=False, kw_only=True
@@ -3040,6 +3085,17 @@ class ParameterEstimate:
         return a._before_level or a, b._before_level or b
 
     def __post_init__(self) -> None:
+        self._legacy_interval()
+        object.__setattr__(self, "_before_mar", self._added)
+        if self._mar is not None and self.supplies_inference:
+            existing = 0.0 if self.node is None else self.node.node_variance
+            object.__setattr__(self, "_added", max(self._added, self._mar.gross - existing))
+
+    def _pre_mar_std_error(self) -> float:
+        """Standard error for overlap assessment before the missing-outcome supplement."""
+        return _root(self.variance + self._before_mar)
+
+    def _legacy_interval(self) -> None:
         # replace() passes the displayed support back. Rebuild from the ordinary
         # record even when the new components or status remove the flag.
         if self.support is not None:
@@ -3057,8 +3113,24 @@ class ParameterEstimate:
             else:
                 support = self.support._with_flag(self._inherited_flag)
             object.__setattr__(self, "support", support)
+        if (
+            self._contrast is not None
+            and self._contrast.on_stamp is not None
+            and (
+                self.stamped_df is not None or self.curve_t_reference or self.replicate is not None
+            )
+        ):
+            part = self._contrast
+            object.__setattr__(
+                self,
+                "_contrast",
+                replace(part, bound=self._contrast.on_stamp, grouped=True, on_stamp=None),
+            )
         if self._level_loss is not None:
             self._resolve_level()
+        elif self._contrast is not None and self._contrast.grouped:
+            if self.supplies_inference:
+                self._apply_bound(self._contrast.bound / self._unit**2, net=self._contrast.net)
         elif self._contrast is not None and self.skew_interval:
             self._resolve_contrast(self._contrast)
         else:
@@ -3387,12 +3459,16 @@ class ParameterEstimate:
         self._explain(reason)
         return self._hidden if skew and not reason else None
 
-    def _apply_bound(self, bound: float) -> None:
+    def _apply_bound(self, bound: float, *, net: bool = False) -> None:
         # ``bound`` is on the scale of the unscaled risks. Subtracting there keeps a bound that the
         # node supplement covers exactly from leaving a rounding error at another spacing.
         existing = 0.0
-        if self.node is not None:
-            existing = self.node.loadings.bound(self.node.gradient / self._unit)
+        if self.node is not None and not net:
+            existing = (
+                self.node.node_variance
+                if self._unit == 1.0
+                else self.node.loadings.bound(self.node.gradient / self._unit)
+            )
         object.__setattr__(self, "_hidden", max(0.0, bound - existing) * self._unit**2)
         if (
             (self._level_loss is not None and not self._fold_diagnostic)
@@ -3748,9 +3824,11 @@ class ParameterEstimate:
         low, high = mover_ci(
             float(minuend.psi), limits[0], float(subtrahend.psi), limits[1], correlation=correlation
         )
-        return self._policy_union(
-            self._unit * low - margin, self._unit * high + margin, alpha, margin
-        )
+        low, high = self._unit * low, self._unit * high
+        if self._added > self._before_mar:
+            half = float(reference_quantiles(alpha)) * self._plugin_std_error()
+            low, high = min(low, self.psi - half), max(high, self.psi + half)
+        return self._policy_union(low - margin, high + margin, alpha, margin)
 
     def _arm_variance(self, arm: ParameterEstimate) -> float:
         """A MOVER mean's variance, times this estimate's leverage multiplier when it has one.
@@ -3869,6 +3947,9 @@ class ParameterEstimate:
                 )
                 lower = down_1**2 + up_0**2 - 2.0 * r * down_1 * up_0
                 upper = up_1**2 + down_0**2 - 2.0 * r * up_1 * down_0
+                if self._added > self._before_mar:
+                    square = (z * self._plugin_std_error() / self._unit) ** 2
+                    lower, upper = np.maximum(lower, square), np.maximum(upper, square)
                 return self._policy_grid(
                     z,
                     self.inference_value - self._unit * np.sqrt(np.maximum(lower, 0.0)) - margin,
@@ -4112,7 +4193,13 @@ class ParameterEstimate:
         (:meth:`~cleverly.inference.policy.PolicyVariance.interval`).
         """
         if self.policy is not None:
-            return self.policy.interval(center, alpha, df, slope=slope, margin=margin)
+            limits = self.policy.interval(center, alpha, df, slope=slope, margin=margin)
+            if self._added <= self._before_mar:
+                return limits
+            low, high = wald_ci(
+                center, self._plugin_std_error() * slope, alpha, df=df, margin=margin
+            )
+            return min(low, limits[0]), max(high, limits[1])
         return wald_ci(center, self._plugin_std_error() * slope, alpha, df=df, margin=margin)
 
     def _null_inference_value(self, null: float | None) -> tuple[float, float]:
@@ -5755,6 +5842,7 @@ def interval_reference(
         ):
             # The variance below already holds the addition, so drop the records it comes from.
             changes.update(
+                _mar=None,
                 components=None,
                 _adaptive_pair=None,
                 skew_interval=True,
@@ -6868,6 +6956,7 @@ def median_estimates(
             if undecided or parts[0].inference == UNSEEN_HISTORY_STATUS
             else None,
             support=parts[0].support._ordinary,
+            _pooled=True,
             # False records a checked split contrast even when all additions
             # vanish. It still uses the skew correction on its inference scale.
             _split_added=added if added or checked or any(p._contrast for p in parts) else None,

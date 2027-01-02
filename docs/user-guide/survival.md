@@ -227,7 +227,8 @@ To change units, multiply the difference and both confidence limits by the same 
 For example, multiply weeks by seven to report days. For percentage points, first ask for
 the risk difference and then multiply all three numbers by 100. If you supply your own
 function `100 * (p1 - p0)`, the software cannot tell from its value and slope that it
-always scales a difference. It can give a different interval. In one two-visit example,
+always scales a difference. It can give a different interval, or none when everyone in one
+treatment group has the same outcome. In one two-visit example,
 the function gave [−16.79, 13.00] percentage points, while scaling the risk difference's
 limits gave [−18.44, 12.58].
 

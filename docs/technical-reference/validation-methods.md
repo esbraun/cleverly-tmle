@@ -4141,6 +4141,13 @@ crossing already found is refined. The point search solves each tilt without for
 `tests/unit/test_tipping_search.py` checks the answer against the previous dense 1,025-point search
 on six laws, and puts two crossings inside one coarse interval with mutation controls (X176-F4).
 
+For binary point means, differences and ratios at $\gamma=0$, the
+[missing-outcome allowance](inference.md#binary-risks-with-missing-outcomes)
+comes from the original solve in each split. At nonzero tilt this allowance does
+not apply. Standard errors and limits can therefore jump at zero even when the
+point estimate varies continuously. A change of interval inclusion across this
+jump need not correspond to a limit equal to the null.
+
 The tilt applies $\gamma$ on the logit of the outcome scale that the fit uses.
 A binary outcome uses that scale directly.
 A continuous outcome maps onto $[0, 1]$ through the declared `q_bounds`.

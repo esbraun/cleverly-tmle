@@ -157,12 +157,25 @@ PAR and PAF with missing outcomes, cross-fitted, and the controlled direct effec
 
 ### Missing outcomes and controlled direct effects
 
+With binary outcomes and `delta=`, a group with few responses can widen
+a fixed treatment mean, difference or ratio even when the arms share no
+followers. The [interval calculation](inference.md#binary-risks-with-missing-outcomes)
+uses the targeted risks in that group. When nobody responds, it allows
+for sampling noise beyond the possible change in risk. The estimate stays
+the same. With rare events and poor overlap, [intervals can widen substantially](policy-ratio-interval.md#missing-outcomes-in-point-estimates).
+A response model can hide low response in a subgroup. Check response counts
+by treatment and by covariates that could modify response, even if the fit
+gives no caution.
+
 For attributable risk and fraction, a responder can contribute to both means.
 The [interval](inference.md) combines the two residual contributions before
 squaring them. With missing outcomes the two predictions may differ.
 For binary PAF at zero tilt, the same group can move both risks. The interval
 checks that change using the two targeted predictions, with the observed
 outcome in place of the natural prediction for complete data.
+For independent binary PAR and PAF, an empty group can shift the risks
+while sampling error acts in the same direction. The [interval calculation](inference.md#independent-attributable-intervals)
+keeps the two contributions from each person together.
 
 With an observation indicator $\Delta$, let $X=(A,W)$,
 $m(X)=E(Y\mid\Delta=1,X)$, and $\pi(X)=P(\Delta=1\mid X)$. Under missingness at random given
