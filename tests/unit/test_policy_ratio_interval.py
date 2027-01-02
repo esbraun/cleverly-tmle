@@ -19,6 +19,7 @@ from cleverly.inference.results import (
     smooth_contrast,
     transform_estimate,
 )
+from cleverly.learners._sklearn_logistic import logistic_regression
 from tests.unit.test_correlated_contrast_interval import _pair, _record
 from tests.unit.test_hidden_flag import _two
 
@@ -68,7 +69,7 @@ def test_disjoint():
 
 
 def _lr():
-    return LogisticRegression(C=1e6, max_iter=500)
+    return logistic_regression(C=1e6, max_iter=500)
 
 
 def _ix():
@@ -869,10 +870,31 @@ def test_complete_transform():
     assert [x._added for x in mapped] == pytest.approx([0.01] * 3)
     before = median_estimates([{"r": x} for x in mapped])["r"]
     median = median_estimates([{"r": x} for x in draws])["r"]
-    after = transform_estimate(median, Transform.log())
-    assert after.variance == pytest.approx(median.variance / median.psi**2)
-    assert before.variance != pytest.approx(after.variance)
-    assert after._contrast is None
+    late_variance = median.variance / median.psi**2
+    assert before.variance != pytest.approx(late_variance)
+    assert before._contrast is None
+    assert before.variance_source == "split_hidden_variance"
+    with pytest.raises(ValueError):
+        transform_estimate(median, Transform.log())
+
+
+def test_transform_refuses_a_plain_median():
+    from cleverly.inference.influence import median_estimates
+
+    arm = _pair().components[0]
+    median = median_estimates([{"x": replace(arm, psi=p)} for p in (0.3, 0.4, 0.7)])["x"]
+    assert median.variance > arm.variance
+    with pytest.raises(ValueError):
+        transform_estimate(median, Transform.log())
+
+
+def test_transform_refuses_log_then_logit():
+    arm = replace(_pair().components[0], psi=0.435)
+    direct = transform_estimate(arm, Transform.logit())
+    assert direct.variance == pytest.approx(arm.variance / (arm.psi * (1 - arm.psi)) ** 2)
+    logged = transform_estimate(arm, Transform.log())
+    with pytest.raises(ValueError):
+        transform_estimate(logged, Transform.logit())
 
 
 @pytest.mark.parametrize("role", ["plain", "weights", "cluster", "strata"])
@@ -1289,13 +1311,13 @@ def _sparse_fraction(law, **options):
 
     def learner(c=1e6):
         return make_pipeline(
-            PolynomialFeatures(2, interaction_only=True), LogisticRegression(C=c, max_iter=500)
+            PolynomialFeatures(2, interaction_only=True), logistic_regression(C=c, max_iter=500)
         )
 
     return (
         TMLE(
             outcome_learner=learner(0.015 if law == "shrink" else 1e6),
-            treatment_learner=LogisticRegression(C=1e6, max_iter=500),
+            treatment_learner=logistic_regression(C=1e6, max_iter=500),
             missingness_learner=learner(),
             cross_fit=law == "extrap5",
             n_folds=5,

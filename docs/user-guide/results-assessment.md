@@ -46,9 +46,17 @@ can lose its interval even if each risk has one. Saving and loading the result
 preserves the information needed to check a new sum. A [hazard risk](inference.md#when-one-treatment-group-has-just-one-outcome-value) can also keep its interval when a treatment group has zero events. Check each comparison separately.
 
 A saved fit can check a direct difference or ratio even when a mean has
-no interval. If the comparison has an interval only because it accounts
+no interval. When a comparison of time lost uses one risk per plan, the same
+comparison of survival time reverses the sign. For example, an interval of
+2 to 5 days lost becomes −5 to −2 days of survival. Ask for the difference
+directly from the saved risks. If the comparison has an interval only because it accounts
 for a constant level, transforming it later loses that interval. Check the transformed
 result's `supplies_inference` before reading limits.
+
+To change the scale of a comparison, call `result.contrast()` again on the
+original fit with the new `transform=`. With repeated splits, this
+[transforms each comparison](../technical-reference/inference.md#transformed-parameters)
+before taking the median.
 
 A result (`CausalResult`) is a read-only mapping from each row name of the summary, such as `ate` or
 `ey[1]`, to that row's estimate (`ParameterEstimate`). A dose-response curve, a conditional effect
