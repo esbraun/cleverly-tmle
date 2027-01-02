@@ -486,7 +486,7 @@ from .hazard_backward import (
     plan_time_varying,
     target_time_varying,
 )
-from .ipsi import IPSICell, fit_cells_ipsi
+from .ipsi import IPSICell, fit_cells_ipsi, tilted_plans
 from .joint import (
     JointFit,
     StackSpec,
@@ -5323,6 +5323,13 @@ def _run_gformula(
     The models are fitted once and every plan reads the same uniforms, so a contrast is the
     difference of two cells that share their simulation error.
     """
+    # A policy makes the diagnostics read every node's observed density, including
+    # any tilt. Keep its factors for draws on simulated histories. Tilt-only plans
+    # have no policy numerator and need no attachment.
+    plans = tuple(
+        tilted_plans(data, (plan,), mechanism)[0] if plan.has_policy and plan.has_tilt else plan
+        for plan in plans
+    )
     fits, _ = run_gformula(
         data,
         plans,
