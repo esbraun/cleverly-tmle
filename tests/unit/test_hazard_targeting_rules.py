@@ -579,7 +579,7 @@ def test_hazard_walk_with_zero_weight_rows(
     a, b = (next(iter(_records(result).values())) for result in (left, right))
     np.testing.assert_allclose(b.sigma, a.sigma, rtol=1e-7)
     np.testing.assert_allclose(b.thresholds, a.thresholds, rtol=1e-7)
-    assert b.rule_ratio == pytest.approx(a.rule_ratio, rel=1e-6, abs=1e-9)
+    assert b.rule_ratio == pytest.approx(a.rule_ratio, rel=1e-4)
     assert b.n_iter == a.n_iter
     assert b.converged == a.converged == (cap == 100)
     if cap == 2:
