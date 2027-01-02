@@ -12,6 +12,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 import functools
+import json
 import warnings
 from typing import Any
 
@@ -721,11 +722,13 @@ def _far_fill(values: np.ndarray, numeric: bool) -> Any:
 def _readers(result: Any) -> dict[str, Any]:
     """What a user reads beyond the estimates: warnings, validation, summary, truncation."""
     validation = result.validate()
+    truncation = result.diagnostics.truncation_curve().to_frame()
+    truncation["caution_counts"] = truncation["caution_counts"].map(json.loads)
     return {
         "warnings": [(record.category, str(record.message)) for record in result.fit_warnings],
         "validate": [(item.name, item.status, item.detail) for item in validation.items],
         "summary": str(result.summary(detail="full")),
-        "truncation": result.diagnostics.truncation_curve().to_frame().to_dict(),
+        "truncation": truncation.to_dict(),
     }
 
 
@@ -806,7 +809,10 @@ def _assert_same(left: Any, right: Any) -> None:
     if isinstance(left, dict):
         assert left.keys() == right.keys()
         for key in left:
-            _assert_same(left[key], right[key])
+            if key == "count" and "code" in left and left[key] is not None:
+                assert right[key] == pytest.approx(left[key], rel=1e-12, abs=0)
+            else:
+                _assert_same(left[key], right[key])
     elif isinstance(left, (list, tuple)):
         assert len(left) == len(right)
         for a, b in zip(left, right, strict=True):

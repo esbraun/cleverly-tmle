@@ -912,7 +912,7 @@ def test_t20_draws_and_ties(cost):
     result = curve(d)
     row, anchor = result.rows("toc")
     assert row["tied_cut"] and np.isfinite(row["band_lower"])
-    assert WITHHELD["anchor"] in anchor["status_reason"]
+    assert WITHHELD["anchor"] in anchor["assumptions"]
     masks = _block_masks(np.random.default_rng(1), 20, len(d))
     # Put a constant half-sample first, leaving all the sampled sets intact.
     masks = masks[np.argsort(masks[:, i])]
@@ -933,7 +933,7 @@ def test_t20_draws_and_ties(cost):
         n_half_samples=20,
         random_state=1,
     )
-    assert WITHHELD["constant"] in paired.rows("toc", "S - R")[0]["status_reason"]
+    assert WITHHELD["constant"] in paired.rows("toc", "S - R")[0]["assumptions"]
     assert np.isfinite(paired.rows("toc", "R")[0]["std_error"])
     assert np.isnan(paired.rows("toc", "S")[0]["band_lower"])
 

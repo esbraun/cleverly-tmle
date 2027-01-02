@@ -9,6 +9,7 @@ time ``k - 1``, so censoring ties with the events of node ``k - 1``.
 
 from __future__ import annotations
 
+import json
 import warnings
 from fractions import Fraction
 from functools import cache
@@ -1360,6 +1361,12 @@ def _seconds_fit(gap: int, *, reversal: bool = False, **settings: Any) -> Any:
     return CausalStudy(data, design=design).estimate(target, random_state=51219, **settings)
 
 
+def _check_seconds_findings(row: Any, exported: dict[str, Any]) -> None:
+    assert row.cautions == ", ".join(exported["cautions"])
+    assert json.loads(row.caution_counts) == exported["caution_counts"]
+    assert json.loads(row.assumptions) == exported["assumptions"]
+
+
 def _check_seconds_curve(fit: Any, expected: list[Any], times: tuple[int, ...]) -> None:
     for chosen in (times, (times[0],), (times[1],)):
         frame = fit.curve(times=chosen)
@@ -1374,12 +1381,12 @@ def _check_seconds_curve(fit: Any, expected: list[Any], times: tuple[int, ...]) 
                 & (frame.scale == scale)
             ].itertuples()
             assert row.parameter == name
-            assert (row.psi, row.std_err, row.ci_lower, row.ci_upper, row.support) == (
+            assert (row.psi, row.std_err, row.ci_lower, row.ci_upper) == (
                 estimate.psi,
                 estimate.std_error,
                 *estimate.ci,
-                estimate.support.label,
             )
+            _check_seconds_findings(row, estimate.to_dict())
 
 
 @pytest.mark.parametrize("gap,second", [(10, "1209610"), (1, "1209601")])
@@ -1439,8 +1446,10 @@ def test_seconds_keep_each_built_estimate(
         assert scope.min_event_count == (80 if early else 120)
         assert scope.event_share == pytest.approx((24 if early else 38) / 52)
         assert loaded[name].to_dict() == estimate.to_dict()
-        for key in ("estimand", "psi", "std_err", "ci_lower", "ci_upper", "support"):
+        for key in ("estimand", "psi", "std_err", "ci_lower", "ci_upper"):
             assert getattr(row, key) == exported[name][key] == estimate.to_dict()[key]
+        _check_seconds_findings(row, exported[name])
+        _check_seconds_findings(row, estimate.to_dict())
         if coord[3] != "ratio":
             expected.append((*coord, estimate))
     for obj in (fit, loaded):

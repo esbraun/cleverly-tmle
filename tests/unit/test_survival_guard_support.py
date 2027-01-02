@@ -306,8 +306,6 @@ def test_a_declared_empty_guard_keeps_native_statuses_at_a_constant_node(
 
 # ------------------------------------------------------------------ T4: some factors declared
 
-PARTLY = "which treatment and censoring mechanisms are declared known"
-
 
 def assert_partly_declared_is_unmeasured(corrected: Any) -> None:
     assert "estimated_censoring@1" in corrected.config.support_key.qualifiers
@@ -321,7 +319,10 @@ def test_a_partly_declared_correction_matches_no_row(triple: Any) -> None:
     records = corrected.drift.values()
     assert all(record.censoring_terms == (1,) for record in records)
     assert all("D_R" in record.curve_terms for record in records)
-    assert PARTLY in " ".join(str(corrected.summary(detail="full")).split())
+    settings = " ".join(str(corrected.summary(detail="full")).split())
+    known = settings.split("Declared known", 1)[1].split(":", 1)[1].split(".", 1)[0].strip()
+    assert known == "A, C2, C3, C4, C5"
+    assert "C1" not in known
 
 
 def test_a_declared_correction_without_first_visit_censoring_reads_its_row() -> None:
