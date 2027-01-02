@@ -441,10 +441,10 @@ with one contributing risk per plan and spacing $h>0$, the difference in time
 lost has limits $[hL,hU]$ and the difference in survival time has limits
 $[-hU,-hL]$. Unequal absolute weights do not give this identity.
 
-For a non-unit scale, supply the opposite slopes with `gradient=` in
-`result.contrast()` or give the weights to `linear_functional`. If stored differences that account for a constant level
-disagree on the variance in risk units or on the leverage correction, the fit
-withholds both orders. A separate reason to withhold a stored pair still applies.
+For a non-unit scale, supply the opposite slopes with `gradient=` in `result.contrast()`
+or give the weights to `linear_functional`. If stored differences that account for a
+constant level disagree on the variance in risk units or on the leverage correction, the
+fit withholds both orders. A separate reason to withhold a stored pair still applies.
 
 Assign each last-visit group or shared entry wholly inside a level to that
 level once. Use the smallest containing level, breaking ties by row order.
