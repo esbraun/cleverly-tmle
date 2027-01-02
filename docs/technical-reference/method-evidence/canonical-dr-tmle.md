@@ -393,22 +393,19 @@ The contraction family fits three points, so it establishes a direction rather t
 Both positive slope intervals now exclude zero. The outcome-correct interval still covers `-1` and
 `-1/2` together, so it does not identify that remainder's order.
 
-## Scope of the checks
-
 At n = 1,500 the coverage interval for contraction with a correct treatment model and pooled
 reductions was 0.8921 to 0.9428.
 
-With pooled reductions and a correct outcome model the SE ratio was 0.9901.
+With pooled reductions the ATE SE ratio was 0.9901 when the outcome model was correct and
+0.9730 when the treatment model was correct.
 
-With pooled reductions and a correct treatment model the SE ratio was 0.9730.
+The pooled reductions match the `cvFolds` construction in R `drtmle`. On shared draws at n =
+1,000, the foldwise study measured ATE bias of 0.400 SD with pooled reductions and 0.156 SD
+with foldwise reductions. The paired displacement was 0.266 SD.
 
-Pooled reduced regressions: R drtmle cvFolds parity. The drtmle-foldwise study measured the fold
-leak on shared draws at n = 1,000: ATE bias 0.400 SD pooled against 0.156 SD foldwise, a paired
-displacement of 0.266 SD.
-
-The red one-inconsistent-nuisance cells fit the pooled reduced regressions. The foldwise default
-passes on their own draws at n = 1,500 (drtmle-foldwise-n1500), and in drtmle-foldwise for
-treatment_correct at n = 1,000 and for both regimes at n = 3,000.
+The red one-inconsistent-nuisance cells fit the pooled reduced regressions. The foldwise
+default passes on their own draws at n = 1,500 (drtmle-foldwise-n1500), and in drtmle-foldwise
+for `treatment_correct` at n = 1,000 and for both regimes at n = 3,000.
 
 In sparse regions an [unregistered check](../../development/release-notes-0.2.12.md) of 800 draws
 gave ATE coverage of 0.929. The separate [120-stratum

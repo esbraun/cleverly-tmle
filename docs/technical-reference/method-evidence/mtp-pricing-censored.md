@@ -217,8 +217,6 @@ the committed results and checked at the precision printed.
 | per-node retention of at least 0.58, about 14% censored by the third node | heavier dropout raises the tail size of the weights, and the study does not measure it |
 | the `lmtp` comparison reads `cleverly`'s own joint ratio | the paired rows check the recursion given the ratio, not the retention model |
 
-## Scope of the checks
-
 Validated with a correctly specified main-terms logistic censoring model. A misspecified censoring
 model biases the weights and is not measured.
 

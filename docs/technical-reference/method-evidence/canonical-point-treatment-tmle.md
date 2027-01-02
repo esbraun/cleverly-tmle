@@ -233,8 +233,6 @@ table rather than leaving it asserting a rule the study never applied.
 | Interval calibration shows no systematic direction | The reported standard error falls below the empirical spread in `cells_with_se_ratio_below_one` of `summary_cells` cells and above it in the rest. An earlier run at a quarter of the replication count had every continuous-law cell below one and was read as systematic understatement. Raising the replication count dissolved it |
 | The row is bounded to ordinary TMLE on two laws | It does not establish cross-fitting, repeated cross-fitting, CV-TMLE evaluation, simultaneous intervals, bootstrap inference, missing outcomes, weights, clustering, strata, multi-valued treatment, or flexible learners. Each is a separate method or composition and needs its own study. The [default-band study](default-simultaneous-bands.md) measures the default band of this study's subject fit. |
 
-## Scope of the checks
-
 When a few people whose outcome is uncertain hold most of its variance, the interval of an
 in-sample fit can be too narrow inside the limits on columns too.
 

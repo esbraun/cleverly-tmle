@@ -307,14 +307,11 @@ the stacked binary cell measures its construction, so the gate maps it to those 
   `ey_obs` equals the scalar fit bit for bit (`tests/unit/test_attributable_mar_stack.py`).
 - No instrument here can detect a violation of missingness at random.
 
-## Scope of the checks
-
-Cells of mar-attributable-tmle used submodel_alpha=0.9995, the number of R tmle. In a check of 84
-draws of the missing-outcome studies, a refit at the default gave the same estimates.
+Cells of mar-attributable-tmle used `submodel_alpha=0.9995`, the setting in R `tmle`. In a
+check of 84 draws of the missing-outcome studies, a refit at the default gave the same
+estimates.
 
 Measured at 100 equal clusters of 20 rows.
-
-The study used at least 100 equal clusters with equal total weights.
 
 ## Reproduction
 

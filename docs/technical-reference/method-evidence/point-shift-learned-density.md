@@ -278,24 +278,17 @@ module, which the design test recomputes.
 | An in-sample learned density is not covered | Its interval is narrow on every contrast and covers 0.8967 for the `+1.0` shift. Such a fit reads `experimental`, and the red cell stays published under `reporting` |
 | The cross-fitted interval is slightly wide | The capped contrast's calibration SE-ratio interval lies above 1, inside the band |
 
-## Scope of the checks
-
 The failure for the uncapped shift by one used a density learned in sample. The primary comparison
 used cross-fitting.
 
-Measured at n = 3,000 on one law (shift_dgp, a normal dose with a quadratic outcome) for additive
-shifts of +0.5 (capped and uncapped) and +1.0, with a degree-2 least-squares outcome model that is
-correct for the law, a regularized HistGradientBoostingClassifier density (max_depth 2, learning
-rate 0.05, 200 iterations, l2 1.0) on 40 core bins, three folds and an outcome range declared from
-the law. In a separate 60-fit check with default booster settings the mean SE reached 3.91 times
-the empirical SD.
-
-The study measured +0.5 uncapped, +1 uncapped and +0.5 with cap 5, each against the natural
-course. The study used stacked cross-fitting with three folds and 40 core bins. All four means and
-three differences passed the 1,200-draw primary checks. The 19,600-draw calibration and controls
-checked only differences.
-
-The study used one split of at least 3 folds.
+Measured at n = 3,000 on one law (`shift_dgp`, a normal dose with a quadratic outcome) for
+additive shifts of +0.5 (capped at 5 and uncapped) and +1.0, with a degree-2 least-squares
+outcome model that is correct for the law, a regularized `HistGradientBoostingClassifier`
+density (`max_depth` 2, learning rate 0.05, 200 iterations, l2 1.0) on 40 core bins, three
+folds and an outcome range declared from the law. In a separate 60-fit check with default
+booster settings the mean SE reached 3.91 times the empirical SD. All four means and three
+differences against the natural course passed the 1,200-draw primary checks. The 19,600-draw
+calibration and controls checked differences only.
 
 ## Reproduction
 

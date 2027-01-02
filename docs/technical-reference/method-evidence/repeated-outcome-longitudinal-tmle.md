@@ -340,8 +340,6 @@ the committed results and checked at the precision printed.
 The causal interpretation requires consistency, sequential exchangeability, longitudinal
 positivity, and conditionally independent censoring.
 
-## Scope of the checks
-
 The rule studied treats at the first visit, then treats after a positive outcome.
 
 ## Reproduction

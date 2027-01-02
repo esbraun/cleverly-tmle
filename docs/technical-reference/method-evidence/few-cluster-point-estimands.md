@@ -614,7 +614,5 @@ from the committed results and checked at the precision printed.
 - **Kept floors.** Many entries are the first run's and lie above this record's reading. They are
   conservative ([the rerun](#the-rerun-under-the-clustered-arm-rule)).
 
-## Scope of the checks
-
 The study declared the mechanism and used pooled targeting with up to five folds, 100 iterations
 and tolerance 1e-10. It did not use strata or simultaneous bands.

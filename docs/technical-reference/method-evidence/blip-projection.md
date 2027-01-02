@@ -249,30 +249,14 @@ the committed results and checked at the precision printed.
 The causal interpretation requires consistency, sequential exchangeability and positivity. The
 [identification](../blip-projections.md#identification) section states them.
 
-## Scope of the checks
-
-Measured on binary outcomes over two or three binary nodes (one node of three levels in law K),
-with known projection weights 1 + 0.5 W and complete covariates. Other outcome types, competing
-risks, repeated outcomes, eliminate=, clusters and observation weights have exact-law evidence
-only.
-
 The fixed-learner cells fit the saturated cell-means outcome and the exact main-terms GLM
 mechanisms. The cross-fitted interval needs nuisance fits that meet the rate condition, which the
 analyst checks. N-sl measured one Super Learner with a CatBoost member on law N at n = 4,000,
 which passed.
 
-The in-sample cell-means fit P-is under-reads its SE by 3.0-3.5% at n = 4,000 against the
-cross-fitted SE of the same draw, so it is a reporting cell.
-
-The interval evidence of the three-node law Q is at n = 16,000. At n = 4,000, with about 80% of
-units retained at node 1, the joint Wald coverage was 0.9325 and the SE ratios 0.964-1.032 on
-2,000 draws, the node-2 intercept's empirical SD 7% above the exact efficient SD. The shortfall is
-a finite-sample term and closes with n.
-
-The interval evidence is at n = 16,000. At n = 4,000, with about 1,700 units at risk at node 3
-over 64 saturated history cells, the joint Wald coverage was 0.927 and the SE ratios 0.968-1.012
-on 2,000 draws. The shortfall is a finite-sample variance term of small cells under large inverse
-weights, and it closes with n.
+At n = 4,000 law Q retained about 80% of units at node 1. On law V about 1,700 units remained
+at risk at node 3 across 64 saturated history cells. Large inverse weights amplify the sampling
+variation in those small cells.
 
 Before the standard error change, the first blip intercept at n = 500 covered 0.920 and 0.919 at
 five and ten folds. Some longitudinal intervals were wide, including ten-fold always-treat means

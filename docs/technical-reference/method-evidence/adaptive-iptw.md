@@ -408,32 +408,17 @@ The causal interpretation requires consistency, conditional exchangeability give
 and positivity. The missing-data cells also require that the missingness is at random given the
 covariates and the treatment.
 
-## Scope of the checks
-
-The flexible-mechanism bias checks used gradient boosting. Their failures apply to that fit.
-
-The study's drtmle comparator runs are pending, so the evidence is Python property evidence only.
-
 The fixed-basis interval stacks the reduced regression score. The study used correctly specified
 parametric mechanisms. With an estimated mechanism the remainder is linear in its error. On law P
 a cross-fitted boosting model gave standardized biases of −0.73, 0.81 and 1.17.
 
-Under cross-fitting, the interval argument needs the epsilon-path condition of S5 in
-docs/technical-reference/adaptive-iptw.md. That condition stays open.
+Under cross-fitting, the interval argument needs the epsilon-path condition of S5 in [adaptive
+IPTW](../adaptive-iptw.md). That condition stays open.
 
 The one-step form has no simultaneous-band cell.
 
-For a binary outcome, two regimes that give positive weight to the same observation can yield too
-short an interval for their difference.
-
-With a known mechanism, the study used at least 200 clusters. The largest cluster reached 2.08
-times the mean by size and 2.08 times the mean by weight.
-
-For an estimated mechanism the evidence concerns the point estimate. The plug-in standard error
-and interval are diagnostics.
-
-With an estimated mechanism, the study used at least 200 clusters. The largest cluster reached
-2.06 times the mean by size and 2.06 times the mean by weight.
+At 200 or more clusters the largest cluster reached 2.08 times the mean with a known mechanism
+and 2.06 with an estimated mechanism, by both size and total weight.
 
 ## Reproduction
 

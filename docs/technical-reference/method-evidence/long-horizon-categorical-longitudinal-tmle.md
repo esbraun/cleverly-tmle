@@ -232,7 +232,7 @@ and a BCa row under the estimand name plus `__bca`. A Wald row gates only where 
 at least twice the exact-law tail size $n_\kappa$ of the row. A BCa row gates only where the Wald row
 does not gate. Where the Wald row gates, the BCa row reports. `tests/long_horizon_design.py` states the
 rule in `interval_of`, and `tests/unit/test_long_horizon_design.py` checks the gated lists against it.
-A cross-fitted fit reports Wald rows only, because the cross-fitted bootstrap is experimental (X20).
+A cross-fitted fit reports Wald rows only. The study ran no cross-fitted bootstrap.
 
 Every R `lmtp` row reads **fail**. Those rows come from 100 replications, and the gates are sized for
 2,000. The 99% interval of the bias is then too wide to fit inside the margin, and the Clopper-Pearson lower
@@ -520,7 +520,7 @@ the committed results and checked at the precision printed.
 | the declared mechanism is exact | the law's probabilities enter as columns, so the study measures the targeting and outcome regressions with the mechanism known. The `learned_mechanism` row reports one learned case and gates nothing |
 | the outcome regressions are one quasibinomial GLM | the exact-law criterion reads the declared GLM curve. The cross-fitted cells draw grown trees only in `crossfit_overfitting` |
 | the Wald interval gates only at $n \ge 2 n_\kappa$ | below that size the Wald row reports and the BCa row gates. A reader who needs a valid interval at a smaller $n$ must read the BCa row |
-| the cross-fitted scenario reports Wald rows only | the cross-fitted bootstrap is experimental (X20). The cross-fitted rows gate through `interval_calibration` cells at $2 n_\kappa$ |
+| the cross-fitted scenario reports Wald rows only | the cross-fitted design has no bootstrap check. Separate `interval_calibration` cells check the Wald interval at $2 n_\kappa$ |
 | support loss is reported and not gated | the `support_loss` rows report the binding share per node. The study states no rule for how much support loss an estimate tolerates |
 | the bootstrap band gates at one plan set | the band covers the six $K$ = 5 plans on one law at $n$ = 64,000. The study does not cover a band over another plan set or law |
 
@@ -528,30 +528,26 @@ The causal interpretation requires consistency, sequential exchangeability, long
 conditionally independent censoring. The calibration, bias and rate families test the validity of the interval
 and the estimate under those conditions. They do not test the conditions.
 
-## Scope of the checks
-
-For categorical at horizon 3 the study checked Wald intervals only from twice the target’s tail
-size. The study gates it at n = 28,000. Where the Wald interval is not gated, the BCa interval at
-B = 199 is gated instead, at n = 28,000. The BCa checks excluded known stochastic nodes.
+At three, four and five decisions the Wald checks started at twice each target’s exact-law tail
+size. The qualifying samples had 28,000, 128,000 and 116,000 rows respectively. Below that
+threshold the single-fold fits used 199-refit BCa checks at 28,000 rows for three decisions,
+108,000, 124,000 or 128,000 for four, and 64,000, 72,000, 96,000, 116,000 or 124,000 for five.
+At three and four decisions the stochastic plans also had reported BCa intervals, outside the
+BCa acceptance checks.
 
 The categorical design also used a rule based on baseline and current covariates. The known policy
 drew among three arms using the current covariate and previous arm. The comparison specified the
 second policy at fit time.
 
-For categorical at horizon 4 the study checked Wald intervals only from twice the target’s tail
-size. The study gates it at n = 128,000. Where the Wald interval is not gated, the BCa interval at
-B = 199 is gated instead, at n = 108,000, 124,000 and 128,000. The BCa checks excluded known
-stochastic nodes.
+The five-fold `categorical_k5_crossfit` design reported only Wald intervals. At n = 116,000 the
+Wald checks applied to the `low` mean and the contrasts of `respond`, `mix` and `mixlast`
+against `low`. The other four targets had no interval gate. The [full-refit
+bootstrap](full-refit-bootstrap-and-derived-contrasts.md) checked a different design.
 
-For categorical at horizon 5 the study checked Wald intervals only from twice the target’s tail
-size. The study gates it at n = 116,000. Where the Wald interval is not gated, the BCa interval at
-B = 199 is gated instead, at n = 64,000, 72,000, 96,000, 116,000 and 124,000.
-
-The cross-fitted bootstrap interval is experimental: the full-refit bootstrap reads an SE ratio of
-1.17 to 1.33 here, and six of the Wald rows lose their gate below twice n_kappa.
-
-The cell is the control of a necessity family, which learns the mechanism of the third arm and is
-biased by design.
+In the five-decision LTMLE check `third_arm__k5__binary_complement`, replacing the assigned
+third arm’s probability with a binary complement biased the policy mean. The separate
+`respond_vs_ref__k5__learned` diagnostic estimated the treatment mechanism for the contrast of
+`respond` with the lowest arm and had no acceptance test.
 
 ## Reproduction
 

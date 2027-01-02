@@ -175,13 +175,8 @@ The two targeted passes therefore do not replace the untargeted learner-weight w
   publishes no exact efficiency ratio. A study that publishes one judges its noise arm on the
   empirical efficiency ratio instead.
 
-## Scope of the checks
-
-In `continuous_selected_weighted_nuisances`, `cleverly-learned-weighted-tmle` was checked for
-`ate`, `ey0`, `ey1`.
-
-In `continuous_selected_weighted_nuisances`, `tmle-r-learned-weighted` was checked for `ate`,
-`ey0`, `ey1`.
+In `continuous_selected_weighted_nuisances`, `cleverly-learned-weighted-tmle` and
+`tmle-r-learned-weighted` checked `ate`, `ey0` and `ey1`.
 
 The separate [property
 checks](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/tmle_learned_weighted/properties.csv)

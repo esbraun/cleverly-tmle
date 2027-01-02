@@ -452,22 +452,20 @@ from the committed results and checked at the precision printed.
 | support rows | the `G62` rows license the in-sample one-cause fits of the three-node and four-node laws under `targeting="iterative"`, with the band, and the working model under `targeting="one_step"`. A one-step regimen fit, a cross-fitted or competing-risk fit, and any other node count or treatment level count match no row and are labelled `experimental` |
 | no comparator | no external implementation targets these hazards over treatment paths |
 
-## Scope of the checks
-
 Three nodes, regimens always, never, a known rule of W, a known policy that reads the previous
 arm, and a draw at node 1 then kept. The primary rows read coverage 0.934 to 0.955 over 2,400
 draws, the calibration cells SE ratio 0.993 to 1.004 over 5,198, and the max-t band over every
 risk and contrast joint coverage 0.941.
 
-Finite laws with W1 binary and W2 on four levels, a binary treatment at every node logistic in W
-and the previous arm, dropout and a logistic event hazard in W and the last two arms, one cause.
-Correctly specified low-dimensional logistic learners at n = 2,000, one fold, g_bounds = 1e-3. A
-wrong hazard learner, a node-only hazard learner or wrong mechanisms only in the robustness cells.
-Cross-fitting, competing causes, more than two treatment levels, observation weights, clusters,
-node_bounds, a flexible learner and the one-step walk over regimen curves rest on
-tests/unit/test_hazard_multinode.py. The study left out a draw that holds a prefix cell, a
-treatment path where no one, or everyone, has the event. This check gives no evidence for the
-additional variance on a constant path. Working-model coefficients do not include that variance.
+The one-cause study used binary W1, four levels of W2, logistic treatment given W and the
+previous arm, dropout and a logistic hazard given W and the last two arms. The main fits used
+correctly specified logistic models, one fold, n = 2,000 and `g_bounds=1e-3`. Only robustness
+checks used a wrong or node-only hazard or wrong mechanisms. Cross-fitting, competing causes,
+more than two treatment levels, observation weights, clusters, `node_bounds`, flexible learners
+and one-step regimen curves rely on `tests/unit/test_hazard_multinode.py`. The analysis
+excluded draws with a treatment prefix on which everyone or nobody had the event. It therefore
+gives no evidence for the additional constant-path variance, which working-model coefficients
+omit.
 
 Four nodes, regimens always, never and a known policy over 16 paths. The primary rows read
 coverage 0.940 to 0.961 over 2,400 draws, the calibration cells SE ratio 0.985 and 0.999 over

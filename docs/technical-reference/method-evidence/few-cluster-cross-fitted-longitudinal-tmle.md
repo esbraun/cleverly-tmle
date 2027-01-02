@@ -127,11 +127,10 @@ rule, because the harness reads the paired columns from the replication rows.
 | the scaled latent | the latent of this law is weaker than the one of the 100-cluster study, which a few-cluster fit needs to run on every draw |
 | no comparator | no pinned implementation fits this design |
 
-## Scope of the checks
-
-The separate study few-cluster-adaptive-learners measured cross-fitted LTMLE with the default
-learner library at 20 clusters: coverage 0.941, SE ratio 0.972, and every gated cell passed. Below
-40 clusters the label does not cover an adaptive learner.
+The main study used parametric learners. In a separate [adaptive-learner
+check](few-cluster-adaptive-learners.md), five-fold LTMLE with the default library at 20 equal
+clusters of 40 units had coverage 0.941 and an SE ratio of 0.972. Every gated cell passed.
+Below 40 clusters this single design gives no evidence about other adaptive learners.
 
 For cross-fitted longitudinal TMLE, the study used at least 20 clusters. The largest cluster
 reached 2.76 times the mean by size and 2.76 times the mean by weight.

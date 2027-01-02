@@ -191,23 +191,21 @@ from the committed results and checked at the precision printed.
 | not efficient for a known $g_0$ | the fit uses the declaration as an offset of the classifier and is not efficient in the model in which $g_0$ is known |
 | no comparator | no external implementation estimates the tilted mechanism from a declaration |
 
-## Scope of the checks
-
 One binary law with a declared randomization by W2 and a weight that reads the arm and W1,
 five-fold cross-fitting, a correct logistic outcome regression and a correct main-terms tilt
-classifier. The calibration cells read SE ratio 0.993 to 1.000 and coverage 0.946 to 0.951 over
+classifier. The calibration cells read SE ratio 1.001 to 1.013 and coverage 0.952 to 0.959 over
 4,000 draws at n = 1,000, 4,000 and 16,000. With the outcome regression or the tilt classifier
-wrong the estimate stays unbiased, but the interval needs both right (SE ratio 1.026 and 0.931). A
-flexible learner, a weight that reads the outcome, more than two arms, missing data and clusters
-rest on the exact-law tests alone. No comparator.
+wrong the estimate stays unbiased, but the interval needs both right (SE ratio 1.031 and 0.935
+at n = 4,000). A flexible learner, a weight that reads the outcome, more than two arms, missing
+data and clusters rest on the exact-law tests alone. No comparator.
 
-One two-node law with a continuous outcome inside declared bounds, both treatment nodes declared,
-a weight that reads L0 and the first treatment, five-fold cross-fitting and correct linear node
-regressions and main-terms tilt classifiers, at n = 4,000. The calibration cell reads SE ratio
-0.993 and coverage 0.952 over 4,000 draws. With the first node regression wrong the estimate stays
-unbiased and the interval over-covers (SE ratio 1.214). The weight tilts the first node only, so a
-tilt at a later node, censoring, and a flexible learner rest on the exact-law tests alone. No
-comparator.
+One two-node law with a continuous outcome inside declared bounds, both treatment nodes
+declared, a weight that reads L0 and the first treatment, five-fold cross-fitting and correct
+linear node regressions and main-terms tilt classifiers, at n = 4,000. The calibration cell
+reads SE ratio 0.993 and coverage 0.9555 over 4,000 draws. With the first node regression wrong
+the estimate stays unbiased and the interval over-covers (SE ratio 1.214). The weight tilts the
+first node only, so a tilt at a later node, censoring, and a flexible learner rest on the
+exact-law tests alone. No comparator.
 
 ## Reproduction
 

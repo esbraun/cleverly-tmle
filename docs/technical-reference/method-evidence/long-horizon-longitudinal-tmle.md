@@ -441,26 +441,18 @@ The causal interpretation requires consistency, sequential exchangeability, long
 conditionally independent censoring. The calibration, bias and rate families test the validity of the interval
 and the estimate under those conditions. They do not test the conditions.
 
-## Scope of the checks
-
-For binary at horizon 3 the study checked Wald intervals only from twice the target’s tail size.
-The study gates it at n = 4,000. Where the Wald interval is not gated, the BCa interval at B = 199
-is gated instead, at n = 4,000. The BCa checks excluded known stochastic nodes.
+For the binary designs with three, four and five decisions, the sample sizes were 4,000, 16,000
+and 76,000 respectively. The study judged Wald intervals at or above twice each target’s tail
+size and 199-refit BCa intervals below it. Only the five-decision binary design included the
+stochastic plans `coin` and `coinlast`.
 
 In the binary design a rule used a baseline covariate and then the current covariate. The known
 policy assigned treatment with probability 0.5 to 0.75. The comparison specified the second policy
 as the reference at fit time.
 
-For binary at horizon 4 the study checked Wald intervals only from twice the target’s tail size.
-The study gates it at n = 16,000. Where the Wald interval is not gated, the BCa interval at B =
-199 is gated instead, at n = 16,000. The BCa checks excluded known stochastic nodes.
-
-For binary at horizon 5 the study checked Wald intervals only from twice the target’s tail size.
-The study gates it at n = 76,000. Where the Wald interval is not gated, the BCa interval at B =
-199 is gated instead, at n = 76,000.
-
-Both coefficients are gated at n = 96,000, which is at least twice the n_kappa of the intercept
-(94,226) and of the duration (50,908). The MSM fit runs no bootstrap.
+Both duration-model coefficients passed the sample-size requirement at n = 96,000. Twice the
+exact-law tail size was 94,226 for the intercept and 50,908 for duration. The MSM fit used no
+bootstrap.
 
 ## Reproduction
 

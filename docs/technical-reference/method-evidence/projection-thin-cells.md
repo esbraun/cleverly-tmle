@@ -563,8 +563,6 @@ the committed results and checked at the precision printed.
 | learners | each outcome regression is correct for its law. No other learner is measured |
 | one split of five folds | other fold counts and repeated splits are not measured here |
 
-## Scope of the checks
-
 Hazard and competing-risk working models require their own thin-cell checks, separate from
 point-treatment projections.
 

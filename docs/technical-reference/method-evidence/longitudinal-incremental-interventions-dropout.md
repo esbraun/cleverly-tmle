@@ -295,8 +295,6 @@ from the committed results and checked at the precision printed.
 | the clustered cell reads one mean | `ey_regimen[odds x2]` on law `Ck` in 800 clusters of 10. Fewer clusters are unmeasured |
 | the complete-case cell states no verdict | it reports a bias beside the exact limit |
 
-## Scope of the checks
-
 At horizon 3 the competing-risk contrast had an SE ratio interval of 1.0124 to 1.0830 and coverage
 between 0.9491 and 0.9681.
 

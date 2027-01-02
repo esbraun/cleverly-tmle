@@ -251,8 +251,6 @@ from the committed results and checked at the precision printed.
   regression reads experimental.
 - **No comparator.** The R `survey` 4.5 comparison of the variance arithmetic is pending.
 
-## Scope of the checks
-
 The two-stage surveys used continuous outcomes, binary treatment, fixed weights, 20 rows per PSU
 and separate outcome regressions by arm. The study checked the means and ATE with two PSUs per
 stratum at 15, 31 and 63 strata, three at 10 strata and 31 unstratified PSUs. With at least 15
@@ -263,4 +261,4 @@ In sample, JKn was measured only at two PSUs per stratum (A15, A31, A63, A31m), 
 the half-sample arithmetic. JKn with three or more PSUs per stratum was measured cross-fitted only
 (S3).
 
-The study used one split of at least 2 folds.
+The cross-fitted survey fits used a single five-fold split.

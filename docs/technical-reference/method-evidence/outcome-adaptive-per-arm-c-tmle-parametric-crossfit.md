@@ -348,17 +348,15 @@ the committed results and checked at the precision printed.
 | No simultaneous band | The study sets `simultaneous=False`. The default `simultaneous=True` builds a band on an admitted fit. With `repeats` above 1 and at least two estimates, it raises `CapabilityError`. The [extensions study](outcome-adaptive-per-arm-c-tmle-parametric-extensions.md) measures the band at one draw |
 | No comparator | The evidence is the exact truth of each law, the calibration bands and the negative controls. No R program reports the corrected curve |
 
-## Scope of the checks
-
-The study ctmle-oat-per-arm-parametric-crossfit measures n_folds=5 only. A fit at another fold
-count inside the cap of 20 folds was outside the study.
+The study ctmle-oat-per-arm-parametric-crossfit measures `n_folds=5` only. A fit at another
+fold count inside the cap of 20 folds was outside the study.
 
 The interval needs at least 30 rows in each held-out fold.
 
 Under a wrong outcome model the interval covers the limit psi*, not the arm mean (cells
-crossfit_pseudo_true).
+`crossfit_pseudo_true`).
 
-The study measures repeats=3 only. A fit at another repeat count was outside the study.
+The study measures `repeats=3` only. A fit at another repeat count was outside the study.
 
 The repeats cells cannot see the split-adjustment term of the median rule, about 0.2% of the
 variance. A unit identity test pins that term.

@@ -193,27 +193,14 @@ from the committed results and checked at the precision printed.
 - **No band.** The simultaneous band under a rule is not measured, and the bootstrap is refused.
 - **No comparator.** No package widens a Wald interval by its remaining score.
 
-## Scope of the checks
-
-On the Newton walk the rule leaves a residual of at most 1.3e-7 SE, and no draw reaches 0.01 SE
-(cells residual_witness), so these cells measure an estimator indistinguishable from the default:
-their coverage and SE ratio equal the relative fit's on the same draws.
-
 Measured in sample at n = 2,000 on the canonical-ltmle censored two-node law, for the ATE of the
 always and never regimens.
 
-With the variance-scaled rule, on the one-step hazard walk the rule binds: the residual reaches
-0.01 SE on a share 0.816 of draws (cell residual_witness/l4_sv_one_step__witness). Where it binds
-hard the plain interval of the arm-1 risk covers 0.874 and the widened one 0.979 (cells
-residual_necessity).
+On the one-step hazard walk a residual of at least 0.01 SE occurred on 81.6% of draws with
+`scaled_var` and 24.8% with `sample_size`. The separate stress test checked the arm-1 risk.
 
 Measured at n = 2,000 on the point-survival-curve five-visit law, for the risk difference at visit
 5. The simultaneous band under a rule is not measured.
-
-With the sample-size rule, on the one-step hazard walk the rule binds: the residual reaches 0.01
-SE on a share 0.248 of draws (cell residual_witness/l4_ss_one_step__witness). Where it binds hard
-the plain interval of the arm-1 risk covers 0.874 and the widened one 0.979 (cells
-residual_necessity).
 
 ## Reproduction
 

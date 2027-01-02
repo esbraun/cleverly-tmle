@@ -359,13 +359,11 @@ the committed results and checked at the precision printed.
 | the negative control is the only red set | the three red cells hold the declared misspecification. A misspecification of another kind has no control |
 | positivity at small n | `D2C` needs n = 8,000. At n = 2,000 the ICE fit was singular on 227 of 2,000 pilot draws |
 
-## Scope of the checks
+On law D2, the rule studied treats at the first decision if L1 is one, then gives arm 2 if L2
+is one and arm 0 elsewhere. The known policy studied gives arm 1, then draws among three arms
+with fixed probabilities.
 
-The rule studied treats at the first decision if L1 is one, then gives arm 2 if L2 is one and arm
-0 elsewhere. The known policy studied gives arm 1, then draws among three arms with fixed
-probabilities.
-
-The rule studied gives, at every decision, the arm that one binary baseline covariate names.
+On law G the rule assigns the arm indicated by a binary baseline covariate at every decision.
 
 ## Reproduction
 

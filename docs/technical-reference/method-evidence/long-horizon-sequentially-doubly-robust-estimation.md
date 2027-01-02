@@ -681,11 +681,9 @@ The causal interpretation requires consistency, sequential exchangeability, long
 conditionally independent censoring. The calibration, bias and rate families test the validity of the interval
 and the estimate under those conditions. They do not test the conditions.
 
-## Scope of the checks
-
 The Wald interval is validated only at n of at least twice the exact-law tail size of the
-quantity. At n = 72,000, below the tail size 134,244 of ey_regimen[switch], coverage is 0.9133.
-Bias -0.0015 to 0.0038, SE ratio 0.9624.
+quantity. At n = 72,000, below the tail size 134,244 of `ey_regimen[switch]`, coverage is
+0.9133. Bias -0.0015 to 0.0038, SE ratio 0.9624.
 
 For categorical SDR at horizon 5 the study checked Wald intervals only from twice the target’s
 tail size. The study gates it at n = 44,000 and 116,000. Where the Wald interval is not gated, the

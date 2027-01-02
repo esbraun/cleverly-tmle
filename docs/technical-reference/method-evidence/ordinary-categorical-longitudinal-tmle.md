@@ -192,8 +192,6 @@ artifacts.
 The causal interpretation requires consistency, sequential exchangeability, and longitudinal
 positivity. Single-correct-nuisance cells establish consistency, not calibrated inference.
 
-## Scope of the checks
-
 The rule studied gives the standard arm, then the high arm if L2 is one and the low arm elsewhere.
 The known policy studied draws among three arms at each decision. At the second its probabilities
 depend on the covariates and the earlier arm.

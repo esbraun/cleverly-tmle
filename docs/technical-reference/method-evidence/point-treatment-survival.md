@@ -326,8 +326,6 @@ the committed results and checked at the precision printed.
 | one calibration cell is red under `reporting` | the `weighted_t5` SE-ratio interval reaches past its band. The reported standard error equals the efficiency bound. The `X13-finite-sample` owner holds it |
 | `survtmle`'s `bounds=` | paired in the [node-bounds study](survival-node-bounds.md), whose comparison with R `survtmle` 1.1.1 passes |
 
-## Scope of the checks
-
 Only the weighted five-visit calibration missed the SE ratio criterion (0.9807 to 1.0762). The
 ordinary fit passed. The in-sample three-arm calibration checked only the visit 3 difference of
 arm 2 minus arm 0. Weighted, continuous-time and end-of-study differences give no separate

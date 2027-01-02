@@ -225,7 +225,5 @@ the committed results and checked at the precision printed.
 | the atoms sit at node 2 | a tuned cap at an atom of node 1 rests on the same code path and on the fast-tier witnesses |
 | there is no external comparator | no other implementation fits these targets |
 
-## Scope of the checks
-
 The fitted policy studied keeps the first dose and shifts the second by an amount its fitting step
 chose.

@@ -212,18 +212,3 @@ from the committed results and checked at the precision printed.
   design, but no study measured them, so they read experimental.
 - **Fixed weights.** A fit with `weights_estimated=True` reads experimental.
 - **No comparator.** The R comparison of the variance arithmetic is pending.
-
-## Scope of the checks
-
-One two-stage survey law with two binary treatment nodes, a binary time-varying covariate and a
-binary end-of-study outcome, 31 strata of two PSUs of 40 rows (n = 2,480, design df 31), no
-censoring, in sample, correctly specified logistic node regressions and mechanisms, the
-always-treat and never-treat means and their difference. Every gated cell passed over 5,600 draws:
-the SE ratio's 99% interval inside [0.93, 1.07], the all-draw coverage's lower end above 0.90 at t
-on the design df, and bias equivalence. The refit BRR arm withheld 95 of 5,600 draws
-(quasi-separation of a half-sample), inside its allowance of 106. At two PSUs per stratum
-linearized JKn equals linearized BRR exactly, so JKn with three or more PSUs per stratum, Fay, the
-bootstrap, JK1, cross-fitting, censoring, survival and repeated outcomes, more nodes, SDR and IPSI
-rest on the exact-law tests alone. The rows read design df from REPLICATE_DF_FLOOR (15) up, set by
-the point study. S2 measured df 31 only, and the LTMLE refit has no floor of its own. Every row
-has fixed weights. The R comparison is pending.

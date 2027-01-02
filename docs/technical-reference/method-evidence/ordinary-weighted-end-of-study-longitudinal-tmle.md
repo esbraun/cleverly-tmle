@@ -224,8 +224,6 @@ The causal interpretation requires consistency, sequential exchangeability, long
 positivity, conditionally independent censoring, and a selection model that identifies the
 target population.
 
-## Scope of the checks
-
 For static plans the SE ratio interval extended down to 0.9263 and the coverage interval ran from
 0.9241 to 0.9499.
 

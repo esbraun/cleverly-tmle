@@ -186,8 +186,6 @@ the committed results and checked at the precision printed.
 | one categorical dose law | a continuous baseline dose has fast-tier evidence only |
 | calibration only | the property cells measure interval calibration. Double robustness and rates for the held design are in [point-treatment survival](point-treatment-survival.md) |
 
-## Scope of the checks
-
 The policy studied is known and treats with probability 0.5 to 1, by two baseline covariates.
 
 The policy studied lowers a six-level dose by one level and keeps the lowest level.

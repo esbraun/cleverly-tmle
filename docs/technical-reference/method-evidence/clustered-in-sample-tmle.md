@@ -293,25 +293,21 @@ controls cover 0.57 to 0.86.
 | in-sample fits only | cross-fitted clustered fits rest on their own rows |
 | no comparator | no pinned implementation reports this interval with these nuisances |
 
-## Scope of the checks
+Measured at 40, 60 and 100 clusters on equal clusters of 10, informative unequal sizes (2 to
+18) and the same law cluster-randomized. Binary outcome, unweighted, an estimated parametric
+(Donsker-class) propensity, measured with `GLM(family="binomial")`. The study did not check a
+declared mechanism.
 
-Measured at 40, 60 and 100 clusters on equal clusters of 10, informative unequal sizes (2 to 18)
-and the same law cluster-randomized. Binary outcome, unweighted, an estimated parametric
-(Donsker-class) propensity, measured with `GLM(family="binomial")`.
+At 40 and 60 clusters the lowest normal-reference coverage of clustered-in-sample-tmle is 0.953
+on equal clusters of 10, 0.959 on informative unequal sizes and 0.956 on the cluster-randomized
+law (each `ey0` at 60 clusters).
 
-At 40 and 60 clusters the lowest normal-reference coverage of clustered-in-sample-tmle is 0.953 on
-equal clusters of 10, 0.959 on informative unequal sizes and 0.956 on the cluster-randomized law
-(each ey0 at 60 clusters).
-
-Observed cluster-level covariates: clustered-in-sample-tmle has none, only a hidden latent.
-In-sample-design-width-clusters has two, which affect neither the treatment nor the outcome.
+The clustered in-sample study used a latent cluster effect and no observed cluster covariates.
+The design-width study included two cluster covariates unrelated to treatment or outcome.
 
 Cluster sizes: 10, or uniform on 2 to 18, in clustered-in-sample-tmle, and 20 or 200 rows in every
 cluster in in-sample-design-width-clusters. A dominant cluster or heavy-tailed sizes are not
 measured.
-
-Binary outcome, no weights, an estimated parametric (Donsker-class) propensity, measured with
-`GLM(family="binomial")`. A declared mechanism is not measured.
 
 Cluster-randomized assignment: treatment probability 1/2 with sizes 2 to 18
 (clustered-in-sample-tmle), and 40 of 80 or 41 of 110 clusters treated, 20 rows each

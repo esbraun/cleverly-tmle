@@ -330,8 +330,6 @@ from the committed results and checked at the precision printed.
 | no comparator | no external implementation targets these coefficient scores |
 | no cross-fitting, observation weights or clusters | each is a separate composition and needs its own row |
 
-## Scope of the checks
-
 One event type over five visits. The primary rows read coverage 0.948 to 0.954 over 2,400 draws,
 the calibration cells SE ratio 0.988 to 1.014 over 5,200, and the max-t band over the four
 coefficients joint coverage 0.946.

@@ -279,13 +279,9 @@ the committed results and checked at the precision printed.
 | the point pairs compare two constructions | `TMLE` targets with the covariate submodel over the observed and the policy values, and `lmtp` with a ratio-weighted intercept. The pairs read under the default margins and are not exactness checks |
 | a policy must be known and fixed | a policy learned from the sample, or one that depends on the law, is outside this evidence |
 
-## Scope of the checks
+For a flag and one dose the density-based fit checked a capped dose shift and a plan that sets
+the flag to one and scales the dose. The classifier checked only the latter plan.
 
-The policies studied shift the dose under a cap, or set the flag to one and scale the dose.
-
-The policy studied sets the flag to one and scales the dose.
-
-The policy studied sets the flag by the first dose, scales the first dose and shifts the second.
-
-The policies studied scale the first dose and shift the second, and one of them also sets the flag
-by the first dose.
+With two doses the density-based fit set the flag from the first dose, scaled that dose and
+shifted the second. The classifier checked the same policy and one that left the flag
+unchanged.

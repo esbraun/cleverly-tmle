@@ -337,20 +337,15 @@ the committed results and checked at the precision printed.
 | The covariance is reported, not gated | [The covariance](#the-covariance) explains why. Only the ATE row and the cross-term control test it |
 | Intervals only | The bootstrap of an `oat` fit stays a diagnostic. This study does not measure it |
 
-## Scope of the checks
-
 The arm-0 mean's interval on the U-shaped law with the cubic basis is conservative where the
 leverage factor is held at 3: coverage 0.9607, SE ratio 1.0715 (99% interval 1.0572 to 1.0862),
 past the 1.07 bound.
 
-The band covers the arm means, the ATE and the population targets (cell binary_population). A band
-over rr or or (family P2) was outside the study.
+The `binary_population` band covered `ey0`, `ey1`, `ate`, `ey_obs`, `par` and `paf`. Other
+subsets rely on the multiplier argument. No band covered the risk or odds ratio.
 
-The study measures the band over ey0, ey1, ate, ey_obs, par and paf. A band over another set of
-these families rests on the same multiplier argument (plan 13.2).
-
-The curve of ey_obs is the shipped empirical curve. The cell binary_population__ey_obs__corrected
-measures its interval.
+The curve of `ey_obs` is the shipped empirical curve. The cell
+`binary_population__ey_obs__corrected` measures its interval.
 
 ## Reproduction
 

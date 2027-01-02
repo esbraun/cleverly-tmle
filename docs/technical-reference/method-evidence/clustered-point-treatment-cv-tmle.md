@@ -194,8 +194,6 @@ the committed artifacts. The documentation gate checks every printed value.
 | Pointwise identity-scale intervals | The row does not cover simultaneous bands, bootstrap intervals, ratios, weights, or strata. The [default-band study](default-simultaneous-bands.md) measures the default band of this study's subject fit. |
 | Main-effects outcome learners | The row does not establish flexible learner-library parity under clustering |
 
-## Scope of the checks
-
 For unweighted fits, the study used at least 200 clusters. The largest cluster reached 2.05 times
 the mean by size and 2.05 times the mean by weight.
 

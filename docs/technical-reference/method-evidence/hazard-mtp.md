@@ -371,15 +371,13 @@ from the committed results and checked at the precision printed.
 | one baseline decision | the study measures no modified treatment policy at several visits |
 | a vector treatment at one visit | the data container does not hold a vector over several visits |
 | finite covariates and low-dimensional learners | the evidence covers correct or misspecified logistic and Gaussian learners. A flexible learner is outside it |
-| the density route on a Gaussian dose | the density cells cover a truncated dose with a capped shift and an untruncated dose with an uncapped shift. On the untruncated dose the quantile tail bins are wider than the shift; the route splits them, and its influence-curve gap halves from n = 2,000 to n = 20,000 (0.12, then 0.03). Other dose laws and policy ratios are outside this evidence |
+| the density route on a Gaussian dose | the density cells cover a truncated dose with a capped shift and an untruncated dose with an uncapped shift. On the untruncated dose the quantile tail bins are wider than the shift; the route splits them, and its influence-curve gap falls from n = 2,000 to n = 20,000 (0.12, then 0.03). Other dose laws and policy ratios are outside this evidence |
 | held cells | every policy here is deterministic and no level is empty at n = 2,000, so no fit holds a cell out. Held cells rest on `tests/unit/test_hazard_mtp.py` |
 | no comparator | no external implementation targets these hazards under a policy |
 
-## Scope of the checks
-
-A dose on six levels over five visits, moved up one level. The primary rows read coverage 0.941 to
-0.959 over 2,400 draws, the calibration cells SE ratio 1.005 and 1.018 over 4,400, and the max-t
-band over both curves joint coverage 0.951.
+A dose on six levels over five visits, moved up one level. The primary rows read coverage 0.942
+to 0.958 over 2,400 draws, the calibration cells SE ratio 1.005 and 1.018 over 4,400, and the
+max-t band over both curves joint coverage 0.951.
 
 Finite laws with W1 binary and W2 on four levels, a logistic visit hazard and dropout, one cause,
 and a deterministic policy that the natural course is compared against. Correctly specified
@@ -389,25 +387,26 @@ clusters rest on the exact-law tests alone. No maintained package targets these 
 policy.
 
 A Gaussian dose over five visits, truncated to [0, 5.5] and shifted by one with the cap at 5.5,
-its ratio from the binned density at oracle_bins(n) bins. The primary rows read coverage 0.944 to
-0.956 over 2,400 draws, the calibration cells SE ratio 0.997 and 1.000 over 4,400, and the band
-joint coverage 0.950. On an untruncated dose with an uncapped shift the quantile tail bins are
-wider than the shift. The route splits them, and the influence curve's gap from the efficient one
-halves from n = 2,000 to n = 20,000 (0.12, then 0.03 efficiency SDs on the contrast). Its
-calibration cells read SE ratio 1.006 and 0.976 with coverage 0.950 and 0.944 over 4,400 draws.
+its ratio from the binned density at `oracle_bins(n)` bins. The primary rows read coverage
+0.944 to 0.956 over 2,400 draws, the calibration cells SE ratio 0.997 and 1.000 over 4,400, and
+the band joint coverage 0.950. On an untruncated dose with an uncapped shift the quantile tail
+bins are wider than the shift. The route splits them, and the influence curve's gap from the
+efficient one falls from n = 2,000 to n = 20,000 (0.12, then 0.03 efficiency SDs on the
+contrast). Its calibration cells read SE ratio 1.006 and 0.976 with coverage 0.950 and 0.944
+over 4,400 draws.
 
-A Gaussian dose over five visits shifted by one, its ratio from a logistic classifier. The primary
-rows read coverage 0.940 to 0.955 over 2,400 draws and the calibration cells SE ratio 0.995 and
-1.016 over 4,400. No band is validated on this route.
+A Gaussian dose over five visits shifted by one, its ratio from a logistic classifier. The
+primary rows read coverage 0.941 to 0.955 over 2,400 draws and the calibration cells SE ratio
+0.994 and 1.014 over 4,400. No band is validated on this route.
 
-The classifier route on five outer folds. The calibration cells read SE ratio 1.000 and 1.006 over
-4,400 draws, and the wrong-hazard cell a standardized bias of -0.069 over 1,600. No band is
-validated on this route.
+The classifier route on five outer folds. The calibration cells read SE ratio 0.998 and 1.004
+over 4,400 draws, and the wrong-hazard cell a standardized bias of -0.066 over 1,600. No band
+is validated on this route.
 
 A binary arm beside a Gaussian dose at one visit, the dose shifted by one and the arm kept, its
-ratio from a logistic classifier. The primary rows read coverage 0.940 to 0.954 over 2,400 draws
-and the calibration cells SE ratio 0.980 and 0.996 over 4,400. A vector held over several visits
-cannot be declared.
+ratio from a logistic classifier. The primary rows read coverage 0.940 to 0.956 over 2,400
+draws and the calibration cells SE ratio 0.980 and 0.996 over 4,400. A vector held over several
+visits cannot be declared.
 
 ## Reproduction
 

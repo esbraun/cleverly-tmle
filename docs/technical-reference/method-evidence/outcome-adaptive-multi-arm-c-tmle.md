@@ -161,7 +161,3 @@ and one outcome-adaptive strategy. It does not transfer the result to selector-b
 cross-fitted primary fitting, flexible learners, simultaneous inference, or severe
 practical-positivity violations. It excludes missing outcomes, weights, clusters, fold repeats,
 and longitudinal treatment.
-
-## Scope of the checks
-
-The generated-design interval is withheld.

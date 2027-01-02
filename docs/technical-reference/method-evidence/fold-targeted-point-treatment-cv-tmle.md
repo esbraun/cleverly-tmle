@@ -186,8 +186,6 @@ committed results and is checked at the precision shown.
 | The primary comparison uses main-effects logistic learners | The property study adds a flexible-tree control. Neither study covers broad learner libraries or practical-positivity stress |
 | The row excludes additional compositions | It does not cover missing outcomes, weights, clusters, strata, multi-valued treatment, or simultaneous and bootstrap intervals |
 
-## Scope of the checks
-
 On the complete binary law the zEpid comparison checked only the fold-targeted ATE. Coverage was
 0.958125 for cleverly and 0.9575 for zEpid. The property checks used bounded outcomes. For pooled
 targeting see [stacked predictions](stacked-point-treatment-cv-tmle.md) and [five
@@ -195,8 +193,6 @@ folds](five-fold-cvtmle.md).
 
 Every cross-fitted cell has two equal folds. More folds leave fewer rows for the update of each
 fold.
-
-The study used one split of 2 folds.
 
 ## Reproduction
 

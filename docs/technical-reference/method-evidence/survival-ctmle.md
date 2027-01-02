@@ -22,7 +22,7 @@ The study publishes under the `reporting` policy, and it declares no property ce
 no property cells is not a validation row, as
 [adding a method row](../../development/method-benchmarking.md#adding-a-method-row) states. The
 [validation grid](validation-grid.md) therefore does not list it. The claim is points only
-([F18](../../roadmap.md#f18-selector-path-c-tmle-inference)): the study
+([uncertainty from model selection](../../roadmap.md#f18-selector-path-c-tmle-inference)): the study
 gates bias and an RMSE comparison, and it reports the coverage and the SE ratio of the plug-in
 diagnostic `plugin_std_error` without a verdict.
 
@@ -99,7 +99,7 @@ The fitted result refuses `std_error` and `ci`, so the study reads `plugin_std_e
 0.76 to 0.94 in the gated rows, and the SE ratio 0.61 to 0.97. Both are lowest for the risk
 difference at OR 10 and 15, where the curve ignores the selection. These readings are the working-mechanism diagnostic the
 design states, and they carry no verdict
-([F18](../../roadmap.md#f18-selector-path-c-tmle-inference)).
+([uncertainty from model selection](../../roadmap.md#f18-selector-path-c-tmle-inference)).
 
 The risk of arm 0 has no gate. Its bias is below 0.0015 in every gated cell, and its coverage
 reads 0.79 to 0.92 (`arm0-risk.csv`).
@@ -156,31 +156,30 @@ the committed results and checked at the precision printed.
 
 | limitation | what it means for use |
 | --- | --- |
-| Points only | The plug-in standard error ignores the selection and under-covers at OR 10 and 15. Use the point estimate; intervals stay experimental ([F18](../../roadmap.md#f18-selector-path-c-tmle-inference)) |
+| Points only | The plug-in standard error ignores the selection and under-covers at OR 10 and 15. The fit withholds the interval ([uncertainty from model selection](../../roadmap.md#f18-selector-path-c-tmle-inference)) |
 | No property cell | The study is not a validation row, and the validation grid does not list it |
 | No cross-implementation evidence | No maintained package fits this construction. The references are this library's hazard `LTMLE` |
 | The outcome model is correct in every gated cell | Under a misspecified outcome model the reported scenario-2 cells show a large bias |
 | One law family, two time points | The readings hold for the declared laws, the main-term logistic candidates and the grid $\{1, 2\}$ |
 | Light censoring | About 4.7% per interval, so the censoring selection is rarely exercised here. `tests/unit/test_survival_ctmle.py` holds its witness |
 
-## Scope of the checks
+The plug-in standard error ignores treatment-model selection, so the fit withholds intervals.
+The six in-sample cells included odds ratios of 1, 10 and 15, a second scenario and a
+sample-size check at n = 2,000. The standardized bias of the risk of arm 1 and of the risk
+difference reaches about 0.075 in absolute value over 1,600 draws each, and the RMSE of the
+risk of arm 1 at OR 15 is 0.54 times that of hazard LTMLE with the full treatment model.
 
-Points only: the plug-in interval is withheld (F18). Six in-sample cells at OR 1, 10 and 15,
-scenario 2 and n = 2,000. The standardized bias of the risk of arm 1 and of the risk difference
-stays within 0.075 over 1,600 draws each, and the RMSE of the risk of arm 1 at OR 15 is 0.54 times
-that of hazard LTMLE with the full treatment model.
+The laws of Stitelman and van der Laan (2010), Sections 12 to 14: five clipped correlated
+normal covariates, a binary baseline treatment, light censoring (about 4.7% per interval), two
+grid times and the risk at t = 2. The outcome model is a correct main-term GLM with
+`hazard_pooling='pooled'` in every cell, and the candidates are the paper's main-term logistic
+models. A misspecified outcome model is reported only: in scenario 2 the risk difference then
+reads a standardized bias of -0.98 at OR 10. Another law, learner or n rests on the paper
+alone. No maintained package fits this construction.
 
-The laws of Stitelman and van der Laan (2010), Sections 12 to 14: five clipped correlated normal
-covariates, a binary baseline treatment, light censoring (about 4.7% per interval), two grid times
-and the risk at t = 2. The outcome model is a correct main-term GLM with hazard_pooling='pooled'
-in every cell, and the candidates are the paper's main-term logistic models. A misspecified
-outcome model is reported only: in scenario 2 the risk difference then reads a standardized bias
-of -0.98 at OR 10. Another law, learner or n rests on the paper alone. No maintained package fits
-this construction.
-
-Points only: the plug-in interval is withheld (F18). Two outer folds for the initial outcome fit
-at OR 10. The standardized bias reads 0.047 for the risk of arm 1 and -0.010 for the risk
-difference over 1,600 draws.
+The cross-fitted check used two outer folds for the initial outcome fit at OR 10. The
+standardized bias reads 0.047 for the risk of arm 1 and -0.009 for the risk difference over
+1,600 draws.
 
 ## Reproduction
 

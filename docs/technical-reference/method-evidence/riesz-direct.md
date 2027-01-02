@@ -259,8 +259,6 @@ that meet the rate and product condition of the method page, and no learner is c
 The causal interpretation requires consistency, conditional exchangeability given the covariates
 and positivity, and on DL-mar an outcome missing at random given the treatment and covariates.
 
-## Scope of the checks
-
 The declared map is smooth on the support and maps the support onto itself (Díaz et al. 2023,
 Assumption 4), so the density ratio is bounded (Remark 2 (i), CNS Assumption 9).
 

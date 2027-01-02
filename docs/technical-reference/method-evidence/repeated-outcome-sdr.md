@@ -422,17 +422,10 @@ the committed results and checked at the precision printed.
 The causal interpretation requires consistency, sequential exchangeability, longitudinal
 positivity, and conditionally independent censoring.
 
-## Scope of the checks
-
-Calibrated at n = 32,000 with cell-means regressions and quasi-binomial mechanisms. The paired
-lmtp comparison uses the known mechanisms and the cell-means regressions of the study.
-
-Calibrated at five folds and n = 8,000, with cell-means regressions and with a shallow regularized
-booster, at horizon 3. The paired lmtp comparison uses the known mechanisms and the cell-means
-regressions of the study.
-
-Calibrated at n = 32,000, at horizon 3, with q_bounds=(0, 1). The paired lmtp comparison uses the
-known mechanisms and the cell-means regressions of the study.
+For repeated binary outcomes, SDR used cell means and quasibinomial mechanisms in sample at n =
+32,000. At horizon 3 the five-fold checks used cell means and a shallow regularized booster at
+n = 8,000. The in-sample three-value outcome check at that horizon used `q_bounds=(0, 1)` at n
+= 32,000. Only the cell-mean fits with known mechanisms were paired with R `lmtp`.
 
 ## Reproduction
 

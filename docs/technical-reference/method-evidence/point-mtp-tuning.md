@@ -181,16 +181,10 @@ the committed results and checked at the precision printed.
 | the fitted policy is one shift rule | a `FittedPolicy` that fits another rule is outside this evidence |
 | there is no external comparator | no other implementation fits these targets |
 
-## Scope of the checks
-
-Measured at n = 2,000 on one point law with a Beta outcome, the oracle density and a DoseQuantile
-cap on the population target. Other tuners, a learned density and two settings together are not
-covered.
-
-The policies used additive shifts. Scaling and piecewise maps were outside the comparison.
+Measured at n = 2,000 on one point law with a Beta outcome, the oracle density and a
+`DoseQuantile` cap on the population target. The study checked additive shifts only. Scaling,
+piecewise maps, other tuners, a learned density and two settings together are not covered.
 
 Measured at n = 2,000 on one point law with a Beta outcome, the oracle density on 320 bins and
-five cross-fitted folds, for a FittedPolicy that chooses one capped shift on each fold. Other
-fitted rules are not covered.
-
-The fitted policy also returned additive shifts.
+five cross-fitted folds, for a `FittedPolicy` that chooses one capped additive shift on each
+fold. Other fitted rules are not covered.

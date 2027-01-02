@@ -406,12 +406,9 @@ that targeting repairs a subtle misspecification within a stratum.
 
 On the steeper blip, `ey[1]` in stratum 0 has mean 0.071, and its stratum-arm holds 6.0 rows of
 the rarer outcome value on average, with a 5th percentile of 2. There the declared fit covers
-0.9090 and the stacked stratified fit on the same draws 0.9155, with SE ratios of 0.9736 and
-0.9716. Every other cell of the family covers 0.9390 to 0.9520 for the declared fit. The deficit
-is the Wald interval's for a mean near 0.07 with few events: a draw with few events has a low
-estimate and a small SE, so the interval misses on the side of the rarer value. The fold-evaluated
-fit averages five fold plug-ins with about one such row each and still covers as the stacked fit
-does. No verdict reads the family.
+0.9685 and the stacked fit covers 0.9165 on the same draws. The SE ratios were 0.9858 and
+0.9837 respectively. The fold-evaluated fit averages five fold estimates with about one rare
+outcome each. No verdict reads the family.
 
 The readings do not show the items in this list.
 
@@ -572,50 +569,17 @@ committed results and checked at the precision printed.
 | Correctly specified parametric learners | The outcome and treatment learners contain the truth on the logit scale. A flexible learner rests on the theory alone |
 | One known weight | The weighted settings use $w = 1 + 1.5 W_2$, which varies inside every stratum. Estimated weights are not measured |
 | The share term is tested on the bounded outcome only | It carries 27% of the marginal `ate` variance there and too little to resolve on the binary outcome. Its formula does not read the outcome type |
-| Sparse events on a binary outcome | The binary positives hold about 38 rows of the rarer outcome value in their smallest stratum-arm. With about 6, the declared and the stacked fits both cover about 0.91 in that stratum-arm's mean, and no verdict reads it |
+| Sparse events on a binary outcome | The binary positives hold about 38 rows of the rarer outcome value in their smallest stratum-arm. With about 6, the fold-evaluated fit covers 0.9685 and the stacked fit 0.9165 in that stratum-arm's mean, and no verdict reads it |
 | The unnormalised-curve control resolves a gross error only | It fails by construction. The fold-local share against the whole-sample share rests on the exact-law test |
 | The targeting control is stratum-blind | It shows that targeting repairs an initial fit that ignores the strata, not a subtle misspecification within a stratum |
 
-## Scope of the checks
+The exact-law test in `tests/unit/test_fold_evaluated_strata_exact.py` distinguishes the
+fold-local share from the whole-sample share.
 
-The study measures the arm means and the ATE on rows with pooled targeting, complete data, no id
-and repeats=1. The regime means and their contrasts, which the construction also reports, are not
-measured and fall outside the study.
+The targeting control omitted both W1 and the stratum.
 
-Measured at n = 1,000 with 5 folds and three strata whose smallest share is 0.2, so about 200 rows
-and about 17 treated rows per stratum-fold. With 10 folds at n = 500 the fit refuses about 14% of
-samples for an empty stratum-fold arm, and that refusal is an error, never a silent estimate. More
-folds or smaller strata leave fewer rows per fold plug-in and were not measured.
-
-Every learner of the study is a correctly specified parametric model. A flexible learner rests on
-the theory alone.
-
-The intervals are pointwise (simultaneous=False). The simultaneous band is not measured, so only
-pointwise intervals were checked.
-
-With repeats, the marginal estimate takes the median of the share mixtures. This study did not
-test that aggregation.
-
-The unnormalised-curve control shows that the instrument resolves a gross normalisation error. The
-fold-local stratum share, against the whole-sample share, rests on the unit witnesses of
-tests/unit/test_fold_evaluated_strata_exact.py.
-
-The targeting control's learner sees neither W1 nor the stratum. It shows that targeting repairs a
-stratum-blind initial fit, not a subtle misspecification within a stratum.
-
-On the binary outcome the smallest stratum-arm holds about 38 rows of the rarer outcome value at n
-= 1,000 (5th percentile about 30). With fewer, the Wald interval misses on the side of the rarer
-value: with about 6 such rows on average, ey[1] in the smallest stratum covered 0.909 and the
-stacked stratified fit 0.9155 on the same draws (sparse_event_diagnostic, no verdict).
-
-The share term of the marginal curve carries too little of the variance on a binary outcome to be
-resolved there. It is tested on the bounded outcome, and its formula does not read the outcome
-type.
-
-The bounded outcome is a beta law on (0, 1) with q_bounds=(0, 1). The share term of the marginal
-curve carries 27% of the marginal ATE variance there, and a fit without it fails its band.
-
-The study measures the known weight 1 + 1.5 W2, which varies inside every stratum.
+The bounded outcome followed a beta law on (0, 1) with `q_bounds=(0, 1)`. Omitting the share
+term failed the marginal ATE variance check.
 
 ## Reproduction
 

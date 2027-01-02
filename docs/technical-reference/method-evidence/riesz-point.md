@@ -404,8 +404,6 @@ and no learner is certified.
 The causal interpretation requires consistency, conditional exchangeability given the covariates
 and positivity.
 
-## Scope of the checks
-
 The studies used at most 51 dictionary terms per stage, with two continuous history variables and
 two joint levels, or one continuous variable and two levels at the second regimen node. They used
 correctly specified GLMs and a cubic spline sieve. The [Riesz conditions](../riesz-tmle.md)

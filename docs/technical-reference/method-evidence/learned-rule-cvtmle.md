@@ -249,8 +249,6 @@ checked at the precision printed.
 | Other targets are not tested | The row does not test the value of the optimal rule, or the value of one rule fitted on all rows |
 | The truth harness needs deterministic learners | The truth refits each fold's learner. A learner that draws its own randomness cannot give the same rule again |
 
-## Scope of the checks
-
 Learning on validation rows was a failure control with zero coverage. The correctly specified fit
 covered 0.9484. See also the [boundary laws](learned-rule-cvtmle-boundary.md).
 

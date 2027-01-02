@@ -181,15 +181,13 @@ from the committed results and checked at the precision printed.
   window read experimental.
 - **No comparator.** R `ltmle` has no window option.
 
-## Scope of the checks
-
 The interval holds under the declared restriction: at every node the outcome regression and the
-treatment and censoring mechanisms depend on the history only through W and the last k + 1 nodes.
-The data can test it, and the fit does not. When it fails for the outcome regression and the
-mechanisms, the estimate is biased (study option-markov-order, cell order_necessity: 1.32 SD at
-order 0). The interval is claimed valid, not efficient. Measured at orders 1 and 2 on four binary
-treatment nodes with censoring, in sample, with linear outcome regressions and logistic
-mechanisms.
+treatment and censoring mechanisms depend on the history only through W and the last k + 1
+nodes. The data can test it, and the fit does not. When it fails for the outcome regression and
+the mechanisms, the estimate is biased (study option-markov-order, cell `order_necessity`: 1.32
+SD at order 0). The interval is claimed valid, not efficient. Measured at orders 1 and 2 on
+four binary treatment nodes with censoring, in sample, with linear outcome regressions and
+logistic mechanisms.
 
 ## Reproduction
 

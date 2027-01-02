@@ -676,26 +676,24 @@ from the committed results and checked at the precision printed.
 | support rows | the support key's `later_covariates` option on the unheld treatment axis keeps these fits off `G62` and `G63.held`. `G63.multinode.in_sample` licenses the in-sample fit and its band, and `G63.multinode.cross_fitted` the five-fold fit without a band, for the always and policy differences from never at visit 3 alone ([targets](../longitudinal-tmle.md#which-estimates-a-support-row-covers)) |
 | no comparator | R `ltmle` and `lmtp` reach this estimand by the iterated-mean algorithm only, which `canonical-ltmle-survival` already ties to the in-package fit, so they would add transitive evidence only |
 
-## Scope of the checks
-
-The primary rows read coverage 0.936 to 0.959 over 2,400 draws, the calibration cells SE ratio
-0.976 to 0.994 over 15,600, and the max-t band over all 21 risks and contrasts joint coverage
-0.942.
+The primary rows read coverage 0.946 to 0.956 over 2,400 draws, the calibration cells SE ratio
+0.968 to 0.985 over 15,600, and the max-t band over all 21 risks and contrasts joint coverage
+0.943.
 
 Evidence covers one finite law: three nodes, W1 binary and W2 on four levels, one scalar binary
-covariate per node after the first on a Markov law, a binary treatment at every node logistic in
-W1, the previous arm and L_k, dropout and a logistic event hazard in W, L_k and the last two arms,
-one cause. A continuous, multivariate or non-Markov L_k, competing causes and more than two
-treatment levels rest on tests/unit/test_hazard_time_varying_multinode.py.
+covariate per node after the first on a Markov law, a binary treatment at every node logistic
+in W1, the previous arm and L_k, dropout and a logistic event hazard in W, L_k and the last two
+arms, one cause. A continuous, multivariate or non-Markov L_k, competing causes and more than
+two treatment levels rest on `tests/unit/test_hazard_time_varying_multinode.py`.
 
-Evidence covers targeting='one_step' with correctly specified or misspecified logistic and
-cell-mean learners at n = 2,000, without observation weights, clusters, node_bounds, declared
-factors or markov_order. Regimens: always, never, a known rule of W1 and L_k, and a known policy
-that reads L_k and the previous arm. No maintained package targets discrete-time hazards with
-covariates after baseline by a backward pass.
+Evidence covers `targeting='one_step'` with correctly specified or misspecified logistic and
+cell-mean learners at n = 2,000, without observation weights, clusters, `node_bounds`, declared
+factors or `markov_order`. Regimens: always, never, a known rule of W1 and L_k, and a known
+policy that reads L_k and the previous arm. No maintained package targets discrete-time hazards
+with covariates after baseline by a backward pass.
 
-The same law on five outer folds. The calibration cells read SE ratio 0.988 and 0.984 over 15,600
-draws, one of them lost to a walk that stopped short. No band is validated on this fit.
+The same law on five outer folds. The calibration cells read SE ratio 0.992 for the contrast
+and 0.980 for the policy over 15,600 draws. No band is validated on this fit.
 
 ## Reproduction
 

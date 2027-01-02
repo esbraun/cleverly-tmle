@@ -321,8 +321,6 @@ the committed results and checked at the precision printed.
 | splits | one split of five folds, or none. Repeated splits are not measured here |
 | cluster count | 14 to 150 clusters. Fewer are measured in the [few-cluster studies](../../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
 
-## Scope of the checks
-
 The ATT check at 24 sites concerns a different population from the checks of marginal arm means
 and differences.
 
@@ -333,4 +331,3 @@ and differences.
 records the commit, the seeds and the artifact hashes, and
 [`properties.csv`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/clustered_arm_reference/properties.csv)
 holds every cell's measured row.
-

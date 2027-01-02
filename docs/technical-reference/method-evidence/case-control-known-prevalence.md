@@ -331,18 +331,16 @@ from the committed results and checked at the precision printed.
 | Correct models | The logistic models were correct for the study population. A support label does not certify your models. You [choose and validate the outcome and treatment learners](../../user-guide/methods-learners.md#choosing-and-checking-learners) on your data |
 | In-sample fits only | A cross-fitted case-control fit is admitted and reads `experimental`, since the rows key in-sample fitting. Clustered rows and the other compositions of [X7](../../roadmap.md#x7-two-phase-and-outcome-dependent-sampling) refuse |
 
-## Scope of the checks
-
 Design I's interval is conservative for the mean under no treatment and the risk ratio, with the
 variance read at the calibrated propensity: coverage 0.9569 to 0.9614, SE ratio 1.0436 to 1.0647,
 with 99% upper ends to 1.0975, past the 1.07 bound.
 
 Measured on one logistic population (prevalence 0.10, a binary treatment, two covariates, a
-three-level band of one of them as the matching variable) at 2,000 cases, for the arm means, the
-ATE and the risk ratio, with logistic outcome and treatment models on the covariates and the
-band's indicators, and a prevalence declared exactly (prevalence_se = 0). Design I at one and
-three controls per case, design II at two controls matched per case. An estimated prevalence
-(prevalence_se > 0) is not measured here.
+three-level band of one of them as the matching variable) at 2,000 cases, for the arm means,
+the ATE and the risk ratio, with logistic outcome and treatment models on the covariates and
+the band's indicators, and a prevalence declared exactly (`prevalence_se` = 0). Design I at one
+and three controls per case, design II at two controls matched per case. An estimated
+prevalence (`prevalence_se` > 0) is not measured here.
 
 For design II, the study used at least 2000 clusters. The largest cluster reached 1.00 times the
 mean by size and 6.66 times the mean by weight.

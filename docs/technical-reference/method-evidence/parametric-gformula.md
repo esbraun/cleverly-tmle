@@ -315,18 +315,18 @@ has no rows.
 | no published variance | no published analytic variance exists for the simulation form. The interval is a natural extension, and its calibration here is the evidence for it |
 | lost replicates | ten property replicates were lost to comparator fits. They carry no verdict, so no gate reads them |
 
-## Scope of the checks
+On law G1, for the treat-all plan the SE ratio interval was 0.9259 to 1.0000 and the coverage
+interval was 0.9305 to 0.9552.
 
-For the treat-all plan the SE ratio interval was 0.9259 to 1.0000 and the coverage interval was
-0.9305 to 0.9552.
+On law G1, the rule studied gives, at every decision, the arm that the current binary covariate
+names.
 
-The rule studied gives, at every decision, the arm that the current binary covariate names.
+On G2 the rule treats above zero on the current Gaussian covariate. The known policy assigns
+probabilities of 0.3 or 0.7 using the binary covariate. On G5 treatment follows the first
+binary covariate, then indicates whether the current categorical covariate equals one.
 
-The rules studied treat where the current covariate passes a threshold or takes one level. The
-known policy studied treats with probability 0.3 or 0.7, by the current binary covariate.
-
-The policy studied adds 0.5 to every dose, the fixed dose studied is 0.5 at every decision, and
-the dose rule studied is linear in the current covariate.
+On law G4, the policy studied adds 0.5 to every dose, the fixed dose studied is 0.5 at every
+decision, and the dose rule studied is linear in the current covariate.
 
 ## Reproduction
 

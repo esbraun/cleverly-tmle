@@ -354,16 +354,12 @@ the committed results and checked at the precision printed.
 | learners | the `GLM` of each node is correct for its law. No other learner is measured |
 | one split of five folds, two nodes | other fold counts, repeated splits, and longer histories are not measured here |
 
-## Scope of the checks
-
-An estimate that fewer than 40 clusters decide reads a Student t. In three laws with 200 or 250
-clusters, such estimates covered 0.951 to 0.955 (snmm-clustered-thin), given a fit that returned.
-A median of about four to six clusters decided them. At most 0.08% of those fits had fewer than
-3.8 deciding clusters, and the least count was 3.3. An estimate with a count from 3 to 3.8 shows
-an interval that was not measured on its own. At about 21 deciding clusters coverage was 0.950 to
-0.952, reported and not gated. Treatment assigned by cluster was not measured. The gated checks of
-the reference mean read the normal interval. Its Student t rests on the cells of the other
-estimates.
+With fewer than 40 deciding clusters the fit uses a Student t reference. The three gated laws
+used 200 or 250 clusters. Among fits that returned, the smallest deciding count was 3.15 and
+fewer than 0.4% per gated cell fell below 3.8. In the diagnostic `mid` design about 21 clusters
+decided the first blip and modifier, with coverage of 0.9517 and 0.9499 respectively. The gated
+reference mean used the normal interval, so its Student t interval relies on evidence for the
+other estimates.
 
 ## Reproduction
 

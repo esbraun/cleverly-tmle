@@ -300,8 +300,6 @@ the committed results and checked at the precision printed.
 The causal interpretation requires consistency, sequential exchangeability, longitudinal
 positivity, and conditionally independent censoring.
 
-## Scope of the checks
-
 The gated cells draw n = 8,000. At n = 2,000 the continuous arm reads an SE ratio down to 0.92,
 below the calibration band, and the study reports that cell without a verdict.
 

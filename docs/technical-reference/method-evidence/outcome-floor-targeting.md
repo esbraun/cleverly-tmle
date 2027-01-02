@@ -461,14 +461,12 @@ the committed results and checked at the precision printed.
 | one-step and two-cause walks | measured with trees only, for stability |
 | clusters | no cell has them. The floor counts rows, not clusters |
 
-## Scope of the checks
-
 The fitted hazard check used a pooled hazard over six visits. It gives no evidence for a five-node
 pricing policy.
 
-For two-node LTMLE, `variance='policy_weighted'` was calibrated, SE ratio 1.019 to 1.024, coverage
-0.958. Validated with an exact or known ratio. With a learned ratio the outcome model must be
-consistent.
+For two-node LTMLE, `variance='policy_weighted'` was calibrated for `price_down`, SE ratio
+1.019 to 1.024, coverage 0.958. Validated with an exact or known ratio. With a learned ratio
+the outcome model must be consistent.
 
 ## Reproduction
 

@@ -172,18 +172,14 @@ beside the cluster sum.
 | main-terms outcome learner | the study does not establish flexible learners under clustering |
 | no comparator | no pinned implementation cross-fits with cluster sums at unequal sizes |
 
-## Scope of the checks
+The cluster-average and DR-TMLE designs used at least 200 clusters. For cluster averages the
+largest cluster had twice the mean size and the mean total weight. For DR-TMLE the largest size
+and weight were both 2.04 times the mean.
 
-For cluster averages, the study used at least 200 clusters. The largest cluster reached 2.00 times
-the mean by size and 1.00 times the mean by weight.
-
-Equal cluster sizes only: cv_evaluation=True refuses clusters whose size (or total weight, or
-treated count for att) differs.
+Fold evaluation requires equal cluster sizes and total weights. For the ATT it also requires
+equal treated counts.
 
 For fold evaluation, the study used at least 40 equal clusters with equal total weights.
-
-For DR-TMLE, the study used at least 200 clusters. The largest cluster reached 2.04 times the mean
-by size and 2.04 times the mean by weight.
 
 ## Reproduction
 

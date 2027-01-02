@@ -774,19 +774,17 @@ The causal interpretation requires consistency, sequential exchangeability and l
 positivity. The [model](../structural-dynamic-effects.md#the-model) section states the model
 assumption.
 
-## Scope of the checks
-
-Measured at two folds with 11 splits on i.i.d. Unweighted data with GLM nuisances on laws where
-they are correct (structural-nested-mean-repeated): each study estimate at n = 2,000, and every
-estimate of laws S2 and H at 500, 2,000 and 8,000. Other n, n above 8,000 included, and odd split
-counts above 11 are a stated transfer by theory.
+The median of 11 two-fold splits was measured on independent, unweighted observations with
+correctly specified GLMs. All study estimates were checked at n = 2,000. Laws S2, H and L also
+ran at 500 and 8,000. Evidence for other sample sizes, including larger ones, and larger odd
+split counts rests on theory.
 
 An even number of splits, splits supplied as frozen folds, and repeated fits of three folds or
 more were not measured.
 
 On these laws a single two-fold split also calibrates: the study's cells cannot tell 11 splits
 from one two-fold split. The need for 11 splits rests on the few-fold decision study
-(snmm_few_folds), where one two-fold split under-covered on thin cells and two folds with 11
+(`snmm_few_folds`), where one two-fold split under-covered on thin cells and two folds with 11
 splits did not, and on theory.
 
 The interval needs nuisance fits that meet the rate condition, which the analyst checks. Each
@@ -794,16 +792,7 @@ nuisance is trained on half the sample, so the condition is harder to meet than 
 folds with 11 splits were measured with an adaptive learner only on the few-fold study's thin
 cells.
 
-EconML DynamicDML takes a fold list but no repeat option.
-
 Fits below 500 units are not covered: the two-fold defect is larger there (few-fold study scope).
-
-The study used the median of 11 splits of 2 folds.
-
-Measured at two folds with 11 splits on i.i.d. Unweighted data with GLM nuisances on laws where
-they are correct (structural-nested-mean-repeated): each study estimate at n = 2,000, and every
-estimate of law L at 500, 2,000 and 8,000. Other n, n above 8,000 included, and odd split counts
-above 11 are a stated transfer by theory.
 
 ## Reproduction
 

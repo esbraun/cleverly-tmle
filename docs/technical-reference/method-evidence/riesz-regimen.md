@@ -317,8 +317,6 @@ reads `experimental`.
 The causal interpretation requires sequential consistency, sequential exchangeability, positivity
 under each regimen, and censoring at random given the history.
 
-## Scope of the checks
-
 The [Riesz rate and product conditions](../riesz-tmle.md) still apply to the nuisance fits. Check
 them for the chosen learners.
 

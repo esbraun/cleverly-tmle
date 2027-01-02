@@ -224,15 +224,8 @@ The study was declared under `reporting`.
   The one-correct cells therefore measure second-order terms only. `tests/unit/test_drtmle_h1_symmetry.py`
   pins it for the unstratified law, and the argument is the same per stratum, and [the theorem](../dr-tmle/theorem.md#the-conditioning-terms-are-linear-in-one-error) states why it matters.
 
-## Scope of the checks
-
-With pooled reductions and a correct treatment model the SE ratio for the marginal ATE was 0.9963.
-
-With pooled reductions and a correct treatment model the SE ratio for V = 0 was 0.9630.
-
-With pooled reductions and a correct treatment model the SE ratio for V = 1 was 0.9504.
-
-With pooled reductions and a correct treatment model the SE ratio for V = 2 was 1.0977.
+With pooled reductions and a correct treatment model, the ATE SE ratio was 0.9963 marginally
+and 0.9630, 0.9504 and 1.0977 for strata 0, 1 and 2 respectively.
 
 In stratum 2 the calibration intervals were 0.9372 to 0.9626 for coverage, 0.9592 to 1.0438 for
 the SE ratio, 1.0348 to 1.1237 for empirical efficiency and 1.0626 to 1.0999 for reported
@@ -242,13 +235,10 @@ The paired ATE comparison at V = 2 lacked power. Its calibration excess bound wa
 0.0500 at resolution 0.0725. The estimate difference interval was −0.0011 to 0.0015 within a
 margin of 0.0083.
 
-The red treatment_correct cells fit the pooled reduced regressions. Under the foldwise default the
-marginal ATE bias reads 0.40, 0.27 and 0.20 SD at n = 2,000, 4,000 and 8,000 and contracts faster
-than n^-1/2, consistent with second order (log-bias slope -1.07, 99% interval -1.22 to -0.93.
-Stratified-drtmle-foldwise).
-
-For the stratified treated mean at V = 2, coverage was 0.94 for cleverly and 0.8925 for the
-reference. Only the reference failed this truth check.
+The red `treatment_correct` cells fit the pooled reduced regressions. Under the foldwise
+default the marginal ATE bias reads 0.40, 0.27 and 0.20 SD at n = 2,000, 4,000 and 8,000 and
+contracts faster than n^-1/2, consistent with second order (log-bias slope -1.07, 99% interval
+-1.22 to -0.93). See the [foldwise study](stratified-dr-tmle-foldwise.md).
 
 ## Reproduction
 

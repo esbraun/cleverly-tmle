@@ -393,25 +393,22 @@ the committed results and checked at the precision printed.
 | clusters, weights and an MSM are calibration cells only | the `clustered_calibration`, `weighted_calibration` and `msm_*` cells have no `lmtp` pairing |
 | no multiply robust interval | page 854 of the source states that neither SDR nor TMLE gives one |
 
-## Scope of the checks
-
 The Wald interval is validated only at n of at least twice the exact-law tail size of the
-quantity. At n = 2,000, below the tail size 2,326 of ate_regimen[always vs never], coverage is
-0.913. Bias 0.000011 to 0.0112, SE ratio 0.9459.
+quantity. At n = 2,000, below the tail size 2,326 of `ate_regimen[always vs never]`, coverage
+is 0.913. Bias 0.000011 to 0.0112, SE ratio 0.9459.
 
-The p4_sdr cell at n = 4,000 reads coverage 0.937 and SE ratio 0.919 (0.891 to 0.950), below its
-tail size. Its 104,400-row twin reads SE ratio 1.016 (0.987 to 1.047) and coverage 0.954. The p4
-rows at n = 5,000 read an RMS ratio interval that contains 1, so the committed shortfall reads as
-chance. With the default SuperLearner pseudo learner the interval covers 0.940 (0.920 to 0.956),
-SE ratio 0.959 (0.912 to 1.011).
+For SDR the [boundary study](mtp-boundaries.md) measured the contrast of `p4` with the natural
+course below its tail size at n = 4,000. In the [policy variance study](mtp-policy-variance.md)
+the separate `p4_sdr__wald` cell covered 0.939 with an SE ratio of 0.952 (0.924 to 0.983). At
+104,400 rows the calibration check gave 1.016 (0.987 to 1.047) and coverage of 0.954. At 5,000
+rows the RMS ratio intervals included 1. With the default `SuperLearner` pseudo-outcome
+regression at 4,000 rows the Wald interval covered 0.940 (0.920 to 0.956), with an SE ratio of
+0.959 (0.912 to 1.011).
 
 The policy studied shifts the dose by 0.5 under a cap at both decisions.
 
 The known policy studied draws among three arms at each decision. At the second its probabilities
 depend on the covariates and the earlier arm.
 
-For the larger clustered design, the study used at least 200 equal clusters with equal total
-weights.
-
-For the smaller clustered design, the study used at least 20 equal clusters with equal total
-weights.
+For the always-minus-never contrast with a known ratio, SDR used grouped folds, equal total
+weights and either 200 clusters of 10 rows or 20 clusters of 100 rows.

@@ -133,11 +133,11 @@ The eight calibration positives read the widened interval of the ATE on L1. On t
 the rule never binds: the largest residual is $10^{-10}$ SE on the binary law and 0.0014 SE on
 the continuous law, no draw reaches 0.01 SE, and coverage and SE ratio equal the relative fit's
 on the same draws. Those four cells measure the default estimator under a rule. On the one-step
-walk `scaled_var` leaves a residual of at least 0.01 SE on 85% (binary) and 99.9% (continuous)
-of draws, and `sample_size` on 30% and 75%. The widened interval covers 0.950 to 0.957 there.
+walk `scaled_var` leaves a residual of at least 0.01 SE on 85.34% of binary and 99.88% of
+continuous draws. For `sample_size` the shares are 30.20% and 75.04% respectively. The widened interval covers 0.950 to 0.957 there.
 
 The necessity pair fits LN with every threshold times 8, so the walk stops near a residual of
-eight times the rule's cap. The plain interval covers 0.837 and the widened interval 0.977 on
+eight times the rule's cap. For the treated mean the plain interval covers 0.8407 and the widened interval 0.9782 on
 the same fits, so the widening is what keeps coverage.
 
 ## Reported readings
@@ -220,7 +220,7 @@ from the committed results and checked at the precision printed.
 ## Limitations
 
 - **The widened interval is conservative.** Its coverage rests on the plain pivot alone, so
-  where the rule binds hard it over-covers (0.977 in the necessity cell). No cell gates an
+  where the rule binds hard it over-covers (0.9782 in the necessity cell). No cell gates an
   efficiency claim.
 - **The Newton cells measure the default estimator.** On L1 the Newton walk lands at the
   relative fit, so those cells show no rule effect and license only that walk.
@@ -236,37 +236,8 @@ from the committed results and checked at the precision printed.
   skew-widened $t$ intervals add the residual on their own scale. The two audits above read the
   committed rows under them and move no verdict; a rerun would record them directly.
 
-## Scope of the checks
-
-Under a declared stopping rule the interval adds the remaining score to its half-width, psi +/- (z
-se + |r_n|). The plain interval of the same fit has no level guarantee: where the rule binds hard
-it covers 0.837 and the widened one 0.977 (study option-stopping-point, cells residual_necessity,
-every threshold times 8). The bootstrap is refused under a rule, and a step bound or
-iterate='best' under a rule is not covered.
-
-On the binary law, on the Newton walk the rule leaves a residual of at most 1e-10 SE, and no draw
-reaches 0.01 SE (cells residual_witness), so these cells measure an estimator indistinguishable
-from the default: their coverage and SE ratio equal the relative fit's on the same draws.
-
 Measured in sample at n = 2,000 on the canonical-tmle binary and continuous laws, for the ATE and
 the arm means.
-
-On the continuous law, on the Newton walk the rule leaves a residual of at most 0.0014 SE, and no
-draw reaches 0.01 SE (cells residual_witness), so these cells measure an estimator
-indistinguishable from the default: their coverage and SE ratio equal the relative fit's on the
-same draws.
-
-On the one-step walk the rule binds: the residual reaches 0.01 SE on a share 0.854 of draws (cell
-residual_witness/binary_sv_one_step__witness).
-
-On the one-step walk the rule binds: the residual reaches 0.01 SE on a share 0.999 of draws (cell
-residual_witness/continuous_sv_one_step__witness).
-
-On the one-step walk the rule binds: the residual reaches 0.01 SE on a share 0.303 of draws (cell
-residual_witness/binary_ss_one_step__witness).
-
-On the one-step walk the rule binds: the residual reaches 0.01 SE on a share 0.751 of draws (cell
-residual_witness/continuous_ss_one_step__witness).
 
 ## Reproduction
 

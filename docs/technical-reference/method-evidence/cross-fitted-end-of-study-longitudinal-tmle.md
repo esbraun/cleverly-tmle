@@ -249,9 +249,9 @@ The causal interpretation requires consistency, sequential exchangeability, long
 positivity, and conditionally independent censoring. Single-correct-nuisance cells establish
 consistency only. Calibrated inference uses the cells where both nuisance sequences are correct.
 
-## Scope of the checks
-
-The full-refit bootstrap reads an SE ratio of 1.17 to 1.33 here.
+In the [full-refit bootstrap study](full-refit-bootstrap-and-derived-contrasts.md), five-fold
+LTMLE at n = 1,000 gave SE ratio intervals of 1.1663 to 1.3066 for the always-treat mean and
+1.2019 to 1.3336 for always minus never. Both percentile intervals covered too often.
 
 ## Reproduction
 

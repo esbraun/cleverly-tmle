@@ -200,13 +200,11 @@ seeds.
 - Linked and continuous-dose stratified MSMs are measured in the
   [stratified incremental MSM study](stratified-incremental-msm.md).
 
-## Scope of the checks
+For the baseline coefficient `msm[W][V=2]` the paired calibration excess bound was 0.0523
+against 0.0500 at resolution 0.0476. The estimate, RMSE and coverage comparisons passed.
 
-In stratum 2 the paired calibration excess bound was 0.0523 against 0.0500 at resolution 0.0476.
-The estimate, RMSE and coverage comparisons passed.
-
-For the stratum 2 identity slope the empirical efficiency ratio interval reached 1.0766. Coverage
-ranged from 0.9233 to 0.9515.
+For the stratum 2 treatment coefficient of the identity MSM the empirical efficiency ratio
+interval reached 1.0766. Coverage ranged from 0.9233 to 0.9515.
 
 ## Reproduction
 

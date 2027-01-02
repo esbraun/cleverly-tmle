@@ -216,8 +216,6 @@ from the committed results and checked at the precision printed.
 - **Two nodes, one size, in sample.** Every cell is at n = 2,000 without cross-fitting.
 - **No comparator.** `lmtp`'s projection is transcribed in the fast tier, not run here.
 
-## Scope of the checks
-
 On the isotonic-binding law (two nodes, a continuous baseline covariate, a strictly increasing
 risk) the projection moved the never regimen's horizon-1 level on 0.354 of draws, by at least 0.1
 SE on 0.193 and by at most 0.564 SE, and the interval at the projected level read coverage 0.942
