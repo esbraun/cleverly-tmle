@@ -207,8 +207,8 @@ class TestTheSampleTrim:
             trim_module,
             trim_module,
             "trim_ratios",
-            "np.quantile(entries.ravel(), quantile",
-            "np.quantile(entries[entries > 0.0], quantile",
+            "np.quantile(read.ravel(), quantile",
+            "np.quantile(read[read > 0.0], quantile",
         )
         monkeypatch.setattr(estimator_module, "trim_ratios", positive)
         with pytest.raises(AssertionError):

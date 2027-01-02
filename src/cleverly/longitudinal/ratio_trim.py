@@ -14,7 +14,9 @@ entry is zero by node ``t`` alone: the unit was not at risk at ``t``, it was cen
 and follows it at ``t`` has a positive entry at ``t``.
 
 One quantile ``Q_q`` of all ``n x T`` entries, zeros included, is computed with R's default
-type 7 (``utils.R:41-42``, ``density_ratios.R:21``).  Every entry above it is replaced by
+type 7 (``utils.R:41-42``, ``density_ratios.R:21``).  The entries of a row
+of observation weight zero are left out, since that row enters no mean.  Every entry above the
+threshold is replaced by
 ``Q_q``, and the cumulative trimmed ratio is the running product
 :math:`\tilde R_t = \prod_{s \le t} \min(r_s, Q_q)` (``eif.R:8-15``).  ``lmtp`` therefore trims
 the per-node ratios and not the cumulative one, and a cross-fitted fit trims the pooled
@@ -55,6 +57,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from .._typing import BoolArray, FloatArray, IntArray
+from ..data.weighting import positive_rows
 from ..exceptions import DataError
 from ..utils.bounds import bound
 from .data import LongitudinalData
@@ -111,13 +114,16 @@ class RatioTrim:
     quantile : float
         The declared quantile ``q`` of ``ratio_trim=``.
     threshold : float
-        ``Q_q``, the type-7 quantile of every entry of :attr:`entries`.
+        ``Q_q``, the type-7 quantile of the entries of the rows with positive weight.
     entries : FloatArray
         ``(n, T)`` untrimmed per-node ratios at the observed arm and history.
     cumulative : FloatArray
         ``(n, T)`` running product of the trimmed entries, :math:`\\tilde R_t`.
     trimmed : BoolArray
         ``(n, T)`` indicator that an entry lay above :attr:`threshold`.
+    rows : BoolArray or None
+        The rows of positive observation weight, whose entries set :attr:`threshold`, or
+        ``None`` when that is every row.
 
     Attributes
     ----------
@@ -129,18 +135,20 @@ class RatioTrim:
     entries: FloatArray
     cumulative: FloatArray
     trimmed: BoolArray
+    rows: BoolArray | None = None
 
     @property
     def trimmed_share(self) -> float:
-        """The share of the positive entries that the trim moved.
+        """The share of the positive entries that the trim moved, on :attr:`rows`.
 
         Returns
         -------
         float
             Trimmed entries over positive entries; zero when no entry is positive.
         """
-        positive = int(np.count_nonzero(self.entries > 0.0))
-        return float(np.count_nonzero(self.trimmed)) / positive if positive else 0.0
+        rows = slice(None) if self.rows is None else self.rows
+        positive = int(np.count_nonzero(self.entries[rows] > 0.0))
+        return float(np.count_nonzero(self.trimmed[rows])) / positive if positive else 0.0
 
     def implied_cumulative(self, numerator: FloatArray, raw: FloatArray) -> FloatArray:
         """``(n, T)`` cumulative mechanism the trimmed ratio implies, before ``g_bounds``.
@@ -241,14 +249,16 @@ def trim_ratios(
         When the quantile of a plan's entries is zero, which would set every ratio to zero.
     """
     trims: dict[str, RatioTrim] = {}
+    rows = positive_rows(data.weights)
     for plan in plans:
         entries = node_ratio_entries(data, plan, mechanism)
-        threshold = float(np.quantile(entries.ravel(), quantile, method="linear"))
+        read = entries if rows is None else entries[rows]
+        threshold = float(np.quantile(read.ravel(), quantile, method="linear"))
         if not threshold > 0.0:
-            share = float(np.mean(entries == 0.0))
+            share = float(np.mean(read == 0.0))
             raise DataError(
                 f"ratio_trim={quantile!r} trims the per-node density ratios of regimen "
-                f"{plan.label!r} at 0: {share:.3g} of its {entries.size} entries are zero, "
+                f"{plan.label!r} at 0: {share:.3g} of its {read.size} entries are zero, "
                 "because the units left the plan, were censored or had the event. Every "
                 "ratio would then be zero. Raise ratio_trim above that share, or omit it"
             )
@@ -260,6 +270,7 @@ def trim_ratios(
             entries=entries,
             cumulative=np.cumprod(kept, axis=1, dtype=np.float64),
             trimmed=trimmed,
+            rows=rows,
         )
     return trims
 

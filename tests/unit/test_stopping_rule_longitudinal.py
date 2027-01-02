@@ -359,7 +359,12 @@ class TestClusterMutationControls:
             sequential_module,
             sequential_module,
             "node_stop_context",
-            [("StopContext(data.cluster, scaler.range)", "StopContext(None, scaler.range)")],
+            [
+                (
+                    "StopContext(data.cluster, scaler.range, positive_rows(data.weights))",
+                    "StopContext(None, scaler.range, positive_rows(data.weights))",
+                )
+            ],
         )
         broken = end_of_study("scaled_var", cluster_size=10)
         with pytest.raises(AssertionError):
@@ -374,7 +379,12 @@ class TestClusterMutationControls:
             sequential_module,
             sequential_module,
             "node_stop_context",
-            [("StopContext(data.cluster, scaler.range)", "StopContext(None, scaler.range)")],
+            [
+                (
+                    "StopContext(data.cluster, scaler.range, positive_rows(data.weights))",
+                    "StopContext(None, scaler.range, positive_rows(data.weights))",
+                )
+            ],
         )
         assert_hand_match(end_of_study("scaled_var"), "scaled_var")
 
@@ -390,7 +400,12 @@ class TestClusterMutationControls:
             sequential_module,
             sequential_module,
             "node_stop_context",
-            [("StopContext(data.cluster, scaler.range)", "StopContext(data.cluster, 1.0)")],
+            [
+                (
+                    "StopContext(data.cluster, scaler.range, positive_rows(data.weights))",
+                    "StopContext(data.cluster, 1.0, positive_rows(data.weights))",
+                )
+            ],
         )
         broken = end_of_study_panel("scaled_var", COMPOSITIONS["continuous"], frame)
         with pytest.raises(AssertionError):
@@ -780,3 +795,37 @@ class TestRefusals:
     def test_ltmle_still_refuses_a_point_option_other_than_the_rule(self) -> None:
         with pytest.raises(MethodConfigurationError, match="point-treatment option"):
             TMLEMethod(targeting=Targeting(target_weights=True)).estimator_kwargs(longitudinal=True)
+
+
+@pytest.mark.parametrize("stacked", [False, True])
+def test_zero_mass_node_units(stacked: bool) -> None:
+    if stacked:
+        frame = msm_module.panel(120)
+        columns = {
+            "treatment": ("A1", "A2"),
+            "baseline": ("W1", "W2"),
+            "time_varying": (("L1",), ("L2",)),
+            "censoring": ("C1", "C2"),
+        }
+    else:
+        frame, _ = make_longitudinal(n=300, seed=12)
+        columns = NODES
+    frame["wt"] = (np.arange(len(frame)) >= 20).astype(float)
+    result = LTMLE(
+        PLANS,
+        n_folds=1,
+        stopping="sample_size",
+        msm=msm_module.DOSE if stacked else None,
+        **learners(),
+    ).fit(frame, outcome="Y", weights="wt", **columns)
+    expected = 1 / (len(frame) - 20)
+    if stacked:
+        (fit,) = result.msm_fits
+        for index, node in enumerate(fit.nodes):
+            thresholds, *_ = hand_stacked_node(
+                result, fit, result.data.n_times - index, result.scaler.range, "sample_size"
+            )
+            np.testing.assert_allclose(node.thresholds, thresholds * len(frame) * expected)
+    else:
+        for _, step in every_node(result):
+            np.testing.assert_allclose(step.fluctuation.thresholds, expected)

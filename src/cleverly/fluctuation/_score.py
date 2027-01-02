@@ -642,12 +642,21 @@ class StopContext:
     span : float
         The outcome range, :attr:`cleverly.utils.bounds.OutcomeScaler.range`.  The solver
         works on the ``[0, 1]`` scale and a rule judges the score in the outcome's units.
+    positive : ndarray of bool or None
+        Rows with positive observation weight, or None when all rows contribute.
+    share : float or None
+        The share of positive rows in the full sample, over which the weights have mean one.
+        Read from ``positive`` by default; :meth:`restrict` keeps the full sample's.
     """
 
     units: IntArray | None
     span: float
+    positive: BoolArray | None = None
+    share: float | None = None
 
     def __post_init__(self) -> None:
+        if self.positive is not None and self.share is None:
+            object.__setattr__(self, "share", float(np.mean(self.positive)))
         if not (np.isfinite(self.span) and self.span > 0.0):
             raise ValueError(f"span must be a positive finite number; got {self.span!r}")
         if self.units is not None and np.asarray(self.units).ndim != 1:
@@ -665,11 +674,46 @@ class StopContext:
         -------
         StopContext
             The same ``span``, with the unit codes of those rows.  The unit count of the
-            subset is the number of distinct codes it holds.
+            subset counts distinct codes on rows with positive weight.
         """
-        if self.units is None:
+        if self.units is None and self.positive is None:
             return self
-        return StopContext(np.asarray(self.units)[np.asarray(rows)], self.span)
+        units = None if self.units is None else np.asarray(self.units)[rows]
+        positive = None if self.positive is None else self.positive[rows]
+        return StopContext(units, self.span, positive, self.share)
+
+    @property
+    def score_factor(self) -> float:
+        """What a mean over the rows of this solve is multiplied by when they leave it.
+
+        Without the rows of weight zero the weights would be ``share`` times as large and the
+        divisor would count the positive rows.  The two cancel on the full sample, and not on a
+        fold whose own share differs.
+        """
+        if self.positive is None or self.share is None:
+            return 1.0
+        return self.share * self.positive.size / int(np.count_nonzero(self.positive))
+
+    def active(self, contributions: FloatArray) -> tuple[FloatArray, StopContext]:
+        """The contributions and units that remain when the rows of weight zero leave.
+
+        Parameters
+        ----------
+        contributions : ndarray
+            Score contributions on all rows of this solve.
+
+        Returns
+        -------
+        tuple of ndarray and StopContext
+            Contributions and units on the positive rows, in weights that have mean one over the
+            positive rows of the full sample.  A score on all rows compares with them after it
+            is multiplied by :attr:`score_factor`.
+        """
+        keep = self.positive
+        if keep is None or self.share is None:
+            return contributions, self
+        units = None if self.units is None else self.units[keep]
+        return contributions[keep] * self.share, StopContext(units, self.span)
 
 
 def unit_influence(contributions: FloatArray, units: IntArray | None) -> tuple[FloatArray, int]:
@@ -739,16 +783,18 @@ def rule_thresholds(contributions: FloatArray, stop: StopContext, stopping: str)
     """
     if stopping not in ("scaled_var", "sample_size"):
         raise ValueError(f"no threshold is defined for stopping={stopping!r}")
+    factor = stop.score_factor
+    contributions, stop = stop.active(contributions)
     influence, n_units = unit_influence(contributions, stop.units)
     columns = influence.shape[1]
     if stopping == "sample_size":
-        return np.full(columns, 1.0 / n_units)
+        return np.full(columns, 1.0 / n_units / factor)
     if n_units < 2:
         raise ValueError(
             "stopping='scaled_var' needs at least two units to estimate a standard deviation; "
             f"got {n_units}"
         )
-    sd = np.std(influence, axis=0, ddof=1)
+    sd = np.std(influence, axis=0, ddof=1) / factor
     return np.asarray(sd / (np.sqrt(n_units) * min(np.log(n_units), 10.0)), dtype=float)
 
 
@@ -820,9 +866,13 @@ def joint_rule_ratio(
     """
     if not np.any(score):
         return 0.0
+    factor = stop.score_factor
+    contributions, stop = stop.active(contributions)
     influence, n_units = unit_influence(contributions, stop.units)
     if stopping == "sample_size":
-        return float(n_units * np.linalg.norm(score))
+        # The Gram matrix that whitens the score carries the same factor.
+        return float(n_units * np.linalg.norm(score) * math.sqrt(factor))
+    score = score * factor
     centred = influence - influence.mean(axis=0)
     values, vectors = np.linalg.eigh(centred.T @ centred / (n_units - 1))
     kept = values > 1e-10 * max(float(values[-1]), 1e-300)
