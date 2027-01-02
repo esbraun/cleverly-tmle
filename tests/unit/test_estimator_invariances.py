@@ -360,8 +360,6 @@ ENGINES = {
     "collaborative_tmle/greedy",
 }
 ISSUES = {
-    ("drtmle", "Z"): "X423 stopping",
-    ("direct_ate", "Zdefault"): "X423 empirical dictionary",
     (
         "node",
         "shuffle",
@@ -569,8 +567,9 @@ def build(name, ch, d, outer):
         else:
             del models["treatment_learner"]
             if zero or ch == "S":
-                # Match the effective penalty across 320 and 368 training rows.
-                level = 0.75 * np.sqrt(368 / 320) if len(d) == 460 else 0.75
+                # One penalty for both samples. Its rate counts rows with weight only, and the
+                # pair holds the same number of those, so neither side needs a factor.
+                level = 0.75
                 dictionary = Additive(*direct.COSINES.values()) if ch == "Z" else None
                 models.update(representer=DirectRiesz(penalty=level, dictionary=dictionary))
         return study.identify(c.ATE()).estimate(method="riesz_tmle", n_folds=5, **models)
@@ -1099,17 +1098,6 @@ def finish(name, ch, checks):
                 assert abs(x.delta[0]) <= x.allowance[0]
                 assert x.delta[1] < 0 and x.delta[2] > 0 and x.delta[3] < 0, bad
                 assert abs(x.actual[1] - 0.03142739) <= 1e-6
-    else:
-        (x,) = checks
-        assert x.key == "ate"
-        se = x.allowance[0] * 1e6
-        if name == "drtmle":
-            assert 10 * x.allowance[0] < x.delta[0] < 11e-6, bad
-            assert max(abs(x.delta[1:])) < 0.001 * se, bad
-        else:
-            assert name == "direct_ate"
-            assert 10 * x.allowance[0] < -x.delta[0] < 0.021 * se, bad
-            assert max(abs(x.delta[1:])) < 0.03 * se, bad
     raise KnownGap(issue, bad)
 
 
