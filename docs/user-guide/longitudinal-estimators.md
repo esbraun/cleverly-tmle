@@ -621,6 +621,12 @@ coded 0/1, before any learner. Declare it in `covariate_types=` as `"binary"`, `
 too: recode it as integer codes and declare it `"categorical"`
 ([text and category columns](longitudinal.md#text-and-category-columns)).
 
+You can combine two ways of assigning treatment in one `DynamicRegimen`. For example, give
+everyone a 50% chance of treatment at the first visit and double the odds of treatment at the
+second with `Incremental(2.0)`. You can also reverse the order. At the visit where you double
+the odds, the treatment must have two levels. The fit uses the treatment probabilities you
+supply or estimates them from the history up to that visit.
+
 The interval includes the simulation error. `result.simulation.summary()` lists the models the
 simulation draws from and the share of each variance that the simulation contributes, and the fit
 warns above 10%. Raise `n_draws=` to lower it. `result.simulation.monte_carlo_share` holds the same

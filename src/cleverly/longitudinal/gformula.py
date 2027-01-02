@@ -2644,6 +2644,10 @@ def _regimen_fit(
     """
     n = data.n
     masks = plan.masks(data)
+    if plan.has_policy and plan.has_tilt:
+        # The numerator contains q(A | H), so include g(A | H) in the denominator.
+        # Only IPSI cancels that factor before forming its cumulative product.
+        plan = replace(plan, node_factors=())
     numerator = plan.cumulative_numerator(data)
     unbounded, bounded = mechanism.cumulative_with_unbounded(data, plan, g_bounds)
     steps = []
