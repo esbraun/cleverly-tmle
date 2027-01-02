@@ -114,7 +114,7 @@ class RatioTrim:
     quantile : float
         The declared quantile ``q`` of ``ratio_trim=``.
     threshold : float
-        ``Q_q``, the type-7 quantile of every entry of :attr:`entries`.
+        ``Q_q``, the type-7 quantile of the entries of the rows with positive weight.
     entries : FloatArray
         ``(n, T)`` untrimmed per-node ratios at the observed arm and history.
     cumulative : FloatArray
