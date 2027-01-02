@@ -242,14 +242,18 @@ def test_threads_beyond_the_measured_counts_scale_cpu_and_hold_wall(
 def test_a_screened_forest_is_priced_at_its_costliest_corner() -> None:
     # With beta < 1 the width penalty falls as binary columns join: the corner without them
     # costs more than the full design.
-    forest = _cost.Forest(f0=0.0, f1=0.0, beta=0.5, a=(1e-6, 1e-6, 1e-3), r="power", e=(1.0,) * 3)
+    forest = _cost.Forest(
+        f0=0.0, f1=0.0, beta=0.5, a=(1e-6, 1e-6, 1e-3, 1e-3), r="power", e=(1.0,) * 4
+    )
     model = MemberCost(cpu=forest)
     full = model.price(1000, (4.0, 0.0, 1.0, 1.0))[0]
     corner = model.price(1000, (0.0, 0.0, 1.0, 1.0))[0]
     assert corner > full
     assert model.screened(1000, (4.0, 0.0, 1.0, 1.0))[0] == pytest.approx(corner)
     # At beta = 1 the forest grows in every count, so the full design is the maximum.
-    flat = MemberCost(cpu=_cost.Forest(0.0, 0.0, 1.0, (1e-6, 1e-6, 1e-3), "power", (1.0,) * 3))
+    flat = MemberCost(
+        cpu=_cost.Forest(0.0, 0.0, 1.0, (1e-6, 1e-6, 1e-3, 1e-3), "power", (1.0,) * 4)
+    )
     assert flat.screened(1000, (4.0, 0.0, 1.0, 1.0)) == flat.price(1000, (4.0, 0.0, 1.0, 1.0))
 
 
@@ -272,3 +276,16 @@ def test_a_rare_prevalence_keeps_four_decimals() -> None:
     target = (np.arange(10_000) % 400 == 0).astype(float)
     count = count_learner(SuperLearner(task="classification", n_folds=2), target)
     assert {key[3] for key in count.sizes} == {0.0025}
+
+
+def test_separate_mid_and_dense_corners() -> None:
+    from itertools import product
+
+    model = MemberCost(
+        cpu=_cost.Forest(0.0, 0.0, 0.5, (0.01, 0.02, 0.005, 0.2), "log", (1.0, 1.0, 1.0, 1.0))
+    )
+    assert model.screened(20, (0.0, 0.0, 99.0, 1.0))[0] == pytest.approx(4)
+    for shape in product(range(3), repeat=4):
+        if sum(shape):
+            want = max(model.one(20, x) for x in product(*(range(v + 1) for v in shape)) if sum(x))
+            assert model.screened(20, shape)[0] == pytest.approx(want)

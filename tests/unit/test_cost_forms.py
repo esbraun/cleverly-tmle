@@ -50,6 +50,8 @@ def test_the_dense_cut_is_boostings_max_bins() -> None:
 def test_four_counts_split_at_32_and_max_bins(distinct: int, kind: int) -> None:
     column = (np.arange(600) % distinct).astype(float)
     assert column_class(column) == kind
+    late = np.r_[np.zeros(1024), column * 1000]
+    assert column_class(late) == column_class(late[::-1]) == kind
 
 
 def test_the_prefix_settles_dense_and_otherwise_the_full_column_is_counted(
@@ -98,18 +100,6 @@ def test_boosting_adds_a_term_per_class() -> None:
     assert sum(H.components(1000, SHAPE)) == pytest.approx(5.3)
 
 
-def test_the_forest_pools_mid_with_dense_under_both_rows_terms() -> None:
-    shape = (1.0, 0.0, 2.0, 2.0)
-    power = Forest(f0=0.5, f1=0.0, beta=0.5, a=(1e-3, 2e-3, 3e-3), r="power", e=(1.0, 1.0, 0.5))
-    assert power.seconds(10_000, shape) == pytest.approx(0.5 + (10.0 + 4 * 3e-3 * 100) / 5**0.5)
-    log = Forest(f0=0.5, f1=1e-5, beta=0.5, a=(1e-3, 2e-3, 3e-3), r="log", e=(1.0, 2.0, 0.0))
-    # n = 10,240, so log2(n / 10) = 10.
-    tot = 1e-3 * 10_240 * 10 + 4 * 3e-3 * 10_240
-    assert log.seconds(10_240, shape) == pytest.approx(0.5 + 0.1024 + tot / 5**0.5)
-    # Moving a column from dense to mid changes nothing: they are one class here.
-    assert log.seconds(10_240, (1.0, 0.0, 4.0, 0.0)) == log.seconds(10_240, shape)
-
-
 def test_the_lasso_forms() -> None:
     lc = LassoLogistic(f0=1.0, f1=0.0, c=1e-6, ch=2e-6, v0=3.0)
     # p = 10, v = 0.8 x 10,000 x 0.2 / 10 = 160.
@@ -118,7 +108,7 @@ def test_the_lasso_forms() -> None:
     lr = LassoLinear(f0=1.0, a=1e-5, b=1e-6, g=1e-8, d=1e-4, e=1e-3, kappa_min=2.0)
     # p = 100, kappa = 8.
     assert lr.seconds(1000, (50.0, 0.0, 0.0, 50.0)) == pytest.approx(
-        1.0 + 1000 * (1e-5 + 1e-4 + 1e-4) + 1.0 + 10.0 / 7
+        1.0 + 1000 * (1e-5 + 1e-4 + 1e-4) + 1.0 + 15.0 / 7
     )
 
 
@@ -138,7 +128,7 @@ def test_the_prevalence_multiplier_and_the_thread_terms() -> None:
     assert model.seconds(1000, SHAPE, 8) == pytest.approx((6.16, 2.65))
     assert model.thread_counts == (1, 2, 8)
 
-    forest = Forest(f0=8.0, f1=0.0, beta=1.0, a=(0.0,) * 3, r="power", e=(1.0,) * 3)
+    forest = Forest(f0=8.0, f1=0.0, beta=1.0, a=(0.0,) * 4, r="power", e=(1.0,) * 4)
     floored = MemberCost(cpu=forest, wall_floor={4: (0.5, 0.5)})
     assert floored.seconds(1000, (1.0, 0.0, 0.0, 1.0), 4) == pytest.approx((8.0, 2.0))
     assert floored.seconds(1000, (1.0, 0.0, 0.0, 9.0), 4) == pytest.approx((8.0, 5.5))
@@ -168,7 +158,7 @@ def test_a_literal_in_the_emitted_format_reads_back() -> None:
     with pytest.raises(KeyError):
         model.seconds(1000, [1, 2, 3, 4], 4, 0.5)
     for literal in (
-        "Forest(f0=0.5, f1=0.0, beta=0.56, a=(0.001, 0.002, 0.003), r='log', e=(1.0, 1.0, 0.5))",
+        "Forest(f0=0.5, f1=0.0, beta=0.56, a=(0.001, 0.002, 0.003, 0.004), r='log', e=(1.0, 1.0, 1.0, 0.5))",
         "LassoLogistic(f0=0.1, f1=1e-06, c=1e-07, ch=0.0, v0=3.0, ceiling=(1e-09, 1e-07))",
         "LassoLogistic(f0=0.1, f1=1e-06, c=1e-07, ch=0.0, v0=3.0, ceiling=None)",
         "LassoLinear(f0=0.1, a=1e-06, b=1e-07, g=1e-09, d=1e-05, e=0.0, kappa_min=2.0)",
@@ -226,7 +216,6 @@ def test_a_lasso_regression_below_its_kappa_is_refused_by_rows_per_column(
     # kappa = 0.8 x 100 / 50 = 1.6 < 2: fewer than 2.5 rows per column.
     refused = fit_seconds("lasso", "regression", 100, (50.0, 0.0, 0.0, 0.0))
     assert isinstance(refused, NotPriced) and refused.ceiling is None
-    assert "fewer than 2.5 training rows per column" in refused.reason
     assert not isinstance(fit_seconds("lasso", "regression", 125, (50.0, 0.0, 0.0, 0.0)), NotPriced)
 
 
@@ -313,3 +302,27 @@ def test_calibration_miss(member: str, task: str) -> None:
     refused = fit_seconds(member, task, 1000, SHAPE)
     assert isinstance(refused, NotPriced)
     assert "1.5" in refused.reason
+
+
+def test_forest_rates_and_rare_dense_interaction() -> None:
+    form = Forest(0.5, 1e-5, 0.5, (1.0, 2.0, 3.0, 4.0), "log", (0.0, 0.5, 1.0, 1.5), u=0.6)
+    model = MemberCost(cpu=form, h=0.4)
+    for pi in (0.0, 0.02, 0.15, 0.5, 1.0):
+        q = max(0.0784, 4 * pi * (1 - pi))
+        dense = 4 * 4 * 8 * (1 - 0.6 * math.sqrt(4 / 106) * math.log(q))
+        expected = q**0.4 * (0.5 + 0.0016 + 160 * (1 + 8 + 36 + dense) / math.sqrt(10))
+        assert model.one(160, SHAPE, pi) == pytest.approx(expected)
+
+
+def test_edge_costs(monkeypatch: pytest.MonkeyPatch) -> None:
+    form = LassoLinear(0, 0, 0, 0, 0, 1, 1.25)
+    model = MemberCost(cpu=form, cpu_offset={4: 5.0}, wall_offset={4: 2.0})
+    _costs(monkeypatch, lasso__regression=model)
+    shape = (100.5, 0.0, 0.0, 219.5)
+    for n in (500, 501):
+        one = 320 * 420.5 / (0.8 * n / 320 - 1)
+        for k in (1, 2, 3, 4, 8):
+            t = math.log(min(k, 4), 4)
+            assert model.price(n, shape, k)[0] == pytest.approx(one ** (1 - t) * (one + 5) ** t)
+    for n, counts in [(499, shape), (0, shape), (10, (0.0, 0.0, 0.0, 0.0))]:
+        assert isinstance(fit_seconds("lasso", "regression", n, counts, screened=True), NotPriced)

@@ -5,7 +5,7 @@ package states: a learner the user passes is the user's, and nothing here prices
 member's single-thread CPU time has a form shaped by its algorithm (X138 plan A1 rev 7,
 cleverly-beta-plans ``rows/X138/``): gradient boosting a fixed cost plus a cost per column
 class, the forest a per-class tree cost with a width penalty, and the lasso its solver's
-work in rows times columns.  Each is fitted per (member, task) on the p02c calibration grid
+work in rows times columns.  Each current price was fitted per (member, task) on the p02c grid
 and its literal emitted by ``p03c_fit.py``.  The lasso's own cross-validation is part of
 its member's cost.  Prediction time is left out.
 
@@ -22,8 +22,8 @@ in an inner training fold (0.8 times training rows times minority share, divided
 32), mid (33 to :data:`MAX_BINS`) or dense (more than :data:`MAX_BINS`, gradient boosting's
 binning cut).  Distinct values are counted on the full design, while boosting bins the
 fold-training rows: a column with 256 to about 320 integer levels can show 255 or fewer in a
-fold, so it is overpriced, by at most 5/6 of that column's floor.  The forest and the lasso
-pool mid with dense.
+fold, so it is overpriced, by at most 5/6 of that column's floor. The lasso pools mid with dense.
+The unpriced A2 forest form treats them separately.
 
 A stated cost is an estimate for planning, not a measurement: :data:`SPREAD` widens the point
 estimate by the calibration's tolerance (a factor of 1.5) times a declared factor of 2 for
@@ -193,7 +193,7 @@ class Boosting:
 
 @dataclass(frozen=True)
 class Forest:
-    """``f0 + f1 n + p^(beta - 1) sum_j w_j a_j r_j(n)`` over binary, coded, mid + dense.
+    """``f0 + f1 n + p^(beta - 1) sum_j w_j a_j r_j(n)`` over binary, coded, mid and dense.
 
     ``r = "power"``: ``r_j = n^e_j``; ``r = "log"``: ``r_j = n log2(n / 10)^e_j``, read at 20
     rows below 20 (the grid's fewest is in the hundreds).
@@ -207,26 +207,31 @@ class Forest:
     beta : float
         The width exponent (below 1, wider designs cost less per column).
     a : tuple of float
-        Per pooled class, one column's coefficient.
+        Per class, one column's coefficient.
     r : {"power", "log"}
         The rows term.
     e : tuple of float
-        Per pooled class, the rows term's exponent.
+        Per class, the rows term's exponent.
+    u : float, default=0
+        Dense width interaction with log prevalence balance.
     """
 
     f0: float
     f1: float
     beta: float
-    a: tuple[float, float, float]
+    a: tuple[float, float, float, float]
     r: str
-    e: tuple[float, float, float]
+    e: tuple[float, float, float, float]
+    u: float = 0.0
 
     def seconds(self, rows: float, shape: Shape, prevalence: float = 0.5) -> float:
         """Single-thread CPU seconds at ``rows`` and ``shape``."""
         b, c, m, d = shape
         p = _width(shape)
         tot = 0.0
-        for w, a, e in zip((b, c, m + d), self.a, self.e, strict=True):
+        q = max(0.0784, 4 * prevalence * (1 - prevalence))
+        dense = d * (1 - self.u * math.sqrt(d / 106) * math.log(q))
+        for w, a, e in zip((b, c, m, dense), self.a, self.e, strict=True):
             if w:
                 power = rows**e
                 logged = rows * math.log2(max(rows, 20.0) / 10) ** e
@@ -234,7 +239,9 @@ class Forest:
         return self.f0 + self.f1 * rows + p ** (self.beta - 1) * tot
 
     def refusal(self, rows: float, shape: Shape, prevalence: float) -> NotPriced | None:
-        """The forest is priced at every shape and prevalence."""
+        """Refuse empty designs before evaluating width powers."""
+        if rows <= 0 or _width(shape) <= 0:
+            return NotPriced("no training rows or columns")
         return None
 
 
@@ -306,9 +313,9 @@ class LassoLogistic:
 
 @dataclass(frozen=True)
 class LassoLinear:
-    """``f0 + n (a + b p + g p^2) + d p^2 + e p^2 / (kappa - 1)``, ``kappa = 0.8 n / p``.
+    """``f0 + n (a + b p + g p^2) + d p^2 + e p(p + binary) / (kappa - 1)``, ``kappa = 0.8 n / p``.
 
-    LR1 has ``e = 0``.  Priced for ``kappa >= kappa_min``.
+    Binary share proxies one-hot collinearity.
 
     Parameters
     ----------
@@ -323,7 +330,7 @@ class LassoLinear:
     d : float
         The cost per squared column.
     e : float
-        The cost per squared column over ``kappa - 1``, as the fold Gram nears singular.
+        The cost per width times width plus binary count over ``kappa - 1``.
     kappa_min : float
         The smallest ``kappa`` priced.
     """
@@ -341,16 +348,18 @@ class LassoLinear:
         p = _width(shape)
         out = self.f0 + rows * (self.a + self.b * p + self.g * p * p) + self.d * p * p
         if self.e:
-            out += self.e * p * p / (0.8 * rows / p - 1)
+            out += self.e * p * (p + shape[0]) / (0.8 * rows / p - 1)
         return out
 
     def refusal(self, rows: float, shape: Shape, prevalence: float) -> NotPriced | None:
         """Below ``kappa_min``: refused, naming the training rows per column."""
+        if rows <= 0 or _width(shape) <= 0:
+            return NotPriced("no training rows or columns")
         if 0.8 * rows / _width(shape) >= self.kappa_min:
             return None
         return NotPriced(
-            f"its fits have fewer than {self.kappa_min / 0.8:.3g} training rows per column, "
-            "where the solver's cost was not measured"
+            f"fewer than {self.kappa_min / 0.8:g} training rows per column,"
+            " outside the priced range"
         )
 
 
@@ -482,7 +491,8 @@ class MemberCost:
         """Single-thread CPU seconds, the prevalence multiplier included."""
         s = self.cpu.seconds(rows, shape, prevalence)
         if self.h:
-            s *= (4 * prevalence * (1 - prevalence)) ** self.h
+            q = 4 * prevalence * (1 - prevalence)
+            s *= (max(0.0784, q) if isinstance(self.cpu, Forest) else q) ** self.h
         return s
 
     def seconds(
@@ -589,8 +599,8 @@ class MemberCost:
         """The most a screen of a ``shape`` design can cost, over designs no wider per class.
 
         Forms H, LC and LR grow in every class count, so the full design is the maximum.  The
-        forest with ``beta < 1`` takes the maximum over the non-empty corners of its three
-        pooled classes.
+        forest with ``beta < 1`` takes the maximum over the non-empty corners of its four
+        classes.
 
         Returns
         -------
@@ -600,17 +610,18 @@ class MemberCost:
         if not isinstance(self.cpu, Forest) or self.cpu.beta >= 1:
             return self.price(rows, shape, threads, prevalence)
         b, c, m, d = shape
-        corners = {
-            (bb, cc, *mm)
-            for bb in (0.0, b)
-            for cc in (0.0, c)
-            for mm in ((0.0, 0.0), (m, d))
-            if bb + cc + sum(mm) > 0
-        }
-        return max(
-            (self.price(rows, corner, threads, prevalence) for corner in corners),
-            key=lambda item: item[0],
+        corners = (
+            (i, j, k, l)
+            for i in (0.0, b)
+            for j in (0.0, c)
+            for k in (0.0, m)
+            for l in (0.0, d)
+            if i + j + k + l > 0
         )
+        return max(
+            ((self.price(rows, x, threads, prevalence), x) for x in corners),
+            key=lambda t: (t[0][0], t[0][1], t[1]),
+        )[0]
 
 
 #: (member, task) -> its model, fitted on the X138 p02c calibration grid by ``p03c_fit.py``
@@ -695,7 +706,7 @@ def fit_seconds(
 
     A fit is refused, in this order, when its pair has no model, when it trains on more than
     :data:`CALIBRATED_ROWS` rows, and when its form refuses ``shape`` (the lasso below its
-    priced domain).  The forms grow in the column count, so the widest shape a fit is priced
+    priced domain).  The domain checks use the column count, so the widest shape a fit is priced
     at decides its refusal.
 
     Parameters
