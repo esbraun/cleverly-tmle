@@ -1,5 +1,8 @@
-"""Synthetic counts and hand-made samples only."""
+"""Synthetic counts, hand-made samples and the committed results."""
 
+import hashlib
+import json
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -7,6 +10,8 @@ import pandas as pd
 import pytest
 
 from tests.studies import mar_hidden as study
+from tests.studies.evidence.checkout import omitted
+from tests.studies.evidence.manifest import read_rows
 
 
 def test_mar_cutoffs():
@@ -30,6 +35,47 @@ def test_mar_cutoffs():
         wrong.loc[j, k] += 1 if j in (5, 6, 7, 15) else -1
         with pytest.raises(AssertionError):
             study.verdict(wrong, missing)
+
+
+def test_committed_results():
+    """Score the committed rows again, against truths enumerated here."""
+    folder = Path(__file__).resolve().parents[1] / "canonical" / "mar_hidden"
+    if omitted(folder):
+        pytest.skip("this checkout leaves out the study's files")
+    record = json.loads((folder / "manifest.json").read_text())
+    assert record["gate"] == study.design()
+    for name, recorded in record["artifacts"].items():
+        assert hashlib.sha256((folder / name).read_bytes()).hexdigest() == recorded
+    criteria = Path(study.__file__).with_suffix(".md").read_bytes()
+    assert hashlib.sha256(criteria).hexdigest() == record["criteria_sha256"]
+
+    rows = read_rows(folder / "rows.parquet")
+    assert np.array_equal(
+        rows[["j", "i", "k"]].to_numpy(), np.indices((16, 16000, 6)).reshape(3, -1).T
+    )
+    few = (0.25, 0.4, [0.05, 0.05], [0.05, 0.22])
+    extrap = (0.5, 0.5, [0.01, 0.30], [0.05, 0.01])
+    reference = (0.25, 0.4, [0.05, 0.22], [0.10, 0.10])
+    small = (0.012, 0.5, [0.05, 0.05], [0.05, 0.90])
+    laws = [few, few, extrap, reference, extrap, few, extrap, extrap, extrap]
+    laws += [None, None, extrap, few, few, small, small]
+    for j, law in enumerate(laws):
+        if law is None:  # the smooth laws, which the module integrates at two resolutions
+            continue
+        share, treated, control, active = law
+        b, u = (q0 * (1 - share) + q1 * share for q0, q1 in (control, active))
+        natural = (1 - treated) * b + treated * u
+        truth = [u / b, b / natural, u / (1 - u) / (b / (1 - b)), b, u, u - b]
+        found = rows.truth.to_numpy()[rows.j == j].reshape(-1, 6)
+        np.testing.assert_allclose(found, np.broadcast_to(truth, found.shape), rtol=1e-12)
+
+    hit = (rows.lo <= rows.truth) & (rows.truth <= rows.hi)
+    hits = hit.groupby([rows.j, rows.k]).sum().unstack()
+    committed = pd.read_csv(folder / "hits.csv", index_col="j")
+    assert np.array_equal(hits.to_numpy(), committed.to_numpy())
+    withheld = rows.lo.isna() | rows.hi.isna()
+    # It raises on the first check that fails.
+    assert study.verdict(hits, withheld.groupby([rows.j, rows.k]).sum().unstack()) is None
 
 
 def test_mar_synthetic_shards(monkeypatch, tmp_path):

@@ -380,7 +380,7 @@ class ReducedFit:
         where every other array the alternation produced lives, and reading it off the
         fluctuation is what keeps one copy of it.
         """
-        fluctuation = result.repeats[0].fluctuations.get("mean")
+        fluctuation = result._repeats[0].fluctuations.get("mean")
         reduction = getattr(fluctuation, "reduction", None)
         return None if reduction is None else reduction.evaluation
 

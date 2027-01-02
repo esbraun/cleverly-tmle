@@ -269,12 +269,12 @@ def reversed_ratio_control(result: Any) -> Any:
         estimands=("ey_policy", "ate_policy"),
     )
     repeat = replace(
-        result.repeats[0],
+        result._repeats[0],
         nuisance=nuisance,
         fluctuations=fluctuations,
         psi={name: estimate.psi for name, estimate in estimates.items()},
     )
-    return replace(result, estimates=estimates, repeats=(repeat,))
+    return replace(result, estimates=estimates, _repeats=(repeat,))
 
 
 def initial_estimates(result: Any) -> dict[str, float]:

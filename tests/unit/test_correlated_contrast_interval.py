@@ -769,7 +769,7 @@ def test_only_one_split_distinguishes_the_policies():
         cv_evaluation=False,
     )
     name = "ate_learned_rule[always 1 vs learned rule]"
-    distinct, same = [draw.estimates[name] for draw in fit.repeats]
+    distinct, same = [draw.estimates[name] for draw in fit._repeats]
     assert distinct.support != same.support
     assert distinct._added > 0 and same._added == 0
 

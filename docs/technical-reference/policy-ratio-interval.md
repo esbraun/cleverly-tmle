@@ -24,12 +24,47 @@ With rare events and poor overlap the median treated-risk interval
 was nearly three times as wide. These exploratory fits used the
 review trial, which omitted the repair for linear means.
 
-With a wrong response model, coverage can stay below 90% without a caution.
-The response model omitted the interaction between treatment and a binary covariate.
-The difference interval covered in 93 of 110 samples with few treated responses
-(`few`) and 88 of 110 with few reference responses (`ref_p2`). Nothing in the
-fit shows this coverage failure. These are exploratory results, separate from
-the planned `mar_hidden` study.
+### Coverage study
+
+The [declared study](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/mar_hidden.md)
+draws 16,000 samples of 2,000 rows for each setting and compares the interval with the one
+before the allowance on the same samples. Every check passes. Coverage is in percent,
+with the earlier interval in brackets.
+
+| Setting | Risk ratio | Treated risk | Risk difference |
+| --- | ---: | ---: | ---: |
+| `ordinary`: 65% of the small group responds | 95.2 (95.2) | 95.1 (95.1) | 95.3 (95.3) |
+| `few`: about two treated responders | 99.7 (51.3) | 99.7 (35.7) | 99.5 (33.8) |
+| `extrap`: about one responder | 99.4 (62.2) | 99.5 (62.3) | 99.2 (62.0) |
+| `extrap` in clusters of four | 100.0 (62.8) | 100.0 (62.8) | 100.0 (62.8) |
+| `extrap` with five stacked folds | 99.8 (63.1) | 99.9 (63.2) | 99.7 (63.0) |
+| `small12`: 1.2% of people, 2% of them respond | 94.4 (87.4) | **89.6** (80.6) | 95.9 (86.2) |
+| smooth covariates, moderate overlap | 95.9 (95.5) | 95.5 (95.2) | 96.1 (95.4) |
+| smooth covariates, poor overlap | 98.8 (95.5) | 99.3 (95.6) | 99.5 (95.6) |
+| `few`, response model without the interaction | 81.7 (20.2) | 76.6 (6.4) | 78.6 (9.9) |
+
+Three results need care:
+
+- **The risk of one arm can still be too narrow.** In `small12` the small group has a risk of .9
+  and everyone else .05. The interval of the treated risk covers 89.6%, and 88.4% when nobody in the
+  group responds. Nearly every miss lies below the truth. The study reports this output
+  without a check, and a separate study is investigating the shortfall. Look at
+  the response count of each group before you rely on the risk of one arm.
+- **A wrong response model still leaves intervals too narrow.** Without the interaction between
+  treatment and the covariate, coverage is 76.6% to 83.3% for five outputs and 95.8% for the
+  untreated risk.
+- **Both outcomes in a tiny group give no extra width.** In `extrap` 104 samples showed one or more
+  responders of each kind in the small group, and the treated risk covered in 20 of them.
+
+In one more setting each row of `few` appears four times as one cluster. In 24 of its 16,000 samples
+the treated risk, the difference, the
+risk ratio and the odds ratio have no interval. Those samples count as misses, and coverage is 99.8%.
+
+The price is width. The median does not change in `ordinary` or with moderate overlap. With poor
+overlap the median is 1.5 times as wide for the difference and 1.6 times for the treated risk,
+and the 95th percentile 2.3 and 2.7 times. With about one responder the treated risk is some 20 times as wide.
+When only a few clusters decide the estimate, a widened interval can reach far beyond the possible range
+of a risk. It then says that the data do not settle the question.
 
 ## What changed for the population attributable fraction
 

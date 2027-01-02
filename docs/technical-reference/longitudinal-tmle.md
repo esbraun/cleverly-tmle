@@ -1772,7 +1772,8 @@ A pooled isotonic value reads all horizons in its block, including a middle valu
 did not move. The band omits withheld members.
 
 A working model checks each coefficient on the rows it loads on within regimen, cause
-and horizon, together and within each independent predictor block. See
+and horizon, together and within each separate part. Each part uses the same rounding
+tolerance, set by the largest absolute scored outcome that coefficient reads in the cell. See
 [the longitudinal projection](msm-projections.md#the-longitudinal-projection).
 
 Separate fitted lines for two groups are checked separately. With columns 1, V and Z,
@@ -3781,9 +3782,11 @@ See [scope and refusals](scope-and-refusals.md#how-to-read-a-refusal) for what e
 `repeats=R` on `LTMLE`, `SDR` and `IPSI` runs the complete single-draw fit at `R` independent fold
 assignments. `CrossFitting(repeats=R)` sets it on the `CausalStudy` route. Each draw fits its own
 mechanism, its own training-fold mechanisms, its own recursion and its own estimates.
-`result.repeats` holds one `LongitudinalRepeat` per draw. Draw $r$ equals a fit with `repeats=1` at
-`random_state=result.repeats[r].seed`. On a refit with `frozen_folds=` the seed does not draw the
-split, and `result.repeats[r].folds` holds it.
+With several draws, `result.repeats` gives one `LongitudinalSplit` per draw, with points
+and descriptive spreads. For inference on a drawn split with at least five realized folds,
+fit separately with `repeats=1` and `random_state=result.repeats[r].seed`, subject to the fit's
+own checks. Supplied or frozen splits also need the matching `result.repeats[r].folds`.
+Redraws and seed-dependent selection can change a separate fit.
 
 The fit combines the draws by the rule of Chernozhukov et al. (2018, Definition 3.3 and equation
 (3.14), pp. C29-C30). Let $t_r$ be draw $r$'s value on the estimate's inference scale and
@@ -3844,7 +3847,7 @@ draw only. That draw then stamps `constant_node_plugin` on the level. Every rout
 draws first gives each name the precedent status of its draws. Those routes are the reported
 estimates, `contrast()`, `ratio()`, `rmst()`, `rmtl()`, `incidence_total()`, `covariance()` and
 the band. A name that withholds inference in one draw withholds it in the report. The stored
-`result.repeats[r].estimates` keep their own statuses.
+private estimates keep their own statuses. Public split points carry neither a status nor an interval.
 
 **Seeds.**
 
@@ -3875,7 +3878,7 @@ the method is called.
 | `repeats` that is not an integer of at least 1 | `ValueError` | set an integer of 1 or more |
 | `repeats` above 1 with `n_folds=1` | `MethodConfigurationError`, code `invalid_declaration` | set `n_folds` to 2 or more, or set `repeats=1` |
 | `repeats` above 1 with `n_bootstrap` above 0 | `MethodConfigurationError`, code `inference_gap` | fit with `repeats=1` for the bootstrap, or with `n_bootstrap=0` for the split-adjusted median interval. No registered study measures a bootstrap of the median, and each replicate would refit every draw |
-| `contrast(..., transform=T)` where `T` has no finite value or slope at one draw's value | `CapabilityError` that names the draw, code `invalid_declaration` | use a transform defined at every draw, drop `transform=`, or read each draw in `result.repeats` |
+| `contrast(..., transform=T)` where `T` has no finite value or slope at one draw's value | `CapabilityError` that names the draw, code `invalid_declaration` | use a transform defined at every draw, drop `transform=`, or fit separately under the [conditions above](#repeated-fold-draws) |
 | any other refusal of a per-draw functional | the original type, with the message prefixed `draw r of R:` | the remedy of the original message |
 | `ratio()` on an `SDR` or `IPSI` fit where one draw's level is outside the log or odds domain | `CapabilityError` that names the draw, code `invalid_declaration` | report the difference scale. The fit checks every draw and not the median |
 

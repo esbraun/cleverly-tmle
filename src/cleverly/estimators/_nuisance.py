@@ -40,6 +40,7 @@ from ..fluctuation.iterative import Fluctuation, InitialFit
 from ..fluctuation.node_arms import NodeArms
 from ..inference.fold_covariance import pair_errors
 from ..inference.regret import FoldSpread, fold_spread
+from ..inference.results import SplitPoint, split_points
 from ..interventions import Incremental, IPSISet, Policy, PolicySet, RegimeSet
 from ..interventions.policy import (
     JointComponent,
@@ -1265,6 +1266,7 @@ class DrawInference:
 class RepeatFit:
     """One draw of the cross-fitting split, with everything that draw produced.
 
+    The result keeps this record private when it combines draws.
     A fit with ``repeats=R`` runs the whole construction ``R`` times over independent
     fold draws and reports the median of the estimates (see
     :func:`~cleverly.inference.median_estimates`). The four things a draw produces --
@@ -1332,6 +1334,50 @@ class RepeatFit:
     def folds(self) -> Folds:
         """The split this draw realised."""
         return self.nuisance.folds
+
+
+@dataclass(frozen=True, slots=True)
+class SplitDiagnostic:
+    """Raw curve diagnostics before combining splits."""
+
+    source_status: str
+    spread: float
+    curve: FloatArray | None
+    uncorrected_spread: float | None
+    spread_scale: str
+    context: str = field(default="one split", init=False)
+
+
+@dataclass(frozen=True, slots=True)
+class PointSplit:
+    """The predictions, targeting steps and descriptive results of one split."""
+
+    nuisance: NuisanceEstimates
+    fluctuations: dict[str, Fluctuation]
+    folds: Folds
+    seed: int | None
+    psi: dict[str, float]
+    estimates: dict[str, SplitPoint] | None
+    diagnostics: dict[str, SplitDiagnostic]
+    context: str = field(default="one split", init=False)
+
+
+def point_split(draw: RepeatFit) -> PointSplit:
+    """Detach mutable point and diagnostic maps from the calculation."""
+    points = None if draw.estimates is None else split_points(draw.estimates)
+    diagnostics = {
+        name: SplitDiagnostic(
+            item.status,
+            item.se,
+            item.curve,
+            item.shipped_se,
+            points[name].spread_scale if points and name in points else "unknown",
+        )
+        for name, item in draw.inference.items()
+    }
+    return PointSplit(
+        draw.nuisance, draw.fluctuations, draw.folds, draw.seed, dict(draw.psi), points, diagnostics
+    )
 
 
 def cross_fit_predictions(

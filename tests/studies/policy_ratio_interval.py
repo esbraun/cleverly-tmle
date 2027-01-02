@@ -648,7 +648,7 @@ def _attributable(cell, rng, seed):
             if median:
                 parts = [
                     {key: replace(draw.estimates[key], _contrast=None, skew_interval=False)}
-                    for draw in fit.repeats
+                    for draw in fit._repeats
                 ]
                 baseline = median_estimates(parts)[key]
                 old = replace(

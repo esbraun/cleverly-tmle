@@ -223,7 +223,7 @@ def test_b2_a_wrong_initial_fit_is_targeted_to_the_truth() -> None:
     scores = result.score_report()
     assert bool(np.all(np.abs(scores["score"].to_numpy()) < 1e-10))
     assert _largest_curve_mean(result) < 1e-10
-    (msm_fit,) = result.node_fit(2).msm_fits
+    (msm_fit,) = result._node_fits[result._node(2)].msm_fits
     moved = max(float(np.max(np.abs(np.atleast_1d(step.epsilon)))) for step in msm_fit.nodes)
     assert moved > 1e-3, "the shifted initial fit leaves the fluctuation at zero"
 
