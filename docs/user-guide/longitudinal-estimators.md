@@ -95,6 +95,10 @@ or a group defined by other variables, a level with one or two exceptions, or an
 visit with no events. It skips continuous doses, treatments that mix categories and
 continuous doses at one visit, and plans that leave the observed course unchanged.
 
+Form interaction columns inside `design`, or store them in double precision.
+A stored product that was rounded can join two groups' lines, and a constant
+outcome in one group can then go unnoticed.
+
 Separate fitted lines for two groups are checked separately. With columns 1, V and Z,
 the groups share the Z slope. A constant outcome within V = 1 at one treatment level can
 then go undetected. In a cost example the interval for V covered the true value in 0 of
