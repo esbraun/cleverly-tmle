@@ -1,5 +1,18 @@
 # Covariance between folds of a learned regimen
 
+**Recorded before** the [check for a constant treatment
+level](../inference.md#a-difference-with-a-constant-treatment-level) (X385). In the recorded
+samples, it withholds the interval in 178 of the 8,000 samples of `U8`, which has 500 rows. That is
+2.2%, over the study's limit of 2% for missing intervals, so a new run with the check would show
+`U8` red. Of the 178 intervals 169 had covered. The shown intervals of `U8` still cover 0.966. All
+samples of `U1`, `U2`, `U3`, `O2`, `O3` and `N2` were fitted as well: each loses 0.7% to 1.2% of its
+intervals, and all their gates hold, also with these counted as misses in the coverage. The other
+settings were screened, 400 samples each: 5 lose the interval in `U6`, 8 in `R1`, which was already
+red for withheld intervals, and at most 1 in any other setting with a gate. Of the settings without
+a gate `S5` loses 15 and `S7` 13. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study checks the 95% interval of a [learned
 regimen](../longitudinal-tmle.md#learned-regimens), whose variance is the variance of the influence
 curve plus $\max(0, C)$. $C$ estimates the covariance between the folds, because each fold helps to

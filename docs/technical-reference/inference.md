@@ -138,6 +138,12 @@ difference without recorded components keeps the identity normal interval and sa
 `interval_scale == "identity"`: an `att` or `atc`, a contrast that reads more than two arms, and a risk difference of a survival fit (`ate_regimen` of `cleverly.survival`),
 whose builder records no components.
 
+For a [restricted mean difference](longitudinal-tmle.md#restricted-means-declared-on-the-estimand)
+equal to a known spacing $h>0$ times a risk difference, the same identities apply after
+dividing the point and curve by $h$. The components remain unscaled and the bounds are
+$(-h,h)$. The rule uses the variance of the unit difference so that rounding after a change
+of units cannot move the correlation across the cutoff.
+
 When both means give positive weight to the same row at any node, or $r>0.3$, the
 difference uses the skew-widened $t$ below (`"skew_t"`). The two marginal intervals
 and their correlation cannot recover the mixed third moments of the curves. When

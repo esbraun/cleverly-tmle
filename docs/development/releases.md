@@ -25,6 +25,11 @@ can now fit tightly grouped predictions by centering and scaling their logits. U
 or `predict_proba` to avoid cancellation in the expanded coefficients. A Super Learner may
 keep another candidate and a bootstrap may retain more draws, changing the interval.
 
+Changing a time grid from weeks to days now scales both limits of a
+[restricted mean difference](../technical-reference/longitudinal-tmle.md#restricted-means-declared-on-the-estimand)
+by seven even when only one risk per plan enters the difference. Previously the change
+of units could switch the interval method.
+
 Point-treatment fits now warn when the treatment model assigns an arm zero probability
 for every row used in a group. The [warning names the arm](../technical-reference/point-treatment-tmle.md#conditional-population-effects)
 so you can check the predictions and refit. Estimates and intervals stay the same.
@@ -34,6 +39,12 @@ Attributable risks and fractions, indirect mediation effects and incremental
 mediation effects also account for outcomes that few rows decide. A sensitivity
 analysis can keep a tilted point but withhold its limits at a shift where too few
 responders show both outcomes. See [inference](../technical-reference/inference.md#small-sample-scale).
+
+The fast longitudinal bootstrap now works when a panel has fewer than ten distinct
+rows, as can happen with a binary covariate, treatment and outcome. The panel still
+needs at least ten observations. With a continuous outcome it no longer drops a draw only
+because the draw has fewer than ten distinct rows, which could change the bootstrap
+interval of a small panel.
 
 Estimates that use a treatment arm with a single observed outcome now lose their interval
 for costs as well as yes/no outcomes. This includes a constant final outcome among a

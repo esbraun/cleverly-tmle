@@ -8,8 +8,9 @@ error by less than 0.01 percent. No sampled interval changes whether it covers, 
 stands.
 The [check for a constant treatment
 level](../inference.md#a-difference-with-a-constant-treatment-level) (X385) came later too: it
-withholds one interval, in 1 of 1,000 samples of `few_equal_j20`. Every gate holds with it counted
-as a miss or left out.
+withholds two intervals in 1 of the 1,000 samples of `few_equal_j20`, all refitted: the mean under
+`treat then continue if l2 positive` and its difference from `never`. Every gate holds with them
+counted as misses or left out.
 The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
