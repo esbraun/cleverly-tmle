@@ -30,10 +30,12 @@ A risk interval can now widen when a group has no observed outcome in that arm.
 The calculation keeps the sampling noise from the rest of the sample. The
 [declared study](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/x441.md)
 draws 16,000 samples of 2,000 rows in each of five settings. In `small12` and `small8` the covariate marks
-1.2% and 0.8% of people. The treated half of them has a risk of .9, 2% of that half respond, and
-everyone else has a risk of .05. All six checks pass: each setting needs 14,809 hits, and the previous
-interval must fail in the first. No interval is missing. Coverage of the treated risk is in percent, with its
-99% interval.
+1.2% and 0.8% of people, respectively. Treatment is independent with probability .5. Among treated
+people with the mark, risk is .9 and response probability is .02. Everyone else has risk .05.
+The three response columns below refer only to treated people with the mark.
+All six checks pass: each setting needs 14,809 hits, and the previous
+interval must fail in the first. No interval is missing. The table gives percent coverage of the 95% treated-risk interval,
+with exact 99% limits. The last column gives hit counts.
 
 | Setting | Coverage | Nobody in the small group responds | All who respond have the same outcome | Both outcomes seen |
 | --- | ---: | ---: | ---: | ---: |
@@ -48,8 +50,9 @@ Most misses still lie below the truth: 599 of 723 in `small12` in sample. Withou
 of another output is 93.3%, for the ratio of the untreated to the natural risk with grouped rows. The run did not
 record cautions.
 
-In `small12` in sample the median interval is 1.19 times as wide as before. Smooth covariates show the
-price in ordinary data, on 4,000 samples each:
+For each sample we divided the revised 95% interval width by the previous width on the same fit.
+For treated risk in `small12` in sample the median ratio was 1.19. The table gives ratios for two
+smooth laws, each with 4,000 in-sample fits of 2,000 rows.
 
 | Overlap | Untreated risk, median and 95th percentile | Treated risk, median and 95th percentile |
 | --- | ---: | ---: |

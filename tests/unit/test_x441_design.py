@@ -164,18 +164,33 @@ def test_committed_results():
     )
     found = pd.MultiIndex.from_frame(rows[["cell", "i", "arm"]])
     assert found.is_unique and found.sort_values().equals(keys.sort_values())
-    for j in range(5):
-        b = 0.05
-        u = 0.05 + 0.85 * (0.012, 0.008, 0.012, 0.012, 0.008)[j]
-        o = (b + u) / 2
-        truth = {"ey0": b, "ey1": u, "old_ey1": u, "ate": u - b, "rr": u / b, "natural": b / o}
+    for j in range(7):
+        if j < 5:
+            b = 0.05
+            u = 0.05 + 0.85 * (0.012, 0.008, 0.012, 0.012, 0.008)[j]
+            o = (b + u) / 2
+        else:
+            # Independent 60-node Gaussian quadrature for the two smooth laws.
+            b, u = 0.04873830346440811, 0.07670288394143035
+            o = (0.06203872715054848, 0.06356644651086343)[j - 5]
+        truth = {"old_ey0": b, "old_ey1": u}
+        truth |= {"ey0": b, "ey1": u, "ate": u - b, "rr": u / b, "natural": b / o}
         truth |= {"or": u * (1 - b) / (b * (1 - u)), "par": o - b, "paf": 1 - b / o}
         part = rows[rows.cell == str(j)]
         np.testing.assert_allclose(part.truth, part.arm.map(truth), rtol=1e-12)
     assert np.array_equal(rows.covered, (rows.low <= rows.truth) & (rows.truth <= rows.high))
     assert np.array_equal(rows.withheld, rows.low.isna() | rows.high.isna())
 
-    # Six decisions: the revised interval in five cells, and the earlier one, which must fail.
+    paired = rows[rows.arm.str.startswith("old_")].copy()
+    paired["arm"] = paired.arm.str[4:]
+    index = ["cell", "i", "arm"]
+    expected = paired.set_index(index)[["low", "high", "covered"]].sort_index()
+    refs = rows.set_index(index)[["reference_low", "reference_high", "would_cover"]]
+    np.testing.assert_equal(refs.loc[expected.index].to_numpy(), expected.to_numpy())
+    assert refs.drop(expected.index).isna().all().all()
+
+    assert not rows.withheld.any()
+    assert s.CUTOFF == 14809
     counts = rows.groupby(["cell", "arm"])[["covered", "withheld"]].sum()
     for j in range(5):
         hits, withheld = counts.loc[(str(j), "ey1")]
@@ -185,8 +200,10 @@ def test_committed_results():
     committed = pd.read_csv(folder / "coverage.csv", dtype={"cell": str})
     committed = committed[committed.subset == "all"].set_index(["cell", "arm"])
     assert committed.hits.sort_index().equals(counts.covered.sort_index().rename("hits"))
-    decided = committed.passes.dropna()
-    assert len(decided) == 6 and decided.astype(bool).all()
+    rules = {(str(j), "ey1"): "delivered_floor" for j in range(5)}
+    rules["0", "old_ey1"] = "worst_upper"
+    assert committed.loc[committed.rule != "report", "rule"].to_dict() == rules
+    assert committed.passes.dropna().to_dict() == dict.fromkeys(rules, True)
     widths = pd.DataFrame(s.widths(rows)).assign(failed=0)
     recorded = pd.read_csv(folder / "widths.csv", dtype={"cell": str})
     pd.testing.assert_frame_equal(widths, recorded, check_dtype=False)
