@@ -2247,7 +2247,7 @@ def test_mar_replays():
     )
     replay, _ = f.estimator.retarget(f.data, f.nuisance, estimands=f.config.estimands)
     tilted, _ = targeted_tilt_estimates(
-        f, f.repeats[0], list(_tilt_targets(f).values()), 0.0, dict.fromkeys(f.data.arm_codes, 1.0)
+        f, f._repeats[0], list(_tilt_targets(f).values()), 0.0, dict.fromkeys(f.data.arm_codes, 1.0)
     )
     for name in ("ey1", "ate", "rr", "or"):
         e = f[name]
@@ -2261,7 +2261,7 @@ def test_mar_splits():
     f = _mar_fit(_mar_data(), repeats=3)
     for k in ("rr", "or", "ey1", "ate"):
         e = f[k]
-        pieces = [part.estimates[k] for part in f.repeats]
+        pieces = [part.estimates[k] for part in f._repeats]
         assert any(x._added > 0 for x in pieces)
         assert e._mar is None and e._added == 0
         assert e.variance >= np.median([x.variance + x._added for x in pieces]) - 1e-12

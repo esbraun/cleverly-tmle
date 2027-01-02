@@ -49,7 +49,10 @@ With `delta=`, TMLE now widens the interval of a binary risk, risk difference, r
 ratio when a group has few or no observed outcomes. Point estimates stay the same. With about
 two responders in a group the old 95% interval covered 34% to 51% and the new one more than 99%.
 With poor overlap a typical interval of a risk difference is 1.5 times as wide. The interval of the risk of one arm
-can still be too narrow, as can every interval under a wrong response model. See the
+can still be too narrow: in a setting where a small group had a high risk, the 95% interval of the
+treated risk covered only 89.6%, and 88.4% when nobody in that group responded. Most misses lay
+below the truth. A separate study is investigating this shortfall. A wrong response model can
+still leave any of these intervals far too narrow. See the
 [coverage study](../technical-reference/policy-ratio-interval.md#coverage-study).
 
 For binary outcomes, [missingness tilts](../technical-reference/validation-methods.md#targeted-missingness-tilt)

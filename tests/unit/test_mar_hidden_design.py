@@ -10,6 +10,7 @@ import pandas as pd
 import pytest
 
 from tests.studies import mar_hidden as study
+from tests.studies.evidence.checkout import omitted
 from tests.studies.evidence.manifest import read_rows
 
 
@@ -39,7 +40,10 @@ def test_mar_cutoffs():
 def test_committed_results():
     """Score the committed rows again, against truths enumerated here."""
     folder = Path(__file__).resolve().parents[1] / "canonical" / "mar_hidden"
+    if omitted(folder):
+        pytest.skip("this checkout leaves out the study's files")
     record = json.loads((folder / "manifest.json").read_text())
+    assert record["gate"] == study.design()
     for name, recorded in record["artifacts"].items():
         assert hashlib.sha256((folder / name).read_bytes()).hexdigest() == recorded
     criteria = Path(study.__file__).with_suffix(".md").read_bytes()
@@ -70,7 +74,8 @@ def test_committed_results():
     committed = pd.read_csv(folder / "hits.csv", index_col="j")
     assert np.array_equal(hits.to_numpy(), committed.to_numpy())
     withheld = rows.lo.isna() | rows.hi.isna()
-    study.verdict(hits, withheld.groupby([rows.j, rows.k]).sum().unstack())
+    # It raises on the first check that fails.
+    assert study.verdict(hits, withheld.groupby([rows.j, rows.k]).sum().unstack()) is None
 
 
 def test_mar_synthetic_shards(monkeypatch, tmp_path):

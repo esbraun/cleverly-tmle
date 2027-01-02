@@ -48,11 +48,17 @@ Three results need care:
 - **The risk of one arm can still be too narrow.** In `small12` the small group has a risk of .9
   and everyone else .05. The interval of the treated risk covers 89.6%, and 88.4% when nobody in the
   group responds. Nearly every miss lies below the truth. The study reports this output
-  without a check. Look at the response count of each group before you rely on the risk of one arm.
-- **A wrong response model hides the problem.** Without the interaction between treatment and the
-  covariate, coverage is 77% to 82%. Nothing in the fit shows it.
+  without a check, and a separate study is investigating the shortfall. Look at
+  the response count of each group before you rely on the risk of one arm.
+- **A wrong response model still leaves intervals too narrow.** Without the interaction between
+  treatment and the covariate, coverage is 76.6% to 83.3% for five outputs and 95.8% for the
+  untreated risk.
 - **Both outcomes in a tiny group give no extra width.** In `extrap` 104 samples showed one or more
   responders of each kind in the small group, and the treated risk covered in 20 of them.
+
+In one more setting each row of `few` appears four times as one cluster. In 24 of its 16,000 samples
+the treated risk, the difference, the
+risk ratio and the odds ratio have no interval. Those samples count as misses, and coverage is 99.8%.
 
 The price is width. The median does not change in `ordinary` or with moderate overlap. With poor
 overlap the median is 1.5 times as wide for the difference and 1.6 times for the treated risk,

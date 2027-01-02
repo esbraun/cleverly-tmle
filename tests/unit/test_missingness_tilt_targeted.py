@@ -263,7 +263,7 @@ class TestGammaZeroIsTheFit:
     def test_the_targeted_tilt_at_zero_is_the_reported_estimate(self, fitted: Any) -> None:
         targets = list(_tilt_targets(fitted).values())
         direction = dict.fromkeys(fitted.data.arm_codes, 1.0)
-        for repeat in fitted.repeats:
+        for repeat in fitted._repeats:
             estimates, converged = targeted_tilt_estimates(fitted, repeat, targets, 0.0, direction)
             assert converged
             for name, estimate in estimates.items():
