@@ -22,6 +22,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import PolynomialFeatures
 
 from cleverly.estimators import TMLE
+from cleverly.exceptions import DataError
 from cleverly.inference import _hidden as H
 from cleverly.utils.quantiles import beta_quantile
 
@@ -185,7 +186,8 @@ def design():
     )
     print("conditional mixed example", n, k)
     print(p, q, c, m, family)
-    assert family >= 0.95
+    assert family >= 0.999
+    return family
 
 
 def one(j, i, smoke):
@@ -229,15 +231,26 @@ def one(j, i, smoke):
     with warnings.catch_warnings(record=True) as ws, ctx as mock:
         warnings.simplefilter("always")
         keys = ["par", "paf"]
-        result = logistic(d, keys) if j == 14 else fit(d, keys, kind, opts, id="Z")
-        if off:
-            assert mock.called
+        try:
+            result = logistic(d, keys) if j == 14 else fit(d, keys, kind, opts, id="Z")
+        except DataError as exc:
+            result = None
+            failure = f"DataError: {exc}"
         for k in ("par", "paf"):
-            x = result[k]
+            x = None if result is None else result[k]
+            notes = "|".join(sorted({w.category.__name__ for w in ws}))
+            hook = int(j in (13, 16) and mock is not None and mock.called)
+            clusters = f.Z.nunique() if j != 14 else -1
+            outcomes = f.Y.nunique() if j != 14 else -1
+            if x is None or not x.supplies_inference:
+                reason = failure if result is None else str(x.inference)
+                row = [j, i, k, *([np.nan] * 4), t[k], 0, clusters, outcomes]
+                yield [*row, np.nan, "unavailable", notes, np.nan, hook, reason]
+                continue
             l, h = x.ci
             assert np.isfinite([x.psi, x.std_error, l, h]).all() and l <= h
             if off:
-                assert not x._added
+                assert mock.called and not x._added
             reasons = "|".join(sorted(str(c) for c in getattr(x, "cautions", ())))
             if not hasattr(x, "cautions"):
                 reasons = "unavailable"
@@ -252,13 +265,14 @@ def one(j, i, smoke):
                 h,
                 t[k],
                 int(l <= t[k] <= h),
-                f.Z.nunique() if j != 14 else -1,
-                f.Y.nunique() if j != 14 else -1,
+                clusters,
+                outcomes,
                 x._added,
                 reasons,
-                "|".join(sorted({w.category.__name__ for w in ws})),
+                notes,
                 cost,
-                int(j in (13, 16) and mock is not None and mock.called),
+                hook,
+                "",
             ]
 
 
@@ -297,29 +311,36 @@ def line(j, key):
     return K15 if j == 15 else K
 
 
-def verdict(j, key, group):
-    """Apply the mixed subset to its own pair of cells, and the empty one to the PAF of 13."""
+def verdict(j, key, group, *, empty=False):
+    """Score missing intervals against the direction required by each gate."""
     gated = group
-    subset = j in (4, 10) or (j == 13 and key == "paf")
-    if j == 13 and key == "paf":
+    empty = empty or (j == 13 and key == "paf")
+    subset = j in (4, 10) or empty
+    if empty:
         gated = group[group.clusters == 0]
         assert len(gated) > 0
     if j in (4, 10):
         gated = group[(group.clusters == 0) | (group.outcomes <= 1)]
         assert len(gated) > 0
     hits = int(gated.hit.sum())
-    lower, upper = interval(hits, len(gated))
+    missing = int((gated.reason != "").sum()) if "reason" in gated else 0
+    production = j < 7 or j == 15
     reporting = j == 14 or (j == 13 and key == "par") or (j == 16 and key == "paf")
-    meets = lower >= 0.92 if subset else hits >= (line(j, key) or K)
+    score = hits if production or reporting else hits + missing
+    lower, upper = interval(score, len(gated))
+    meets = lower >= 0.92 if subset else score >= (line(j, key) or K)
     return {
         "j": j,
         "target": key,
+        "subset": "none" if empty else "mixed" if subset else "all",
+        "missing": missing,
+        "score": score,
         "n": len(gated),
         "hits": hits,
         "lower": lower,
         "upper": upper,
         "reporting": reporting,
-        "clear": reporting or (meets == (j < 7 or j == 15)),
+        "clear": reporting or (meets == production),
     }
 
 
@@ -330,7 +351,13 @@ def merge(o):
     assert len(files) == sum(SIZES) // 100
     d = pd.concat(
         [
-            pd.read_csv(p, header=None, keep_default_na=False, float_precision="round_trip")
+            pd.read_csv(
+                p,
+                header=None,
+                keep_default_na=False,
+                na_values=["nan"],
+                float_precision="round_trip",
+            )
             for p in files
         ],
         ignore_index=True,
@@ -352,20 +379,25 @@ def merge(o):
         "warnings",
         "cost",
         "hook",
+        "reason",
     ]
     d = d.sort_values(["j", "i", "target"]).reset_index(drop=True)
     assert len(d) == 2 * sum(SIZES)
     assert np.array_equal(d.j, np.repeat(np.arange(len(cells)), 2 * np.array(SIZES)))
     assert np.array_equal(d.i, np.concatenate([np.repeat(np.arange(n), 2) for n in SIZES]))
     assert np.array_equal(d.target, np.tile(["paf", "par"], sum(SIZES)))
-    assert np.isfinite(d.drop(columns=["target", "cautions", "warnings"])).all().all()
-    assert (d.se > 0).all() and (d.lo <= d.hi).all()
-    assert (d.loc[d.j.between(7, 12), "added"] == 0).all()
+    valid = d.reason == ""
+    fields = ["psi", "se", "lo", "hi", "added", "cost"]
+    assert d.loc[~valid, fields].isna().all().all()
+    assert np.isfinite(d.loc[valid, fields]).all().all()
+    assert np.isfinite(d[["truth", "clusters", "outcomes", "hook"]]).all().all()
+    assert (d.se[valid] > 0).all() and (d.lo[valid] <= d.hi[valid]).all()
+    assert (d.loc[valid & d.j.between(7, 12), "added"] == 0).all()
     for j in (13, 16):
         assert d.loc[d.j == j, "hook"].sum() > 0
     d["below"] = d.hi < d.truth
     d["above"] = d.lo > d.truth
-    assert (d.hit == ~(d.below | d.above)).all()
+    assert (d.hit == (valid & ~(d.below | d.above))).all()
     assert (d.outcomes.iloc[::2].to_numpy() == d.outcomes.iloc[1::2].to_numpy()).all()
     assert (d.clusters.iloc[::2].to_numpy() == d.clusters.iloc[1::2].to_numpy()).all()
     focal = d[d.j != 14]
@@ -378,9 +410,7 @@ def merge(o):
     for (j, key), g in d.groupby(["j", "target"]):
         decisions.append(verdict(j, key, g))
         if (j, key) == (6, "paf"):
-            # The shipped rule on the fits where the control in cell 13 is read.
-            empty = verdict(13, "paf", g)
-            decisions.append({**empty, "j": 6, "clear": not empty["clear"]})
+            decisions.append(verdict(6, "paf", g, empty=True))
         for label, v in (
             ("all", g),
             ("none", g[g.outcomes == 0]),
@@ -399,13 +429,14 @@ def merge(o):
                     "n": len(v),
                     "hits": hits,
                     "coverage": v.hit.mean(),
+                    "missing": (v.reason != "").sum(),
                     "lower": low,
                     "upper": high,
                     "below": v.below.sum(),
                     "above": v.above.sum(),
                     "mean_width": v.width.mean(),
                     "median_width": v.width.median(),
-                    "widened": (v.cost > 1 + 1e-9).mean(),
+                    "widened": (v.cost.dropna() > 1 + 1e-9).mean(),
                     "median_ratio": v.cost.median(),
                     "p95": v.cost.quantile(0.95),
                 }

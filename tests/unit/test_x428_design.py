@@ -58,7 +58,7 @@ def test_empty_control_reads_only_fits_without_responders(hits, lower, clear):
 
 
 def test_the_declared_sizes_have_power():
-    x428.design()
+    assert x428.design() == pytest.approx(0.99991863619, abs=1e-10)
     assert sum(x428.SIZES) == 76000
     assert [x428.line(j, "paf") for j in (0, 4, 13, 14, 15, 16)] == [
         3724,
@@ -88,7 +88,13 @@ def _copies(monkeypatch, root, covered):
             hit = covered(j, key)
             low = 0.0 if hit else 2.0
             row = [j, i, key, 2.0, 0.5, low, 3.0, 1.0, int(hit), 0, 0, 0.0, "", "", 1.0]
-            yield [*row, int(j in (13, 16))]
+            if i == 0 and j in (3, 9):
+                row[3:7] = [np.nan] * 4
+                row[8] = 0
+                row[11:15] = [np.nan, "unavailable", "", np.nan]
+                yield [*row, 0, "withheld"]
+            else:
+                yield [*row, int(j in (13, 16)), ""]
 
     monkeypatch.setattr(x428, "one", one)
     for s in range(1, 9):
@@ -106,6 +112,12 @@ def test_shards_cover_every_draw_once_and_merge(monkeypatch, tmp_path):
     x428.merge(tmp_path)
     table = pd.read_csv(tmp_path / "verdicts.csv")
     assert len(table) == 35 and table.clear.all()
+    assert not table.duplicated(["j", "target", "subset"]).any()
+    assert table.loc[table.j.isin([3, 9]), "score"].tolist() == [99, 99, 1, 1]
+    report = pd.read_csv(tmp_path / "agreement.csv")
+    affected = report[report.j.isin([3, 9]) & (report.subset == "all")]
+    assert affected.missing.tolist() == [1] * 4
+    assert affected.coverage.tolist() == [0.99, 0.99, 0, 0]
     assert table[(table.j == 6) & (table.target == "paf")].n.tolist() == [100, 100]
 
 
@@ -130,5 +142,26 @@ def test_smoke_and_registered_keys_differ(monkeypatch):
             for smoke in (False, True):
                 with pytest.raises(LookupError):
                     list(x428.one(j, i, smoke))
+                assert seeds[-1] == (42881917 if smoke else 42881923, j + 1, i, 981, 61)
     assert len(set(seeds)) == len(seeds) == 102
     assert {s[0] for s in seeds} == {42881917, 42881923}
+
+
+def test_missing_does_not_help_either_empty_gate():
+    frame = pd.DataFrame({"clusters": 0, "hit": np.arange(548) < 520, "reason": ""})
+    frame.loc[547, "reason"] = "withheld"
+    for j in (6, 13):
+        v = x428.verdict(j, "paf", frame, empty=True)
+        assert v["n"] == 548 and v["missing"] == 1 and not v["clear"]
+
+
+def test_refused_fit_preserves_denominator(monkeypatch):
+    def refuse(*args, **kwargs):
+        raise x428.DataError("no respondents")
+
+    monkeypatch.setattr(x428, "fit", refuse)
+    rows = list(x428.one(9, 0, True))
+    assert [r[2] for r in rows] == ["par", "paf"]
+    for row in rows:
+        assert row[8] == 0 and row[-1] == "DataError: no respondents"
+        assert np.isnan(row[3:7]).all()
