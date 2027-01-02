@@ -351,6 +351,7 @@ AREAS: tuple[Area, ...] = (
             S + "_model_scope.py",
             S + "inference/*",
             "tests/studies/*_interval.py",
+            "tests/studies/x424.*",
             S + "estimators/_arm_leverage.py",
             S + "estimators/_propensity_calibration.py",
             S + "estimators/_estimand_kinds.py",
@@ -881,6 +882,12 @@ AREAS: tuple[Area, ...] = (
     ),
     # ---- study status -----------------------------------------------------------------------
     _area(
+        "study tools",
+        ("tests/studies/evidence/shards.py", "tests/studies/evidence/reading.py"),
+        (DEV + "method-benchmarking.md",),
+        guards=("tests/unit/test_study_shards.py", "tests/unit/test_study_reading.py"),
+    ),
+    _area(
         "registered studies and their status",
         ("tests/canonical/*/manifest.json", "tests/studies/evidence/registry.py"),
         see=(
@@ -889,7 +896,7 @@ AREAS: tuple[Area, ...] = (
             UG + "capabilities.md",
             TR + "evidence.md",
         ),
-        guards=("tests/unit/test_method_evidence.py",),
+        guards=("tests/unit/test_method_evidence.py", "tests/unit/test_property_runner_smoke.py"),
     ),
     # ---- contributor tooling ----------------------------------------------------------------
     _area(

@@ -1363,7 +1363,7 @@ def test_a_cell_summary_is_the_summary_of_the_cells_records() -> None:
     std_errors = rng.uniform(0.5, 1.5, size)
     covered = rng.integers(0, 2, size)
     rejected = rng.integers(0, 2, size).astype(float)
-    rejected[5] = np.nan
+    rejected[5] = 0.0
     records = tuple(
         ReplicationRecord(
             replicate=index,
@@ -1473,3 +1473,23 @@ def test_a_sizing_record_is_read_by_its_json_path() -> None:
     assert claims.value(record, "sizing[]:ladder_pass", data) == 0.99
     with pytest.raises(KeyError, match="no key"):
         claims.value(record, "sizing[family_pass]:repeated", data)
+
+
+@pytest.mark.parametrize("column", ["covered", "rejected"])
+@pytest.mark.parametrize("bad", [None, pd.NA, np.nan, np.inf, -np.inf, 2, -1, "1", 1j, 1 - 1e-12])
+def test_cell_summary_refuses_invalid_flags(column, bad):
+    flags = {"covered": [True], "rejected": [0]}
+    flags[column] = [bad]
+    with pytest.raises(ValueError):
+        cell_summary([1], [1], [1], **flags, n=1, alpha=0.05)
+
+
+@pytest.mark.parametrize("dtype", [bool, np.int64, np.uint8, float, object])
+def test_cell_summary_flag_arrays(dtype):
+    flags = np.array([0, 1], dtype=dtype)
+    result = cell_summary([1, 1], [1, 1], [1, 1], flags, flags, n=2, alpha=0.05)
+    np.testing.assert_array_equal(result.covered, [0.0, 1.0])
+    if dtype is not bool:
+        flags[1] = 2
+        with pytest.raises(ValueError, match="flag"):
+            cell_summary([1, 1], [1, 1], [1, 1], flags, flags, n=2, alpha=0.05)

@@ -79,6 +79,7 @@ STATIC: frozenset[str] = frozenset(
 #: interpreter: their subject is a committed artifact, a study declaration or a document.
 ONCE: frozenset[str] = frozenset(
     {
+        "property_runner_smoke",
         "adaptive_iptw_composite_l3_reading",
         "adaptive_iptw_pairing_design",
         "adaptive_iptw_regime_missing_crossfit_design",
@@ -134,6 +135,7 @@ ONCE: frozenset[str] = frozenset(
         "continuous_survival_variance_design",
         "correlated_contrast_interval_design",
         "policy_ratio_interval_design",
+        "x424_design",
         "static_arm_rr_interval_design",
         "x334_design",
         "x334_registration",
@@ -429,6 +431,8 @@ ONCE: frozenset[str] = frozenset(
         "structural_nested_mean_repeated_design",
         "study_drivers",
         "study_provenance",
+        "study_reading",
+        "study_shards",
         "study_withheld",
         "support_dispositions",
         "support_measurement",

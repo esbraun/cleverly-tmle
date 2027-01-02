@@ -430,9 +430,12 @@ class TestTheMedianReportStaysCoherent:
                     g_bounds_conditional=repeated.config.g_bounds_conditional,
                 )[0]["ate"]
             )
+        assert all(report.leverage is not None for report in reports)
         centre = float(np.median([report.psi for report in reports]))
         expected = float(
-            np.median([report.variance + (report.psi - centre) ** 2 for report in reports])
+            np.median(
+                [uncorrected_variance(report) + (report.psi - centre) ** 2 for report in reports]
+            )
         )
         # The median rule runs before the arm leverage multiplier (X151-F5).
         assert uncorrected_variance(repeated["ate"]) == pytest.approx(expected)

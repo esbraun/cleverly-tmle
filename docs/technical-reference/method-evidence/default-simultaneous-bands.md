@@ -4,8 +4,15 @@
 calibrated variance propensity. A paired probe of one draw of both versions moves the standard
 errors by factors of 0.983 to 1.005, and no passing verdict turns red when the committed rows are
 rescaled by them, so the result stands.
+The [check for a constant treatment
+level](../inference.md#a-difference-with-a-constant-treatment-level) (X385) came later too: it
+withholds the intervals of two members in each of 2 of 2,400 samples of the survival shape and 1 of
+2,400 of the competing-risks shape, the only two shapes it can reach here. Every gate holds with
+these samples counted as misses or left out.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
+This run also predates the [binary PAF correction](../policy-ratio-interval.md) in X424.
+Only the PAF variance can affect these joint limits. No band failure is projected.
 
 The recorded run also predates the [outcome floor](../point-treatment-tmle.md#the-outcome-floor)
 that targeting resolves from the outcome (X337). A paired screen of the first five draws of each
