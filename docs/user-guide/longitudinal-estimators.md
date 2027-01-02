@@ -95,6 +95,10 @@ or a group defined by other variables, a level with one or two exceptions, or an
 visit with no events. It skips continuous doses, treatments that mix categories and
 continuous doses at one visit, and plans that leave the observed course unchanged.
 
+Form interaction columns inside `design`, or store them in double precision.
+A stored product that was rounded can join two groups' lines, and a constant
+outcome in one group can then go unnoticed.
+
 Separate fitted lines for two groups are checked separately. With columns 1, V and Z,
 the groups share the Z slope. A constant outcome within V = 1 at one treatment level can
 then go undetected. In a cost example the interval for V covered the true value in 0 of
@@ -637,6 +641,12 @@ coded 0/1, before any learner. Declare it in `covariate_types=` as `"binary"`, `
 `"normal"`; on a study, pass `method=ParametricGFormulaMethod(covariate_types=...)`. A text column with three or more levels measured after the first decision is refused
 too: recode it as integer codes and declare it `"categorical"`
 ([text and category columns](longitudinal.md#text-and-category-columns)).
+
+You can combine two ways of assigning treatment in one `DynamicRegimen`. For example, give
+everyone a 50% chance of treatment at the first visit and double the odds of treatment at the
+second with `Incremental(2.0)`. You can also reverse the order. At the visit where you double
+the odds, the treatment must have two levels. The fit uses the treatment probabilities you
+supply or estimates them from the history up to that visit.
 
 The interval includes the simulation error. `result.simulation.summary()` lists the models the
 simulation draws from and the share of each variance that the simulation contributes, and the fit

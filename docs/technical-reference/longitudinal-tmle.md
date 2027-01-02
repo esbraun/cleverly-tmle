@@ -1772,7 +1772,8 @@ A pooled isotonic value reads all horizons in its block, including a middle valu
 did not move. The band omits withheld members.
 
 A working model checks each coefficient on the rows it loads on within regimen, cause
-and horizon, together and within each independent predictor block. See
+and horizon, together and within each separate part. Each part uses the same rounding
+tolerance, set by the largest absolute scored outcome that coefficient reads in the cell. See
 [the longitudinal projection](msm-projections.md#the-longitudinal-projection).
 
 Separate fitted lines for two groups are checked separately. With columns 1, V and Z,
