@@ -563,6 +563,7 @@ from .sequential import (
     SuppliedFactors,
     _filled_matrix,
     _level_rows,
+    _level_scale,
     at_risk_lower,
     at_risk_positivity,
     at_risk_threshold,
@@ -7959,12 +7960,15 @@ def _observed_course(data: LongitudinalData, plan: Plan, horizon: int) -> bool:
 
 
 def _level_details(
-    data: LongitudinalData, fit: RegimenFit, support: BoolArray | None = None
+    data: LongitudinalData,
+    fit: RegimenFit,
+    support: BoolArray | None = None,
+    scale: float | None = None,
 ) -> tuple[str, ...]:
     return tuple(
         f"{fit.regimen.label} at horizon {fit.horizon}, visit {visit}, level {level}, "
         f"value {value:g} ({units} units)"
-        for visit, level, value, units in constant_levels(data, fit, support=support)
+        for visit, level, value, units in constant_levels(data, fit, support=support, scale=scale)
     )
 
 
@@ -8625,10 +8629,11 @@ def _msm_estimates(
                 else:
                     for cell, fit in checked:
                         rows = loaded[:, cell, column]
+                        scale = _level_scale(data, fit, rows)
                         blocks = groups[:, cell]
                         for block in [None, *np.unique(blocks[rows])]:
                             mask = rows if block is None else rows & (blocks == block)
-                            hits = _level_details(data, fit, mask)
+                            hits = _level_details(data, fit, mask, scale)
                             if hits:
                                 group = (
                                     "pooled" if block is None else "one separate part of the model"
