@@ -132,8 +132,9 @@ density errors $o_P(n^{-1/2})$.
 reimplementation, solves the efficient score with a control that drops the $1/g$ weights, and
 compares the node shift with the old covariate's on a toy with small node densities.
 
-The integral asks more of the data than the grid did. The density must be positive on all of
-$[d_1, d_K]$ wherever $h > 0$, so a range past the observed doses, or one that crosses an empty
+Rows with positive observation weight determine the density grid and the quadrature breaks.
+The fit uses these same breaks for the projection in every stratum. The density must be positive on all of
+$[d_1, d_K]$ wherever $h > 0$, so a range past these observed doses, or one that crosses an empty
 bin, refuses with a `DataError` that names the dose range. $1/g$ at the range's ends is larger.
 
 The rule converges at its order when the outcome regression is smooth in the dose on each piece;
@@ -323,6 +324,11 @@ which makes a per-regimen design rank one and collapses its score equations into
 therefore solves a **single** fluctuation over the regimens stacked, with one shared coefficient.
 The backward recursion is lockstep: outer over the nodes, inner over the regimens, one update,
 all carried forward together.
+
+For a [declared stopping rule](longitudinal-tmle.md#targeting-options-at-each-node), each
+copy of a person has the same observation weight and unit code. Only units with positive
+observation weight count, once across the stack. The working model's cell weights still
+enter the score.
 
 **A saturated working model reproduces the per-regimen report**, and not bit for bit on the
 estimate. One indicator per regimen makes the stacked design exactly block diagonal, and each block

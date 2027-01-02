@@ -176,6 +176,10 @@ class _UnidentifiedProjectionError(DataError):  # numpydoc ignore=PR01
     """
 
 
+class _WeightlessArmError(DataError):  # numpydoc ignore=PR01
+    """A requested arm has no positive mass, so a resample cannot supply its estimate."""
+
+
 class _WeightlessFoldError(DataError):  # numpydoc ignore=PR01
     """A required fold average is undefined, so a bootstrap refit cannot supply a draw."""
 
