@@ -1085,7 +1085,7 @@ The refits of a cluster jackknife or of `replicate_variance="refit"` take these 
 #### The three rules
 
 A rule compares the score of each fluctuation column with a threshold. Let $n_u$ be the number of
-distinct units among the rows the solver receives. A unit is a cluster when `id=` is set, and a
+distinct units with positive observation weight among the rows the solver receives. A unit is a cluster when `id=` is set, and a
 row otherwise. Let "span" be the range of the outcome.
 
 | rule | statistic of column $j$ | threshold |
@@ -1099,6 +1099,22 @@ The fit meets a declared rule when the largest ratio of statistic to threshold i
 Both are `None` under `relative`. The columns of a working model or a conditional contrast take a
 rule over every combination of them ([columns the user codes](#columns-the-user-codes)).
 
+For a solve on $n$ rows with $k$ positive observation weights, the declared rules use those
+$k$ rows, including rows with missing outcomes. Let $p$ be the share of rows with positive
+weight in the full sample. Multiplying the observation weights by $p$ gives mean one over
+the positive rows of the full sample. Within a fold their mean can differ from one.
+In the per-unit curve, use $k$ for $n$ and take the arm mean over the $k$ positive rows
+of the solve. The unit-weight case applies when each rescaled positive weight is one.
+
+The reported score keeps its original normalization. To compare it with the threshold
+computed on the positive rows, divide that threshold by $p n/k$. For a joint walk,
+the information matrix scales by the same factor, so divide the unit direction by
+$\sqrt{p n/k}$. In a pooled solve $p n/k = 1$.
+
+This restriction also applies to joint rules and to collaborative TMLE candidates. The outer split,
+predictions and stored influence curves keep all rows. Reported uncertainty uses the original
+sampling design. Deleting rows can change the split or a learner's regularization.
+
 The standard deviation $\mathrm{sd}_j$ is the sample standard deviation, with `ddof=1`, of the
 per-unit curve $IC_{uj} = (n_u / n)\sum_{i \in u} c_{ij}$. The contribution $c_{ij}$ depends on the
 column.
@@ -1106,7 +1122,7 @@ column.
 | column | contribution $c_{ij}$ |
 | --- | --- |
 | one arm mean of the `mean` group, with unit weights | the full arm curve $\text{span}\,\{w h (Y - Q^*) + Q^*_a(W) - P_n Q^*_a\}$, as `tmle3` uses |
-| every other column, and every weighted fit | the score column $\text{span}\, w h (Y - Q^*)$ |
+| every other column, and every fit with unequal positive weights | the score column $\text{span}\, w h (Y - Q^*)$ |
 
 The second row is a declared difference from `tmle3` (D4). The score column has no
 $Q^*_a(W)$ term, so the threshold of such a column is about the one an arm column would have.

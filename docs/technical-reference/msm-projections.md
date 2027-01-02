@@ -290,6 +290,11 @@ therefore solves a **single** fluctuation over the regimens stacked, with one sh
 The backward recursion is lockstep: outer over the nodes, inner over the regimens, one update,
 all carried forward together.
 
+For a [declared stopping rule](longitudinal-tmle.md#targeting-options-at-each-node), each
+copy of a person has the same observation weight and unit code. Only units with positive
+observation weight count, once across the stack. The working model's cell weights still
+enter the score.
+
 **A saturated working model reproduces the per-regimen report**, and not bit for bit on the
 estimate. One indicator per regimen makes the stacked design exactly block diagonal, and each block
 carries the loss weight the plain recursion uses. The pooled Newton convergence test and line search

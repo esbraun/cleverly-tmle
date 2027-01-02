@@ -5093,7 +5093,9 @@ def _fluctuate_node_bounded(
             stopping=stopping,
             best_iterate=0 if iterate == "best" else None,
         )
-    rescaled_stop = None if stop is None else StopContext(stop.units, stop.span * bound.span)
+    rescaled_stop = (
+        None if stop is None else StopContext(stop.units, stop.span * bound.span, stop.positive)
+    )
     solved = _fluctuate_node(
         rescaled_outcome,
         rescaled_initial,
@@ -5253,7 +5255,8 @@ def node_stop_context(data: LongitudinalData, scaler: OutcomeScaler) -> StopCont
     """The context of a declared stopping rule at every node of a per-regimen recursion.
 
     A node's solver receives all ``n`` rows of the panel, and the rows that are not followers
-    contribute zero to the score.  So the unit of a row is its cluster
+    contribute zero to the score. Only positive observation weights count for stopping,
+    including positive weights of nonfollowers. The unit of a row is its cluster
     (:attr:`~cleverly.longitudinal.LongitudinalData.cluster`), else the row, and the span is the
     outcome range the ``[0, 1]`` scale was mapped from.
 
@@ -5269,7 +5272,7 @@ def node_stop_context(data: LongitudinalData, scaler: OutcomeScaler) -> StopCont
     StopContext
         The units of the rows and the outcome range.
     """
-    return StopContext(data.cluster, scaler.range)
+    return StopContext(data.cluster, scaler.range, positive_rows(data.weights))
 
 
 def _targeted_policy(

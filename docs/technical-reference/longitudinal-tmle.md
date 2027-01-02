@@ -423,7 +423,7 @@ The solver applies the options at each node of each regimen.
 
 | item | rule |
 | --- | --- |
-| units $n_u$ | the distinct clusters of the panel when `cluster=` is set, else the rows. The solver receives every row, and a unit that does not follow the regimen adds zero. So the span and $n_u$ are those of the panel |
+| units $n_u$ | the clusters with positive observation weight when `cluster=` is set, else the positive-weight rows. Nonfollowers contribute zero to the score but still count if their observation weight is positive. This applies to hazard walks too |
 | `msm=` | one stacked solve over the regimen cells. The unit codes are tiled, so a subject counts once across its cells. The steps, norms and rules of a node are read in the scale of its own design, so they do not depend on how the basis is coded ([columns the user codes](point-treatment-tmle.md#columns-the-user-codes)) |
 | cross-fitting | the pooled targeting pass applies the options once over every fold |
 | repeated outcomes | each horizon applies the options at its own nodes |
@@ -1507,7 +1507,7 @@ before calling its fitting function (R-G6).
 
 **Targeting options.** On the fold-average target a declared `stopping`, `step_bound`,
 `step_search` or `iterate` applies to each fold's fluctuation. Scores are means over all $n$
-rows and a fold's column is zero off its fold, so the `sample_size` threshold $1/n$ on the
+rows and a fold's column is zero off its fold. With positive weights and independent rows, the `sample_size` threshold $1/n$ on the
 all-rows score reads $|P_{n,v} S_v| \le 1/n_v$ on the fold. The interval adds the mean of the
 fold-average curve, the exact remaining score, to the half-width, as for any declared rule.
 
@@ -2104,8 +2104,12 @@ relative rule can take more steps or report an unsolved equation.
 | `step_bound=` | each iteration steps by a length in $(0, \delta]$ along $s / \lVert s \rVert_2$, with $s$ the score vector of the horizon. `step_search=True` takes the length that minimises the walk loss with $h$ held fixed (the root of its slope, to machine precision) | refused (R-c4, `api_redirection`): the walk takes its steps in `step_size` |
 
 A declared rule reads the threshold of [stopping rules](point-treatment-tmle.md#stopping-rules-step-bound-and-best-iterate).
-The units $n_u$ are the clusters of `id=` when the data declare it, and the rows otherwise. The
-span is one, because a hazard lies on $[0, 1]$. The contribution of a target is its influence
+For $n_u$, count each cluster with positive weight once when the data declare `id=` and each positive
+row otherwise. To check for unit weights and compute the initial metric of the one-step
+walk, use the positive rows with weights rescaled to mean one over those rows.
+This applies to both the diagonal second moments and the covariance for `msm=`.
+
+The span is one, because a hazard lies on $[0, 1]$. The contribution of a target is its influence
 curve with unit weights, and its score part with other weights, as the declared difference D4
 states. Under a declared rule the inner maximum-likelihood fit of a per-horizon step stops at
 `min(tol, 1e-12)`. The shipped bar is `tol * 1e-2`.

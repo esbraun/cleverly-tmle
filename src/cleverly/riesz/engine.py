@@ -37,6 +37,7 @@ from .._planned_fits import FitCounter, PlanBuilder, PlanItem
 from .._support import Preflight, riesz_policy_form
 from .._typing import BoolArray, FloatArray, IntArray
 from ..data.causal_data import CausalData
+from ..data.weighting import positive_rows
 from ..estimators import _memory as point_memory
 from ..estimators._nuisance import NuisanceEstimates
 from ..estimators._outcome_floor import floor_source
@@ -162,7 +163,12 @@ def stage_records(
                 score=float(np.mean(w * observed * residual)),
                 tails=tails(observed, residual_rows, w),
                 clipping=clipping(
-                    targeted_observed, targeted_plugin, residual_source, residual_rows, floor
+                    targeted_observed,
+                    targeted_plugin,
+                    residual_source,
+                    residual_rows,
+                    floor,
+                    positive=positive_rows(w),
                 ),
                 direct=None if direct is None else direct_diagnostics(direct, level, w),
             )
@@ -295,7 +301,9 @@ class RieszTMLE(TMLE):
         if strategy is None:
             return options
         names, observed, declared = history_columns(data, policy=bool(self.policies))
-        continuous = history_kinds(observed, np.ones(data.n, dtype=bool), continuous=declared)
+        continuous = history_kinds(
+            observed, positive_rows(data.weights, np.ones(data.n, dtype=bool)), continuous=declared
+        )
         kind = dictionary_kind(strategy.dictionary, names, continuous)
         options["dictionary"] = strategy.support_dictionary(kind)
         options["tuning"] = strategy.support_tuning
@@ -352,7 +360,13 @@ class RieszTMLE(TMLE):
         policy = bool(self.policies)
         names, observed, declared = history_columns(data, policy=policy)
         dictionaries = plan_dictionaries(
-            names, observed, declared, folds, strategy, metadata_only=True
+            names,
+            observed,
+            declared,
+            folds,
+            strategy,
+            positive=positive_rows(data.weights),
+            metadata_only=True,
         )
         nuisance = self._fit_nuisances(
             data,
@@ -426,7 +440,13 @@ class RieszTMLE(TMLE):
         digests = 0
         for folds, _ in draws:
             dictionaries = plan_dictionaries(
-                names, observed, declared, folds, strategy, metadata_only=True
+                names,
+                observed,
+                declared,
+                folds,
+                strategy,
+                positive=positive_rows(data.weights),
+                metadata_only=True,
             )
             digests += riesz_memory.digest_bytes(dictionaries)
             for dictionary in dictionaries:
@@ -616,7 +636,15 @@ class RieszTMLE(TMLE):
             return []
         # R-D4 refuses the plan as it refuses the fit, before any learner.
         names, observed, declared = history_columns(data, policy=bool(self.policies))
-        plan_dictionaries(names, observed, declared, folds, strategy, metadata_only=True)
+        plan_dictionaries(
+            names,
+            observed,
+            declared,
+            folds,
+            strategy,
+            positive=positive_rows(data.weights),
+            metadata_only=True,
+        )
         members = len(self.policies) if self.policies else len(data.arm_codes)
         return [_plan_solves(strategy, members * folds.n_folds, "member")]
 

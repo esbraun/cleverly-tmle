@@ -1190,6 +1190,11 @@ is built, and any other cell raises `implementation_gap` naming
 [R2](../roadmap.md#r2-evidence-gated-riesz-catalog-expansion). The records live in
 `src/cleverly/riesz/_refusals.py`, and `tests/unit/test_riesz_refusals.py` pins each one.
 
+A [direct representer](riesz-tmle.md#the-direct-representer) needs positive weight in the
+training rows of every stage and outer fold. If none remains, `DataError` names the fold
+and stored stage, both numbered from zero. Check the weights and, for a regimen, which
+people were still at risk before that visit.
+
 On a direct call to `RieszLTMLE`, the checks inherited from `LTMLE` run first. For example,
 `LTMLE` refuses an odds tilt with an estimated treatment mechanism. With declared treatment
 probabilities, the tilt reaches R-X1. Both representers also refuse `msm=` (R-G4), a learned
