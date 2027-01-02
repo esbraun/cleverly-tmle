@@ -163,15 +163,49 @@ def test_tilt_only_overlap():
     result.assess()
 
 
-def test_overlap_preserves_contrast_bound():
-    """Adding observed densities to the report must leave the variance bound in force."""
+def test_tilt_contrast_uses_tilted_law():
+    """The observed arm is not the policy at a tilted visit."""
     plans = {
         "q": DynamicRegimen("q", (Incremental(2.0), Incremental(0.5))),
+        "reverse": DynamicRegimen("reverse", (Incremental(0.5), Incremental(2.0))),
         "other": DynamicRegimen("other", (drawn(lambda h: share_of(0.25, h), "quarter"),) * 2),
     }
     result = ParametricGFormula(
         plans, n_draws=12, random_state=173, simultaneous=False, treatment_learner=GLM()
     ).fit(panel(), outcome="Y", treatment=["A", "B"], baseline=["W"], time_varying=[[], ["L"]])
     result.diagnostics.support()
+    record = result["ey_regimen[q]"]._record
+    for chance, density in zip(record.chances, result.fits["q"].policy, strict=True):
+        np.testing.assert_array_equal(chance, density)
+    assert not record.identical(result["ey_regimen[reverse]"]._record)
     contrast = result["ate_regimen[other vs q]"]
-    assert contrast.variance_source == "hidden_variance"
+    assert contrast.variance_source == "influence_curve"
+
+
+def test_fixed_arm_before_tilt_counts_its_clusters():
+    frame = panel()
+    frame["group"] = frame.index // 30
+    assert frame.groupby("group").A.max().sum() == 8
+    plans = {
+        "q": DynamicRegimen("q", (1, Incremental(0.5))),
+        "fixed": DynamicRegimen("fixed", (0, 0)),
+        "second": DynamicRegimen("second", (1, Incremental(2.0))),
+    }
+    result = ParametricGFormula(
+        plans, n_draws=12, random_state=173, simultaneous=False, treatment_learner=GLM()
+    ).fit(
+        frame,
+        outcome="Y",
+        treatment=["A", "B"],
+        baseline=["W"],
+        time_varying=[[], ["L"]],
+        id="group",
+    )
+    for name in ("ey_regimen[q]", "ate_regimen[fixed vs q]", "ate_regimen[second vs q]"):
+        item = result[name]
+        assert item.effective_clusters == 8
+        assert item.sampled_clusters.count == 8
+        assert item.sampled_clusters.group == "regimen"
+        assert item.reference_df == 6
+        assert item.inference == "few_cluster_estimand_plugin"
+        assert item.support.label == "experimental"

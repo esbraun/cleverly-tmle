@@ -630,6 +630,11 @@ to check overlap. At each visit, `share_assigned_1` averages the treatment proba
 under your plan over the people still at risk. It uses their observed histories.
 The estimate uses simulated histories.
 
+When you compare two plans, the interval uses the probabilities under each plan.
+Two different odds changes can give different probabilities even when you observe
+the same treatment. Accounting for this can narrow the interval for the difference
+without changing either mean.
+
 The interval includes the simulation error. `result.simulation.summary()` lists the models the
 simulation draws from and the share of each variance that the simulation contributes, and the fit
 warns above 10%. Raise `n_draws=` to lower it. `result.simulation.monte_carlo_share` holds the same

@@ -104,6 +104,11 @@ probability and the denominator includes the natural probability of the arm. A c
 modified policy contributes its density ratio to the numerator. These diagnostic products
 do not weight the simulated outcomes.
 
+For a contrast of bounded means, the variance calculation compares the tilted
+probabilities at each observed history. Treating the observed arm as the assigned arm
+can inflate the variance bound or make different tilts appear identical. When the only
+random draws in the regimen are tilts, fixed visits still restrict the cluster count.
+
 Robins (1986), equation (4.7) in Section 4E, p. 1423 (Corollary 4.1), gives the formula that this
 simulation evaluates. Section 4I, pp. 1426 to 1427, gives the Monte Carlo evaluation. That
 evaluation averages predicted survival products and draws no deaths. The outcome functional of a
