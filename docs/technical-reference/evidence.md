@@ -115,7 +115,8 @@ signed fold changes and paired sampling error. The
 [registered study](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/x433.md)
 draws 4,800 samples of 2,000 rows for each setting. All 18 checks pass.
 
-In `small12` and `small8` the small group holds 1.2% and 0.8% of people, with a risk of .9.
+In `small12` and `small8` the covariate marks 1.2% and 0.8% of people. Only the treated half of them,
+0.6% and 0.4%, has a risk of .9, and 2% of that half respond.
 
 | Setting | PAR | PAR, nobody in the small group responds | PAF | PAF, nobody responds |
 | --- | ---: | ---: | ---: | ---: |

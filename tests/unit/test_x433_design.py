@@ -179,6 +179,7 @@ def test_committed_results():
     if omitted(folder):
         pytest.skip("this checkout leaves out the study's files")
     record = json.loads((folder / "manifest.json").read_text())
+    assert set(record["artifacts"]) == {"rows.parquet", "summary.csv"}
     for name, recorded in record["artifacts"].items():
         assert hashlib.sha256((folder / name).read_bytes()).hexdigest() == recorded
     criteria = Path(study.__file__).with_suffix(".md").read_bytes()
@@ -186,6 +187,8 @@ def test_committed_results():
     assert record["cells"] == list(range(7)) and record["replicates"] == study.R
 
     rows = pd.read_parquet(folder / "rows.parquet")
+    assert rows.e.between(0, rows.m).all()
+    assert (rows.groupby(["j", "i"]).hook.nunique() == 1).all()
     places = np.indices((7, study.R, 2)).reshape(3, -1)
     assert np.array_equal(rows.j, places[0]) and np.array_equal(rows.i, places[1])
     assert np.array_equal(rows.key, np.array(study.names)[places[2]])
@@ -208,5 +211,5 @@ def test_committed_results():
     gates = found[found.gate]
     assert len(gates) == 18 and gates.ok.all()
     committed = pd.read_csv(folder / "summary.csv")
-    found, committed = (frame.drop(columns="ok") for frame in (found, committed))
+    found, committed = (frame.astype({"ok": "boolean"}) for frame in (found, committed))
     pd.testing.assert_frame_equal(found, committed, check_dtype=False)
