@@ -505,7 +505,7 @@ def _trace(
     nodes, ratios = _catalog(frame, report[0], side)
     views = {
         "report": _views(report, targets, ratios, result.estimates),
-        "repeat": _views(repeat, targets, ratios, result.repeats[0].estimates),
+        "repeat": _views(repeat, targets, ratios, result._repeats[0].estimates),
         "unprojected": None,
     }
     estimate = owner.estimate_of(result, LABEL)

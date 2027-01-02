@@ -189,7 +189,7 @@ def shipped_std_error(result: Any, token: str) -> float:
     shipped standard error.  Every fit of this study makes one draw, and the weighted fits store
     the standard error of the weighted shipped curve (plan 13.4, DW6).
     """
-    draws = result.repeats
+    draws = result._repeats
     shipped = np.array([draw.inference[token].shipped_se for draw in draws], dtype=float)
     if np.isnan(shipped).any():
         raise DataError("a draw stored no shipped standard error, so the stack did not run")

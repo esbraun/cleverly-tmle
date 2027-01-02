@@ -349,9 +349,9 @@ def test_role_specific_prediction_mutations_move_only_the_bound_loss(weighted_re
     changed_treatment[0] = np.full_like(changed_treatment[0], 0.5)
     mutated = replace(
         weighted_result,
-        repeats=(
+        _repeats=(
             replace(
-                weighted_result.repeats[0],
+                weighted_result._repeats[0],
                 mechanism=replace(mechanism, treatment_observed=tuple(changed_treatment)),
             ),
         ),
@@ -364,9 +364,9 @@ def test_role_specific_prediction_mutations_move_only_the_bound_loss(weighted_re
     changed_censoring[0] = np.full_like(changed_censoring[0], 0.5)
     mutated = replace(
         weighted_result,
-        repeats=(
+        _repeats=(
             replace(
-                weighted_result.repeats[0],
+                weighted_result._repeats[0],
                 mechanism=replace(mechanism, censoring_observed=tuple(changed_censoring)),
             ),
         ),
@@ -390,9 +390,9 @@ def test_role_specific_prediction_mutations_move_only_the_bound_loss(weighted_re
         )
         mutated = replace(
             weighted_result,
-            repeats=(
+            _repeats=(
                 replace(
-                    weighted_result.repeats[0],
+                    weighted_result._repeats[0],
                     fits={**weighted_result.fits, key: replace(fit, steps=steps)},
                 ),
             ),
@@ -437,9 +437,9 @@ def test_later_mechanism_node_uses_only_its_nontrivial_at_risk_rows(weighted_res
     outside = _longitudinal_nuisances(
         replace(
             result,
-            repeats=(
+            _repeats=(
                 replace(
-                    result.repeats[0],
+                    result._repeats[0],
                     mechanism=replace(mechanism, treatment_observed=tuple(treatment_outside)),
                 ),
             ),
@@ -454,9 +454,9 @@ def test_later_mechanism_node_uses_only_its_nontrivial_at_risk_rows(weighted_res
     inside = _longitudinal_nuisances(
         replace(
             result,
-            repeats=(
+            _repeats=(
                 replace(
-                    result.repeats[0],
+                    result._repeats[0],
                     mechanism=replace(mechanism, treatment_observed=tuple(treatment_inside)),
                 ),
             ),
@@ -471,9 +471,9 @@ def test_later_mechanism_node_uses_only_its_nontrivial_at_risk_rows(weighted_res
     outside = _longitudinal_nuisances(
         replace(
             result,
-            repeats=(
+            _repeats=(
                 replace(
-                    result.repeats[0],
+                    result._repeats[0],
                     mechanism=replace(mechanism, censoring_observed=tuple(censoring_outside)),
                 ),
             ),
@@ -488,9 +488,9 @@ def test_later_mechanism_node_uses_only_its_nontrivial_at_risk_rows(weighted_res
     inside = _longitudinal_nuisances(
         replace(
             result,
-            repeats=(
+            _repeats=(
                 replace(
-                    result.repeats[0],
+                    result._repeats[0],
                     mechanism=replace(mechanism, censoring_observed=tuple(censoring_inside)),
                 ),
             ),

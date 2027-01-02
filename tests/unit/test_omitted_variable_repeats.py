@@ -47,7 +47,7 @@ def repeated() -> Any:
 @pytest.fixture(scope="module")
 def single_draws(repeated: Any) -> list[Any]:
     """The fit with one draw at each draw's seed: draw ``r`` of the repeated fit."""
-    return [fit(repeats=1, random_state=draw.seed) for draw in repeated.repeats]
+    return [fit(repeats=1, random_state=draw.seed) for draw in repeated._repeats]
 
 
 @pytest.fixture(scope="module")
@@ -64,7 +64,7 @@ class TestEachDrawIsTheFitWithOneDrawAtItsSeed:
     def test_the_draws_reproduce_the_stored_estimates(
         self, repeated: Any, single_draws: list[Any]
     ) -> None:
-        for draw, single in zip(repeated.repeats, single_draws, strict=True):
+        for draw, single in zip(repeated._repeats, single_draws, strict=True):
             assert draw.psi["ate"] == pytest.approx(single["ate"].psi, rel=1e-12)
 
     def test_each_draws_elements_are_that_fits_elements(
@@ -251,9 +251,9 @@ class TestTheLimitsStayDescriptive:
 class TestTheRetargetGuard:
     def test_a_draw_whose_retarget_disagrees_is_a_defect(self, repeated: Any) -> None:
         """Mutation control: the retarget must reproduce the stored draw."""
-        first = repeated.repeats[0]
+        first = repeated._repeats[0]
         tampered = replace(first, psi={**first.psi, "ate": first.psi["ate"] + 0.01})
-        broken = replace(repeated, repeats=(tampered, *repeated.repeats[1:]))
+        broken = replace(repeated, _repeats=(tampered, *repeated._repeats[1:]))
         with pytest.raises(RuntimeError, match="package defect"):
             omitted_variable_bounds(broken, "ate")
 

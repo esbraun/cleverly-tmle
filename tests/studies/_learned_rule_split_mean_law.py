@@ -159,7 +159,7 @@ def split_estimates(result: Any) -> np.ndarray:
 
 def split_std_errors(result: Any) -> np.ndarray:
     """Each split's own standard error, the SE of a ``repeats=1`` fit at that split's seed."""
-    return np.array([float(repeat.inference[ESTIMAND].se) for repeat in result.repeats])
+    return np.array([float(repeat.inference[ESTIMAND].se) for repeat in result._repeats])
 
 
 def independent_splits_se(result: Any) -> float:

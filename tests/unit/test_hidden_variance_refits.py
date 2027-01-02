@@ -175,14 +175,14 @@ def test_dropped_supplement(repeats, count):
     _, fit = _point_fit(repeats)
     key = "ate_regime[rare vs always 0]"
     draws = []
-    for index, draw in enumerate(fit.repeats):
+    for index, draw in enumerate(fit._repeats):
         source = draw.estimates[key]
         assert source._added and not source._flag
         if index >= count:
             source = replace(source, components=None)
         draws.append(replace(draw, estimates={**draw.estimates, key: source}))
     fit = replace(
-        fit, repeats=tuple(draws), estimates=draws[0].estimates if repeats == 1 else fit.estimates
+        fit, _repeats=tuple(draws), estimates=draws[0].estimates if repeats == 1 else fit.estimates
     )
     transform = Transform("double", lambda x: 2 * x, lambda x: x / 2, lambda x: 2)
     for mapping in (None, transform):
@@ -223,7 +223,7 @@ def test_static_split_skew():
         .single()
     )
     e = f.estimates["ate"]
-    for r in f.repeats:
+    for r in f._repeats:
         p = r.estimates["ate"]
         rho = implied_correlation(
             p._default_variance(), *map(p._arm_variance, p._difference_arms())
@@ -267,7 +267,7 @@ def test_direct_median_band():
     from cleverly.inference.multiplier import median_bands
 
     combined = {k: e, other.name: other}
-    draws = [{name: r.estimates[name] for name in combined} for r in f.repeats]
+    draws = [{name: r.estimates[name] for name in combined} for r in f._repeats]
     repeated = median_bands(draws, combined, random_state=1)
     for report in (band, repeated):
         np.testing.assert_allclose(

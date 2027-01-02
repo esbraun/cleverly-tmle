@@ -143,7 +143,7 @@ def test_the_result_holds_no_node_history_design(result: BlipProjectionResult) -
 
 
 def test_node_fits_is_a_sequence(result: BlipProjectionResult) -> None:
-    fits = result.node_fits
+    fits = result._node_fits
     assert isinstance(fits, NodeFits)
     assert len(fits) == NODES
     assert len(list(fits)) == NODES
@@ -155,7 +155,7 @@ def test_node_fits_is_a_sequence(result: BlipProjectionResult) -> None:
 
 
 def test_a_held_fit_is_not_rebuilt_and_a_released_one_is(result: BlipProjectionResult) -> None:
-    fits = result.node_fits
+    fits = result._node_fits
     held = fits[1]
     assert fits[1] is held
     panel = weakref.ref(held.data)
@@ -167,8 +167,8 @@ def test_a_held_fit_is_not_rebuilt_and_a_released_one_is(result: BlipProjectionR
 
 @pytest.mark.parametrize("k", range(NODES))
 def test_a_rebuilt_fit_is_the_node_fit(result: BlipProjectionResult, k: int) -> None:
-    fit = result.node_fits[k]
-    slim = result.node_fits.slim[k]
+    fit = result._node_fits[k]
+    slim = result._node_fits.slim[k]
     assert slim.data is None
     assert fit.assessment_cache is slim.assessment_cache
     sub, _ = result.data.from_node(result.config.nodes[k].time)
@@ -186,7 +186,7 @@ def test_a_saved_result_rebuilds_its_node_fits(
         warnings.simplefilter("ignore")
         loaded = cleverly.load(path)
     for k in range(NODES):
-        assert loaded.node_fits.slim[k].data is None
+        assert loaded._node_fits.slim[k].data is None
         rebuilt = loaded.node_fits[k].data.baseline
         assert rebuilt.tobytes() == result.node_fits[k].data.baseline.tobytes()
 
