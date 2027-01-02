@@ -549,6 +549,71 @@ unsupported estimands. Validate changes with the complete fast suite, and rerun 
 studies the change gives a reason to rerun ([When a study reruns](#when-a-study-reruns)). Record each
 rerun study, its reason and its regeneration command in the pull request.
 
+### Run and read a study
+
+For a new study, freeze the ordered fit keys and their outputs in
+`tests.studies.evidence.shards.Plan` before drawing. Derive both shard selectors from
+`keys` and `checkpoints`. Use the same runner for a pilot, audit or replay with one shard.
+Keep the registered regeneration driver, run guard, retries, witnesses, references and
+publication checks. Move an existing study at its next substantive edit and compare its
+rows and decisions byte for byte.
+
+List the allowed machine types in the declaration's `machines` field. They stay outside
+the plan digest. Different shards can use different types. Give each shard one writer
+and private scratch. For a declared run, set `CLEVERLY_MACHINE_TYPE` to the provisioned
+type. Each shard keeps the type recorded on its first run.
+
+Call `run` with time left for admitted work to finish, checks, export and shutdown.
+The deadline stops admissions. A paused shard can resume under the same declaration.
+
+For periodic exports, run for part of the available time. Wait for `run` to return,
+call `snapshot`, then run again. After a crash,
+stop any surviving workers first. The snapshot takes the shard lock and counts interrupted
+fits before copying the verified files.
+
+After a machine loss, stop the old workers and use `restore` on the shard's original
+machine type in an absent directory. Resume any partial shard. Calling `run` on a sealed
+shard verifies it without adding an attempt. Keep the attempt history private.
+
+Only `merge` of a complete set of sealed shards can supply results, in the original
+order. It can run on another machine type and still checks the commit, versions and
+inputs. It checks each failure's attempt against the recorded kill count. The reader
+accepts any positive integer attempt unless the fit request declares an exact one.
+
+Use `reading.read` before summarizing. Check every expected output against the original
+rows and expanded failure records. A missing key or an invalid observation stops the
+reading. With `refuse`, any recorded loss stops publication. With `account`, declare
+how every statistic treats losses and retain the original failure bounds and witnesses.
+Neither choice permits a failed cell to disappear.
+
+Declare the population, event, status, withholding sentinel, decision and thresholds
+for each gate. Coverage and rejection indicators must be booleans or real numeric zeros
+and ones. Validate the applicable limits and comparison on the declared scale. Record
+a hidden interval's reference limits and `would_cover` separately from delivered coverage.
+
+Of $N$ successful fits, $W$ withhold and $S=N-W$ show an interval. Let $H$ count shown
+events and $k$ count recorded losses, so $T=N+k$. Report all five counts and both rates.
+The shown rate is undefined at zero shown.
+
+Require a positive observed minimum for each shown leg. A shown-only claim needs
+a binding availability gate on the same population. A ban on withholding fails on any
+withheld result or recorded loss.
+
+| Marginal test | Observed | Adverse completion |
+| --- | --- | --- |
+| Delivered floor | $H/N$ | $H/T$ |
+| Shown floor | $H/S$ | $H/(S+k)$ |
+| Shown ceiling | $H/S$ | $(H+k)/(S+k)$ |
+| Unconditional worst ceiling | $(H+W)/N$ | $(H+W+k)/T$ |
+| Maximum withheld | $W/N$ | $(W+k)/T$ |
+| Minimum shown share | $S/N$ | $S/T$ |
+| Minimum withheld share | $W/N$ | $W/T$ |
+
+Apply the original raw or confidence test at full precision to observed fits and every
+allowed completion. The adverse column suffices only for monotone marginal decisions.
+Enumerate feasible joint assignments for paired, subgroup or coupled decisions, preserving
+common draws. Never write hypothetical events into the observations.
+
 ### Comparator runs pending
 
 A method merges when its Python studies pass. The comparator study does not block the merge or a
