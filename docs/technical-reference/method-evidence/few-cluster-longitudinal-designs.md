@@ -178,7 +178,9 @@ mechanisms declared, where almost nothing is withheld, because its standard erro
 
 ### Entries not verified for this version
 
-The run measured 364 entries below 40, on an earlier version. Three later changes affect these intervals:
+The run measured 364 entries below 40, on an earlier version. Later changes affect these intervals:
+
+- The [cluster count](../longitudinal-tmle.md#clusters) now includes fixed plans compared with a stochastic plan and the followers of a policy that excludes the middle arm (X444). The 15,684 decided stochastic contrasts and 3,105 such means all used fewer than 40 clusters. Their intervals can widen or disappear. Their recorded coverage describes the earlier rule.
 
 - A constant outcome within a scored treatment level can withhold the interval.
 - Targeting now takes its outcome limits from the sample. This moves an estimate where a predicted risk
