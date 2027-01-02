@@ -56,6 +56,7 @@ from cleverly.study import LongPanel
 from tests.conftest import ConstantProbability
 from tests.discrete_law_point_survival import CellMeans, CellProbabilities, survival_law
 from tests.unit import _longitudinal_repeats_support as support
+from tests.unit._frames import assert_result_frames_close
 from tests.unit._longitudinal_repeats_golden import GOLDEN
 
 #: The relative tolerance of every float comparison.
@@ -1521,7 +1522,7 @@ def test_long_panel_repeats_reproduce_the_wide_fit() -> None:
         for name, estimate in right.estimates.items():
             _close(left.estimates[name].psi, estimate.psi)
             _close(left.estimates[name].influence_curve, estimate.influence_curve)
-    pd.testing.assert_frame_equal(adapted.to_frame(), wide.to_frame(), rtol=RTOL)
+    assert_result_frames_close(adapted.to_frame(), wide.to_frame(), rtol=RTOL)
     full = adapted.summary(detail="full")
     assert dict(full.header)[vocabulary.UNITS] == f"{adapted.n:,}"
     settings = full.section(vocabulary.SECTION_SETTINGS).lines

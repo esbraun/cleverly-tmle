@@ -33,6 +33,7 @@ from cleverly.longitudinal import (
     Repeated,
     each_node,
 )
+from tests.unit._frames import assert_result_frames_close
 
 ROLES: dict[str, Any] = {
     "unit": "customer",
@@ -620,7 +621,7 @@ def test_ltmle_on_the_adapted_panel_equals_the_wide_fit() -> None:
 
 def test_sdr_on_the_adapted_panel_equals_the_wide_fit() -> None:
     adapted, wide = _fit_both(SDR, [Regimen("always", ("offer",) * 3)])
-    pd.testing.assert_frame_equal(adapted.to_frame(), wide.to_frame(), rtol=1e-12)
+    assert_result_frames_close(adapted.to_frame(), wide.to_frame(), rtol=1e-12)
 
 
 def test_the_study_path_matches_the_direct_fit() -> None:

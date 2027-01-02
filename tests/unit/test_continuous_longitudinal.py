@@ -43,6 +43,7 @@ from cleverly.survival.longitudinal_result import (
 )
 from cleverly.validation import refute
 from tests.unit._continuous_longitudinal_support import CT_COLUMNS, simulate_ct
+from tests.unit._frames import assert_result_frames_close
 
 pytestmark = pytest.mark.xdist_group("continuous_longitudinal")
 
@@ -905,7 +906,7 @@ def test_scheduled_visits_are_judged_over_the_whole_node(monkeypatch: Any) -> No
         witness |= bool((alone & missed).any())
     assert witness
     assert blocked.record.visit_bound_share == whole.record.visit_bound_share
-    pd.testing.assert_frame_equal(blocked.to_frame(), whole.to_frame(), rtol=1e-9, atol=1e-12)
+    assert_result_frames_close(blocked.to_frame(), whole.to_frame(), rtol=1e-9, atol=1e-12)
 
 
 class _Captured(Exception):
