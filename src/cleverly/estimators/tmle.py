@@ -186,9 +186,11 @@ from ..data.known_mechanism import (
 )
 from ..data.treatment_covariates import known_and_restricted
 from ..data.validate import MISSING_OUTCOME_DECLARATION
+from ..data.weighting import positive_rows
 from ..effect_modification import (
     EffectModification,
     EffectModificationSet,
+    _resolve_pair,
     effect_modification_data_refusal,
     log_ratio_scale_refusal,
 )
@@ -205,6 +207,7 @@ from ..exceptions import (
     Refusal,
     RefusalReason,
     WeightingWarning,
+    _WeightlessArmError,
     _WeightlessFoldError,
     refuse_after_repeats,
 )
@@ -382,6 +385,7 @@ from ..interventions.policy import (
     _policy_records,
     classifier_step_counts,
     declares_fitted,
+    discrete_policy_reads,
     policy_branches,
     preflight_discrete_policies,
     preflight_point_policies,
@@ -3127,7 +3131,9 @@ class TMLE:
             The 0/1 column that is 1 where the outcome is observed, when ``data`` is a
             dataframe.
         weights : str or None
-            The weight column, when ``data`` is a dataframe.
+            The weight column, when ``data`` is a dataframe. The binned treatment
+            density uses positive-weight rows for the grid and training. Predictions
+            and influence curves keep every row.
         weights_type : str
             How to read ``weights``.  Supplying weights changes the estimand to the
             causal parameter in the weight-tilted population -- see
@@ -5223,6 +5229,7 @@ class TMLE:
             ):
                 raise first_refusal
         _check_point_names(self, data, estimands, reference)
+        self._check_arm_weights(data, estimands)
         return Preflight(estimands, resolved.conditions)
 
     def _refuse_vector_compositions(self, data: CausalData) -> None:
@@ -6941,12 +6948,18 @@ class TMLE:
                 branches += len(policy_branches(policy))
             except (DataError, CapabilityError):
                 branches += 1  # not a policy; the fit refuses it, not this count
+        mask = positive_rows(data.weights)
+        if mask is not None and data.dose_atoms:
+            mask &= ~np.isin(data.treatment, data.dose_atoms)
+            if not mask.any():
+                return 0, 0, 0, 8 * int(data.n) * branches * branches
         mechanism, reading, kept = density_fit_memory(
             learner,
             np.asarray(data.treatment, dtype=float),
             draws,
             p,
             n_bins=self.density_bins,
+            mask=mask,
             clustered=data.cluster is not None,
             name=data.treatment_name,
         )
@@ -8946,6 +8959,7 @@ class TMLE:
         # messages name the in-sample fit as a remedy that this case does not have.
         self._refuse_arm_without_respondent(data, estimands)
         self._preflight_missing_outcome_folds(data, estimands, folds)
+        self._check_arm_weights(data, estimands, folds=folds)
         self._preflight_training_support(data, estimands, folds)
         self._refuse_constant_binary_outcome(data, estimands)
         self._preflight_projection_rank(data, folds, levels)
@@ -9072,6 +9086,83 @@ class TMLE:
     def _updates_by_fold(self) -> bool:
         """Whether each validation fold solves its own targeting update."""
         return self.targeting_scheme == "fold" and self.cross_fit
+
+    def _check_arm_weights(
+        self,
+        data: CausalData,
+        estimands: Sequence[str],
+        *,
+        folds: Sequence[Folds] = (),
+        split: str = "repeat {repeat}, outer",
+    ) -> None:
+        """Refuse a requested arm held only by rows of weight zero.
+
+        The first pass checks the sample and strata. A split pass checks training
+        complements. A complement loses all weight on an arm exactly when every
+        positive row of that arm shares one validation fold. Structural absences
+        and missing responses retain their separate checks.
+        """
+        if not data.has_arms or not np.any(data.weights == 0):
+            return
+        stems = set(estimands) - {NATURAL_COURSE_TARGET}
+        if not stems:
+            return
+        positive = data.weights > 0
+        if data.has_missing_treatment:
+            positive &= data.treatment_recorded
+
+        def reads(arm: float, scope: BoolArray) -> bool:
+            if stems <= {"ey0", "ey1"}:
+                return f"ey{int(arm)}" in stems
+            if self.effect_modification is not None:
+                return arm in _resolve_pair(self.effect_modification, data)
+            if stems <= {"ey_regime", "ate_regime"} and self.interventions:
+                density = np.asarray(RegimeSet.evaluate(self.interventions, data).values)
+                return bool(np.any(density[scope & positive, int(arm), :] > 0))
+            if (
+                self.policies
+                and not _all_tilts(self.policies)
+                and not declares_fitted(self.policies)
+            ):
+                return discrete_policy_reads(self.policies, data, scope & positive, arm)
+            return True
+
+        def refuse(arm: float, where: str) -> None:
+            raise _WeightlessArmError(
+                f"No row with positive weight has treatment arm {data.arm_label(arm)!r} "
+                f"in {where}. Delete the zero-weight rows of that arm or give them positive weight."
+            )
+
+        for arm in data.arm_codes:
+            held = data.treatment == arm
+            if data.has_missing_treatment:
+                held &= data.treatment_recorded
+            if not np.any(held & ~positive):
+                continue
+            supported = held & positive
+            everyone = np.ones(data.n, dtype=bool)
+            if folds:
+                for repeat, draw in enumerate(folds):
+                    if draw.is_single:
+                        continue
+                    labels = np.unique(draw.assignment[supported])
+                    if (
+                        labels.size == 1
+                        and np.any(held & (draw.assignment != labels[0]))
+                        and reads(arm, everyone)
+                    ):
+                        refuse(
+                            arm,
+                            f"the training rows of {split.format(repeat=repeat)} fold {labels[0]}",
+                        )
+                continue
+            if not np.any(supported) and reads(arm, everyone):
+                refuse(arm, "the sample")
+            if data.strata is not None:
+                for code in range(data.n_strata):
+                    scope = data.strata == code
+                    if np.any(scope & held) and not np.any(scope & supported) and reads(arm, scope):
+                        refuse(arm, f"baseline stratum {data.stratum_label(code)}")
 
     def _refuse_arm_without_respondent(self, data: CausalData, estimands: Sequence[str]) -> None:
         """Refuse a missing-outcome fit that reads an arm with no observed outcome (X152-F4).
@@ -10135,6 +10226,7 @@ class TMLE:
         its estimates here read the label of a single split, and a split of two to four folds that
         a fit refuses raises :class:`~cleverly.exceptions.MethodConfigurationError` here too.
         """
+        self._check_arm_weights(data, estimands)
         self._check_arm_cache(data, nuisance, estimands)
         realized = self._realized_splits(data)[0]
         counts = realized if isinstance(realized, tuple) else (realized,)
@@ -10344,6 +10436,7 @@ class TMLE:
         learned rule would be reported as a known regime.
         """
         self._check_arm_cache(data, nuisance, estimands)
+        self._check_arm_weights(data, estimands)
         if not self._design_pass and (data.two_phase is not None or data.case_control is not None):
             # A sampling design rebuilds the retargeted curves as its fit built them, so the
             # truncation curve and the derived risk ratio keep the design's variance.
@@ -11997,11 +12090,12 @@ class TMLE:
         The unit of each row is its cluster (:attr:`~cleverly.data.CausalData.cluster`), else
         the row itself, and the span is the outcome range the solver's ``[0, 1]`` scale was
         mapped from.  Every solve that receives a subset of the rows takes
-        :meth:`~cleverly.fluctuation._score.StopContext.restrict` of this one.
+        :meth:`~cleverly.fluctuation._score.StopContext.restrict` of this one. Only units with
+        positive observation weight in that subset enter the threshold.
         """
         if self.stopping == "relative":
             return None
-        return StopContext(data.cluster, nuisance.scaler.range)
+        return StopContext(data.cluster, nuisance.scaler.range, positive_rows(data.weights))
 
     def _no_update(self, initial: InitialFit, submodel: Submodel) -> Fluctuation:
         """The record of a fold that holds no row of positive weight, which nothing moves."""
@@ -13207,6 +13301,7 @@ class TMLE:
             # A resample that empties a cell the fit reads is a failed replicate, dropped and
             # counted as every failed replicate is (``inference.bootstrap``), before any learner.
             self._refuse_absent_cells(data, (float(intermediate_value),), estimands)
+        self._check_arm_weights(data, estimands)
         _check_point_names(self, data, estimands, self._reference_arm(data))
         scaler = self._scaler(data)
         draws = self._repeat_draws(

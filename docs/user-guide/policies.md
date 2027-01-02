@@ -24,6 +24,10 @@ quick = TMLEMethod(
 
 ## Modified treatment policies
 
+For treatments with fixed levels, check where the policy sends people. If it moves
+people from A to B, the data need someone who received B with
+[positive weight](data-design.md#observation-weights-are-not-estimand-weights).
+
 A policy that changes what someone could receive can [lose its interval](inference.md#when-one-treatment-group-has-just-one-outcome-value) even when it leaves every observed treatment unchanged.
 
 For a continuous dose, `Shift` maps each observed dose to a policy dose. `cap=` is part of the
@@ -53,7 +57,8 @@ from `up, fold average` and `up [fold 1]`.
 
 A shifted dose above the cap holds the row at its own dose. The example cap of 4.0 lies inside
 the observed doses. The fit issues a `PositivityWarning` when a declared cap lies above the largest
-observed dose and the policy assigns a dose above that maximum.
+observed dose and the policy assigns a dose above that maximum. The warning counts only
+rows with positive weight when it finds that maximum and reports the share above it.
 
 The correction step needs, for each row, how much more or less common the policy dose is than
 the dose the row received: a ratio of two densities of the dose given the covariates. By default
@@ -62,9 +67,12 @@ treatment learner learns to tell the two apart, and the ratio comes from its pre
 
 The learner also sees, for each row, whether the policy moved its dose, so a cap or a piecewise
 policy is learned where it holds the dose. When you declare the dose's range, the learner also
-sees whether the dose the policy moves from lies inside it. Without a declared range the fit
-treats the smallest or largest dose it trains on as an edge, but only on the side where some moved
-dose would have come from beyond it, as with a shift up and the smallest dose. That edge is a guess
+sees whether the dose the policy moves from lies inside it.
+
+Without a declared range the fit
+uses only training rows with positive weight and leaves out doses listed in `dose_atoms=`.
+For a shift up, for example, the smallest remaining dose serves as the lower edge if a dose
+would have to start below it to reach an observed value. That edge is a guess
 of where the doses stop. Declare the range with `treatment_support=` (below) when you know it, such
 as a dose that cannot fall below zero. A declaration always wins, so a dose with no limit can pass
 `Support(-np.inf, np.inf)` to turn the edge off.
@@ -83,6 +91,7 @@ reported. `cleverly.learners.isolated_dose_clusters` runs the same check on any 
 
 With `ratio="density"` the fit estimates the density on a grid of dose intervals instead.
 Setting `density_bins` selects this route and requests that many starting intervals.
+Only rows with positive observation weight help set the boundaries and fit the density.
 Repeated doses can give two boundaries the same value, leaving fewer intervals. The fit
 adds narrower intervals where doses thin out, then draws a smooth curve through the
 interval probabilities so even a small shift can change the ratio.

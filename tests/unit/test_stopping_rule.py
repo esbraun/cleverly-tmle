@@ -26,6 +26,7 @@ from cleverly import Targeting
 from cleverly._refusal import RefusalReason
 from cleverly.estimators import TMLE
 from cleverly.estimators.targeting import TargetingSpec, solve_submodel
+from cleverly.estimators.tmle import _slice_fit
 from cleverly.exceptions import ConvergenceWarning, MethodConfigurationError
 from cleverly.fluctuation import (
     InitialFit,
@@ -37,6 +38,7 @@ from cleverly.fluctuation import (
 )
 from cleverly.fluctuation import _score as score_module
 from cleverly.fluctuation import iterative as iterative_module
+from cleverly.fluctuation._basis import FreeBasis
 from cleverly.fluctuation._score import (
     LINEAR_RULE_REFUSAL,
     STOP_CONTEXT_MISSING,
@@ -46,6 +48,7 @@ from cleverly.fluctuation._score import (
     score_columns,
 )
 from cleverly.fluctuation.iterative import apply_logistic
+from cleverly.fluctuation.submodel import restrict
 from cleverly.methods import SHORTCUTS, TMLEMethod
 from cleverly.utils.bounds import OutcomeFloor, expit
 from tests.conftest import linear_in_sample
@@ -881,3 +884,212 @@ class TestMutationControls:
             [("axis=0, ddof=1)", "axis=0, ddof=0)")],
         )
         assert self._deviation() > 1e-3
+
+
+@pytest.mark.parametrize("rule", ["scaled_var", "sample_size"])
+def test_zero_mass_one_step(rule: Any) -> None:
+    import pandas as pd
+    from sklearn.linear_model import LogisticRegression
+
+    rng = np.random.default_rng([77, 0])
+    w = rng.normal(size=240)
+    a = rng.binomial(1, 1 / (1 + np.exp(-1.2 * w)))
+    y = rng.binomial(1, 1 / (1 + np.exp(-0.5 + a * 0.6 + w + 0.8 * a * w * w)))
+    data = pd.DataFrame({"Y": y, "A": a, "W": w, "wt": 1.0 + np.arange(240) % 3})
+    learner = LogisticRegression(C=np.inf, max_iter=5000, tol=1e-10)
+    left, right = [
+        TMLE(
+            outcome_learner=learner,
+            treatment_learner=learner,
+            cross_fit=False,
+            stopping=rule,
+            targeting="one_step",
+            random_state=1,
+            simultaneous=False,
+        )
+        .fit(frame, outcome="Y", treatment="A", covariates=["W"], weights="wt")
+        .single()
+        for frame in (data, pd.concat([data, data.iloc[:60].assign(wt=-0.0)], ignore_index=True))
+    ]
+    np.testing.assert_allclose(
+        left.fluctuations["mean"].thresholds, right.fluctuations["mean"].thresholds, rtol=1e-8
+    )
+    assert (
+        abs(left.estimates["ate"].psi - right.estimates["ate"].psi)
+        <= 1e-6 * left.estimates["ate"].std_error
+    )
+
+
+def test_zero_mass_cluster_and_arm_centering() -> None:
+    s = _setting()
+    keep = np.arange(s["n"]) < 200
+    w = keep * (len(keep) / keep.sum())
+    stop = StopContext(s["units"], SPAN, keep)
+    sub = mean_submodel(s["a"], s["g1"])
+    fit = solve_fluctuation(
+        s["y"],
+        s["initial"],
+        sub,
+        w,
+        None,
+        floor=OutcomeFloor.fixed(0.9995),
+        stopping="scaled_var",
+        stop=stop,
+    )
+    scores = (s["y"] - fit.targeted.observed)[:, None] * sub.observed
+    columns = scores[keep].copy()
+    for level, j in sub.arm_columns.items():
+        q = fit.targeted.arms[level][keep]
+        columns[:, j] += q - q.mean()
+    ic = SPAN * columns.reshape(50, 4, -1).mean(axis=1)
+    expected = ic.std(0, ddof=1) / (np.sqrt(50) * np.log(50))
+    np.testing.assert_allclose(fit.thresholds, expected, rtol=1e-12)
+    np.testing.assert_allclose(score_module.rule_thresholds(scores, stop, "sample_size"), 1 / 50)
+    score = np.array([0.1, 0.2])
+    for rule in ("sample_size", "scaled_var"):
+        ratio = score_module.joint_rule_ratio(score, scores * w[:, None], stop, rule)
+        expected_ratio = score_module.joint_rule_ratio(
+            score, scores[keep], StopContext(s["units"][keep], SPAN), rule
+        )
+        assert ratio == pytest.approx(expected_ratio)
+    rows = np.r_[0:4, 200:240]
+    with pytest.raises(ValueError, match="at least two units"):
+        score_module.rule_thresholds(scores[rows], stop.restrict(rows), "scaled_var")
+
+
+@pytest.mark.parametrize("weighted", [False, True])
+@pytest.mark.parametrize("rule", ["scaled_var", "sample_size"])
+def test_zero_mass_when_each_fold_is_targeted(
+    rule: Any, weighted: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A fold's share of excluded rows differs from the sample's, and moves no threshold."""
+    import pandas as pd
+    from sklearn.linear_model import LogisticRegression
+
+    from cleverly.learners.crossfit import Folds
+
+    # The excluded rows go to two of the five folds, 50 and 10.
+    labels = np.r_[np.arange(240) % 5, np.repeat([0, 1], [50, 10])]
+    monkeypatch.setattr(TMLE, "_folds", lambda self, data, seed=None: Folds(labels[: data.n], 5))
+    rng = np.random.default_rng([77, 1])
+    w = rng.normal(size=240)
+    a = rng.binomial(1, 1 / (1 + np.exp(-1.2 * w)))
+    y = rng.binomial(1, 1 / (1 + np.exp(-0.5 + a * 0.6 + w + 0.8 * a * w * w)))
+    wt = 1.0 + weighted * (np.arange(240) % 3)
+    data = pd.DataFrame({"Y": y, "A": a, "W": w, "wt": wt})
+    learner = LogisticRegression(C=np.inf, max_iter=5000, tol=1e-10)
+    left, right = [
+        TMLE(
+            outcome_learner=learner,
+            treatment_learner=learner,
+            n_folds=5,
+            targeting_scheme="fold",
+            stopping=rule,
+            targeting="one_step",
+            random_state=1,
+            simultaneous=False,
+            estimands=("ate",),
+        )
+        .fit(frame, outcome="Y", treatment="A", covariates=["W"], weights="wt")
+        .single()
+        for frame in (data, pd.concat([data, data.iloc[:60].assign(wt=0.0)], ignore_index=True))
+    ]
+    _check_fold_walk(left, right)
+    assert left.estimates and left.estimates.keys() == right.estimates.keys()
+    for name, expected in left.estimates.items():
+        assert abs(right.estimates[name].psi - expected.psi) <= 1e-6 * expected.std_error
+
+
+@pytest.mark.parametrize("rule", ["scaled_var", "sample_size"])
+def test_zero_mass_in_a_fold_of_a_joint_rule(rule: Any) -> None:
+    """The joint rule reads a fold with excluded rows as it reads that fold without them."""
+    s = _setting()
+    sub = mean_submodel(s["a"], s["g1"])
+    # A full sample with 30% positive rows, and a fold of it with 75%.
+    positive = np.zeros(1000, dtype=bool)
+    positive[:150] = positive[400:550] = True
+    fold = np.arange(200)
+    weights = 1.0 + np.arange(1000) % 3
+    size = float(np.mean(weights * positive))
+
+    def read(rows: np.ndarray, w: np.ndarray, stop: StopContext) -> tuple[np.ndarray, float]:
+        fit = _slice_fit(s["initial"], rows)
+        along = restrict(sub, rows)
+        basis = FreeBasis(s["y"][rows], fit, along, w, w > 0, target_weights=False)
+        return basis.rule(fit, basis.state(fit), stop, rule, 1e-10)
+
+    full = StopContext(None, SPAN, positive)
+    padded = read(fold, (weights * positive / size)[fold], full.restrict(fold))
+    kept = fold[positive[fold]]
+    alone = read(kept, weights[kept] * 0.3 / size, StopContext(None, SPAN))
+    assert padded[1] == pytest.approx(alone[1], rel=1e-10)
+    # The score of the padded fold is a mean over more rows of larger weight.
+    factor = 0.3 * 200 / 150
+    np.testing.assert_allclose(padded[0] * factor, alone[0], rtol=1e-10)
+
+
+def _check_fold_walk(left: Any, right: Any) -> None:
+    # The original 48 validation rows carry 300/240 times their weight after padding.
+    a, b = (next(iter(result.fluctuations.values())).folds for result in (left, right))
+    assert len(a) == len(b) == 5
+    for expected, actual, extra in zip(a, b, (50, 10, 0, 0, 0), strict=True):
+        factor = (240 / 300) * (48 + extra) / 48
+        np.testing.assert_allclose(actual.thresholds * factor, expected.thresholds, rtol=1e-7)
+        assert actual.rule_ratio == pytest.approx(expected.rule_ratio, rel=1e-7, abs=1e-9)
+        assert actual.n_iter == expected.n_iter
+        assert actual.converged == expected.converged
+
+
+@pytest.mark.parametrize("rule", ["scaled_var", "sample_size"])
+@pytest.mark.parametrize("algorithm", ["one_step", "iterative"])
+@pytest.mark.parametrize("cap", [2, 100])
+def test_joint_walk_with_zero_weight_rows(
+    monkeypatch: pytest.MonkeyPatch, rule: str, algorithm: str, cap: int
+) -> None:
+    from functools import partial
+
+    from sklearn.linear_model import LogisticRegression
+
+    from cleverly.estimators import targeting
+    from cleverly.learners.crossfit import Folds
+    from cleverly.msm import MSM
+
+    labels = np.r_[np.arange(240) % 5, np.repeat([0, 1], [50, 10])]
+    monkeypatch.setattr(TMLE, "_folds", lambda self, data, seed=None: Folds(labels[: data.n], 5))
+    monkeypatch.setattr(targeting, "solve_one_step", partial(solve_one_step, max_steps=cap))
+    rng = np.random.default_rng([77, 1])
+    w = rng.normal(size=240)
+    a = rng.binomial(1, 1 / (1 + np.exp(-1.2 * w)))
+    y = rng.binomial(1, 1 / (1 + np.exp(-0.5 + a * 0.6 + w + 0.8 * a * w * w)))
+    data = pd.DataFrame({"Y": y, "A": a, "W": w, "wt": 1.0})
+    learner = LogisticRegression(C=np.inf, max_iter=5000, tol=1e-10)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", ConvergenceWarning)
+        left, right = [
+            TMLE(
+                outcome_learner=learner,
+                treatment_learner=learner,
+                n_folds=5,
+                targeting_scheme="fold",
+                stopping=rule,
+                targeting=algorithm,
+                msm=MSM.linear(),
+                max_iter=cap,
+                step_size=0.01,
+                step_bound=0.01 if algorithm == "iterative" else None,
+                random_state=1,
+                simultaneous=False,
+            )
+            .fit(frame, outcome="Y", treatment="A", covariates=["W"], weights="wt")
+            .single()
+            for frame in (data, pd.concat([data, data.iloc[:60].assign(wt=0.0)], ignore_index=True))
+        ]
+    _check_fold_walk(left, right)
+    folds = next(iter(left.fluctuations.values())).folds
+    assert (
+        all(f.converged for f in folds)
+        if cap == 100
+        else any(f.n_iter == cap and not f.converged for f in folds)
+    )
+    for name, expected in left.estimates.items():
+        assert abs(right.estimates[name].psi - expected.psi) <= 1e-6 * expected.std_error

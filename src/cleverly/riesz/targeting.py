@@ -24,6 +24,7 @@ import numpy as np
 
 from .._typing import BoolArray, FloatArray
 from .._warnings import warn as _warn
+from ..data.weighting import positive_rows
 from ..exceptions import CleverlyError, ConvergenceWarning
 from ..fluctuation import iterative
 from ..fluctuation.iterative import Fluctuation, InitialFit
@@ -153,6 +154,7 @@ def check_direction(
     CleverlyError
         Naming the member, the stage and the failing condition.
     """
+    rows = positive_rows(weights, rows)
     omega = np.asarray(columns, dtype=float)[rows]
     z = np.asarray(outcome, dtype=float)[rows]
     w = np.asarray(weights, dtype=float)[rows]

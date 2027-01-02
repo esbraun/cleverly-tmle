@@ -113,6 +113,7 @@ from ..exceptions import (
     DataError,
     Refusal,
     RefusalReason,
+    _WeightlessArmError,
 )
 from ..inference.bootstrap import Resampling, _bootstrap_design
 from ..inference.influence import _INVERSION_GRID, _refutation_input, spread_name
@@ -7599,15 +7600,20 @@ def _refute_fit(
                             raise CapabilityError.from_refusal(thin)
                         del index
                     else:
-                        fits.append(
-                            stored_fit(
-                                name,
-                                rung * replicate_count + draw,
-                                total_draws,
-                                subset_fit,
-                                partial(_subset_rows, data, rng, fraction),
+                        # A subset may lose the last weighted row of an arm.
+                        # Consume the draw, as in the bootstrap, without replacing it.
+                        try:
+                            fits.append(
+                                stored_fit(
+                                    name,
+                                    rung * replicate_count + draw,
+                                    total_draws,
+                                    subset_fit,
+                                    partial(_subset_rows, data, rng, fraction),
+                                )
                             )
-                        )
+                        except _WeightlessArmError:
+                            continue
                 for draw, state in enumerate(subset_states):
                     fits.append(
                         stored_fit(

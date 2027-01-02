@@ -54,7 +54,8 @@ class TestFreshDraws:
     def test_the_first_probe_draw_refits_to_its_committed_row(self) -> None:
         refit = run.fit_draw(0)
         first = ROWS.iloc[0]
-        assert refit["estimate"] == pytest.approx(first["estimate"], rel=1e-12)
+        # The targeting loop stops at a tolerance, so its scaling may move the last digits.
+        assert refit["estimate"] == pytest.approx(first["estimate"], rel=1e-9)
         assert refit["truth"] == first["truth"]
 
 

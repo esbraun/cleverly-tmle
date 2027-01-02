@@ -238,12 +238,15 @@ pair's standard error as `result.quadrature_shift`. It adds a note to `result.wa
 exceeds 0.05, and warns with `DataWarning`. A tree-based $\bar Q$ puts its own jumps inside pieces, where the rule converges more
 slowly.
 
-The fit refuses before any learner runs when $D$ leaves the observed dose range, since the binned
-density is zero outside it, and, once the folds are drawn, when either of its two memory
-phases is predicted to need more than the memory available (or `max_memory_bytes=`, when you
-set it): the density's fit, whose binned hazard table is the largest array at many rows, and the
-node pass that follows it (the [refusal table](scope-and-refusals.md#doseresponsetmle-refusals)
-gives both counts).
+Only rows with positive observation weight count toward the 20 distinct doses required for a
+curve. Their pooled doses set the bin edges and both quadrature rules, including when you fit
+separate curves by stratum. The endpoints of $D$ may equal the smallest and largest of these doses.
+
+The binned density is zero outside that range, so the fit refuses a wider interval before any
+learner runs. Once the folds are drawn, the fit checks the predicted memory for the density
+fit and the subsequent node pass. It refuses if either exceeds the available memory or the
+limit you set with `max_memory_bytes=`. The
+[refusal table](scope-and-refusals.md#doseresponsetmle-refusals) gives both counts.
 
 The refusal lists both phases if both exceed the limit. Reducing `density_bins`
 changes the fitted density model. It can lower both counts, because the bin edges and centres
@@ -258,7 +261,8 @@ own working memory is not counted, so a fit that passes can still run out of mem
 platform reports no free memory, only a budget you set is checked.
 
 The fit refuses after the
-nuisance fit, naming the pair, when the fitted density is zero where a weight is nonzero, and when
+nuisance fit, naming the pair, when the fitted density is zero on a positive-weight row at an
+observed dose or quadrature node with nonzero kernel weight (of either sign), and when
 a pair's fluctuation does not solve its score. Both raise `DataError`. Declare
 $D$ with a margin inside the expected dose range, and choose it without reading the sample: an
 endpoint set from the sample changes the target.
@@ -316,12 +320,14 @@ study description.
 ## Support
 
 `result.pair_support` holds one entry per reported estimate, and `result.to_frame()` repeats its main
-columns.
+columns. Each support reading uses the rows with positive observation weight in the stratum.
+The influence curve still has one entry per input row, with zero contribution from excluded rows.
+The variance uses the full sample size.
 
 | field | meaning |
 | --- | --- |
-| `rows` | rows whose observed dose gets a nonzero weight |
-| `kish` | the node Kish effective size of the clever covariate, $n (\int_D \lvert w \rvert)^2 / P_n \int_D w^2/\hat g(\cdot \mid W)$ over the stratum's $n$ rows, without observation weights (`cleverly.dose_response.node_kish`). The label reads it |
+| `rows` | rows whose observed dose gets a nonzero kernel weight |
+| `kish` | the node Kish effective size of the clever covariate, $n (\int_D \lvert w \rvert)^2 / P_n \int_D w^2/\hat g(\cdot \mid W)$ over the stratum's $n$ positive-weight rows, counted equally (`cleverly.dose_response.node_kish`). The label reads it |
 | `sample_kish` | the Kish effective size of $H$ at the observed doses, $(\sum_i \lvert H_i \rvert)^2 / \sum_i H_i^2$, a diagnostic, before the cap |
 | `min_density` | the smallest fitted density over the loaded observed doses and the pair's nodes |
 | `max_covariate` | the largest $\lvert H_i \rvert$, before the cap |
@@ -409,7 +415,7 @@ correction.
 | cross-fitted fit, with or without baseline strata | accepted. A continuous $Y$ needs `q_bounds=`, its declared range, as every cross-fitted fit does ([fold and outcome-scale rules](cv-tmle.md#fold-and-outcome-scale-rules)) |
 | in-sample fit (`cross_fit=False`), observation weights | accepted, with an `experimental:` note in `result.warnings` and the `experimental` support label. No registered study measures them |
 | clustered rows (`id=`), or a replicate-weight design (`replicates=`), whose PSUs are its clusters | refused, `implementation_gap`, [X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor) part (b). The intervals would need the few-cluster rule |
-| a dose with fewer than 20 distinct values | refused, `invalid_declaration`. A discrete dose has no density between its values. Fit its levels as arms with `TMLE` |
+| a dose with fewer than 20 distinct values among rows with positive weight | refused, `invalid_declaration`. A discrete dose has no density between its values. Fit its levels as arms with `TMLE` |
 | `one_step` targeting | not offered. Each pair takes its own one-dimensional fluctuation |
 | baseline strata | each stratum $v$ gets its own curve, $E\{\int_D w(a) \bar Q(a, W)\,da \mid V = v\}$, from one nuisance fit, named with a `[V=v]` suffix |
 | a binary, categorical or vector treatment | refused, `invalid_declaration` |
