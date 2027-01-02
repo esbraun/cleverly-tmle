@@ -88,7 +88,11 @@ in this order.
    nuisances.
 3. Tilt the mechanism by $\operatorname{logit} g^* = \operatorname{logit} g + \epsilon H$. Solve
    $\epsilon$ by weighted logistic maximum likelihood on $I$. The solver clips $g^*$ to `g_bounds`
-   at every step.
+   at every step. In each round the solver divides each column of $H$ by its
+   weighted mean absolute value $d_j = P_n[w |H_j|] / P_n[w]$, using 1 for a zero
+   mean. It divides the fitted coefficient by the same $d_j$ to record $\epsilon_j$
+   and apply it to each fold's original column. This preserves the linear predictor
+   and keeps the inner stopping tests independent of the units of the direction.
 4. Refit $Q_r$ on $g^*$. Repeat steps 3 and 4 until the relative score $P_n[w D_{g^*}]$ meets
    `tol`, or `max_iter` rounds pass.
 5. Report $P_n[w I T / g^*] / P_n[w]$ with the influence curve at the refitted $Q_r$ and $g^*$.
@@ -96,6 +100,11 @@ in this order.
 `form="targeted"` reports the value of step 5. `form="one_step"` reports the value of step 2.
 A fit computes both forms. `result.extra["adaptive_iptw"]` records the other form, the untargeted
 Horvitz-Thompson value, the tilt steps, the rounds and the stop reason.
+
+**Changing units.** Multiplying a continuous outcome by a positive constant
+scales the tilt direction by that factor if the reduced learner scales its
+predictions accordingly. The internal rescaling removes that factor from the
+solve. The refitted score in the original units still decides convergence.
 
 **Changing the zero of a continuous outcome.** Adding a constant to every outcome
 leaves the causal ATE unchanged but can move the targeted estimate and its interval.
