@@ -442,9 +442,11 @@ lost has limits $[hL,hU]$ and the difference in survival time has limits
 $[-hU,-hL]$. Unequal absolute weights do not give this identity.
 
 For a non-unit scale, supply the opposite slopes with `gradient=` in `result.contrast()`
-or give the weights to `linear_functional`. If stored differences that account for a
-constant level disagree on the variance in risk units or on the leverage correction, the
-fit withholds both orders. A separate reason to withhold a stored pair still applies.
+or give the weights to `linear_functional`. Without declared slopes a scaled difference with
+a constant level is withheld. If stored differences that account for a constant level
+disagree on the variance in risk units or on the leverage correction, the fit withholds both
+orders. A separate reason to withhold a stored pair still applies. A `transform=` given with
+the contrast and one applied to the finished difference give the same answer.
 
 Assign each last-visit group or shared entry wholly inside a level to that
 level once. Use the smallest containing level, breaking ties by row order.
