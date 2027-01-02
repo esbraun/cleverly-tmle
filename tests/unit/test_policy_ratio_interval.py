@@ -872,7 +872,8 @@ def test_attributable_second_paths(role, missing):
             continue
         assert e.bootstrap is not None
         assert e.reads_skew_t == (role != "cluster")
-        assert (e._contrast is not None) == (role != "cluster")
+        assert e._contrast is not None
+        assert e._contrast.grouped == (role == "cluster")
         for q in (saved[k], replay[k]):
             assert q.interval_scale == e.interval_scale
             assert q._added == pytest.approx(e._added)

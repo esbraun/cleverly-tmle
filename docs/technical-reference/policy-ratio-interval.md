@@ -32,6 +32,13 @@ responses in both fitted means. Single-fit limits can widen. That favors the
 coverage and tail checks here, which impose no PAF width ceiling. The points
 stay fixed. No evidence indicates a change of verdict for the repeated fits.
 
+For clustered binary PAR and PAF, count responding clusters in each
+treatment and covariate group. A small group with no responses can widen
+PAF limits severalfold because moving the risks can also increase sampling
+error. The [cluster calculation](inference.md#clustered-attributable-intervals)
+uses the same two fitted risks. The [evidence](evidence.md#clustered-attributable-effects)
+separates samples with both outcomes from those with missing or unanimous responses.
+
 A second study measures the revised interval. Its
 [declaration](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/x424.md)
 fixes the laws and checks before any draw. Each cell has 4,000 samples of 2,000 rows

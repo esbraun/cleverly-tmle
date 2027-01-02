@@ -95,6 +95,26 @@ small group coverage was 90.1% with five folds, and with exactly one success and
 failure there nearly every interval missed. Direct enumeration in `tests/unit/test_policy_ratio_interval.py`
 checks both fitted risks.
 
+### Clustered attributable effects
+
+When responding clusters show both outcomes, a small group can still cause a
+miss even though no cut triggers the extra variance. Check `poor_overlap` even
+if `few_events` is absent. Neither caution guarantees detection. In versions
+without these cautions check response counts by treatment and covariate group.
+
+In a preliminary screen of 1,360 samples with shared treatment, covariates
+and response within fours, the revised PAR covered 1,274 times and PAF
+1,270 times. When the small group showed both outcomes, the counts were
+263 and 259 of 349. The revised intervals covered all 1,011 remaining samples.
+
+The [cluster study declaration](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/x428.md)
+requires reporting both targets in the mixed cell and its omission control.
+For each cell, coverage with a 99% exact interval over all 4,000 fits and
+coverage in the both-outcome subset await the registered run. Only the empty
+or agreeing subset determines acceptance in these two cells.
+
+### Implementation studies
+
 The table above asks whether each parameter is implemented correctly. The registered studies ask
 the complementary question. Apply a complete estimator to samples from a known law, and does its
 bias and uncertainty behave as its source theory predicts?

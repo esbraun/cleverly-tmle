@@ -949,6 +949,8 @@ def targeted_tilt_estimates(
                 source = (repeat.estimates or {}).get(name, result[name])
                 if source._mar is not None:
                     values[name] = replace(value, _mar=source._mar)
+                elif source._contrast is not None and source._contrast.grouped:
+                    values[name] = replace(value, _contrast=source._contrast)
         return values
 
     if folds is None:

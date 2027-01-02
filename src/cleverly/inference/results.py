@@ -1143,11 +1143,13 @@ def attributable(
     *,
     fold: bool = False,
     surfaces: tuple[FloatArray, FloatArray] | None = None,
+    grouped: tuple[IntArray, tuple[FloatArray, FloatArray] | None] | None = None,
+    delayed: bool = False,
 ) -> ParameterEstimate:
     """Read both solves at the reported means, including a tilt when present."""
     from ._hidden import observed_variance
 
-    if (
+    if grouped is None and (
         estimate.n_clusters < estimate.n
         or estimate.stamped_df is not None
         or estimate.curve_t_reference
@@ -1165,19 +1167,42 @@ def attributable(
     if fold:
         return replace(
             estimate,
-            skew_interval=True,
+            skew_interval=estimate.skew_interval if grouped is not None else True,
             _contrast=_PolicyInterval(
-                0.0, 1, estimate.variance, fold=(arm, natural, slopes, component)
+                0.0,
+                1,
+                estimate.variance,
+                fold=(arm, natural, slopes, component, grouped),
+                grouped=grouped is not None,
             ),
         )
     bound, exact = observed_variance(
-        arm, natural, estimate.alpha, slopes, ratio=(component,) if component else None
+        arm,
+        natural,
+        estimate.alpha,
+        slopes,
+        ratio=(component,) if component else None,
+        grouped=grouped,
     )
+    # A design with singleton IDs can receive a t reference only after this
+    # solve. Keep X424 until the design actually supplies that reference.
+    on_stamp = None
+    if delayed:
+        on_stamp = bound
+        grouped = None
+        bound, exact = observed_variance(
+            arm, natural, estimate.alpha, slopes, ratio=(component,) if component else None
+        )
     return replace(
         estimate,
-        skew_interval=True,
+        skew_interval=estimate.skew_interval if grouped is not None else True,
         _contrast=_PolicyInterval(
-            bound, 1, estimate.variance, exact=exact if natural.tilt is not None else 0.0
+            bound,
+            1,
+            estimate.variance,
+            exact=exact if natural.tilt is not None else 0.0,
+            on_stamp=on_stamp,
+            grouped=grouped is not None,
         ),
     )
 

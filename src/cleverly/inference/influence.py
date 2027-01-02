@@ -113,6 +113,7 @@ from ..utils.bounds import OutcomeScaler, bound
 from ._hidden import (
     AdaptiveRecord,
     PolicyRecord,
+    _Grouped,
     _Mar,
     _RatioComponent,
     adaptive_variance,
@@ -2409,9 +2410,15 @@ class _PolicyInterval:
     largest: float
     reason: str = ""
     exact: float = 0.0
-    fold: tuple[PolicyRecord, PolicyRecord, tuple[float, float], _RatioComponent | None] | None = (
-        None
-    )
+    grouped: bool = False
+    net: bool = False
+    on_stamp: float | None = None
+    fold: (
+        tuple[
+            PolicyRecord, PolicyRecord, tuple[float, float], _RatioComponent | None, _Grouped | None
+        ]
+        | None
+    ) = None
 
     @classmethod
     def pooled(
@@ -2424,16 +2431,33 @@ class _PolicyInterval:
         if not folds:
             return cls.mixture(parts, [1.0 / len(parts)] * len(parts))
         assert len(folds) == len(parts)
-        arm = fold_record([a for a, _, _, _ in folds])
-        natural = fold_record([b for _, b, _, _ in folds])
+        arm = fold_record([a for a, *_ in folds])
+        natural = fold_record([b for _, b, *_ in folds])
         assert arm is not None and natural is not None
-        gradients = np.vstack([np.tile(s, (len(a.population.rows), 1)) for a, _, s, _ in folds])
-        ratio = tuple(r for *_, r in folds if r is not None)
+        gradients = np.vstack([np.tile(s, (len(a.population.rows), 1)) for a, _, s, *_ in folds])
+        ratio = tuple(r for *_, r, _ in folds if r is not None)
         assert not ratio or len(ratio) == len(folds)
+        payloads = [g for *_, g in folds if g is not None]
+        grouped = None
+        if payloads:
+            assert len(payloads) == len(folds)
+            ids = np.concatenate([g[0] for g in payloads])
+            curves = [c for _, c in payloads if c is not None]
+            grouped = (
+                ids,
+                (np.concatenate([c[0] for c in curves]), np.concatenate([c[1] for c in curves]))
+                if curves
+                else None,
+            )
         bound, _ = observed_variance(
-            arm, natural, alpha, (gradients[:, 0], gradients[:, 1]), ratio=ratio or None
+            arm,
+            natural,
+            alpha,
+            (gradients[:, 0], gradients[:, 1]),
+            ratio=ratio or None,
+            grouped=grouped,
         )
-        return cls(bound, 1, variance)
+        return cls(bound, 1, variance, grouped=grouped is not None)
 
     @classmethod
     def mixture(
@@ -2446,7 +2470,10 @@ class _PolicyInterval:
         exact = sum(
             w * w * p._contrast.exact for w, p in zip(weights, parts, strict=True) if p._contrast
         )
-        return cls(bound, 1, max(p.variance for p in parts), exact=exact)
+        grouped = any(p._contrast and p._contrast.grouped for p in parts)
+        return cls(
+            bound, 1, max(p.variance for p in parts), exact=exact, grouped=grouped, net=grouped
+        )
 
     def mapped(self, slope: float) -> _PolicyInterval:
         return replace(
@@ -2454,6 +2481,7 @@ class _PolicyInterval:
             bound=self.bound * slope**2,
             largest=self.largest * slope**2,
             exact=self.exact * slope**2,
+            on_stamp=None if self.on_stamp is None else self.on_stamp * slope**2,
         )
 
 
@@ -3060,6 +3088,23 @@ class ParameterEstimate:
             else:
                 support = self.support._with_flag(self._inherited_flag)
             object.__setattr__(self, "support", support)
+        if (
+            self._contrast is not None
+            and self._contrast.on_stamp is not None
+            and (
+                self.stamped_df is not None or self.curve_t_reference or self.replicate is not None
+            )
+        ):
+            part = self._contrast
+            object.__setattr__(
+                self,
+                "_contrast",
+                replace(part, bound=self._contrast.on_stamp, grouped=True, on_stamp=None),
+            )
+        if self._contrast is not None and self._contrast.grouped:
+            if self.supplies_inference:
+                self._apply_bound(self._contrast.bound)
+            return
         if self._contrast is not None and self.skew_interval:
             if (
                 self.supplies_inference
@@ -3125,6 +3170,8 @@ class ParameterEstimate:
 
     def _apply_bound(self, bound: float) -> None:
         existing = 0.0 if self.node is None else self.node.node_variance
+        if self._contrast is not None and self._contrast.net:
+            existing = 0.0
         object.__setattr__(self, "_hidden", max(0.0, bound - existing))
         if not self._several_decisions or _over_limit(self._hidden_factor):
             object.__setattr__(self, "_added", self._hidden)
