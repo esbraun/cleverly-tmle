@@ -913,7 +913,7 @@ def leverage_scaled(
 
 
 def _joint_count(inputs: Iterable[ParameterEstimate]) -> int | None:
-    """Use the common count of a joint fit. Keep the stored-length rule for mixed counts."""
+    """Across fits with different counts, covariance uses the stored row count."""
     counts = {item.positive_count if item.positive_count is not None else item.n for item in inputs}
     return counts.pop() if len(counts) == 1 else None
 

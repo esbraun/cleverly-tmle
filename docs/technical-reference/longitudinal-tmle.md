@@ -1536,6 +1536,12 @@ They publish these limits.
 
 ### Vector nodes with a continuous component
 
+Each visit applies the [categorical combination check](point-treatment-tmle.md#vector-treatments)
+to rows still under observation and event-free entering that visit. A policy requests
+a combination only on histories that follow its earlier rules and have positive weight.
+A fitted policy requests it on the rows held out for that policy. The comparison uses
+all eligible observations at that visit, including those in other folds.
+
 A node can hold several treatment columns. A list of columns is one entry of `treatment=`, and
 `continuous_treatment=` names the columns that hold a dose. A node with a dose and a categorical
 column is a *mixed node*. Díaz, Williams, Hoffman and Schenck (2023), Section 2, let the

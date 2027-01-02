@@ -3949,6 +3949,18 @@ has arms and every arm-indexed estimand runs. A level is a tuple, and
 estimand equals the fit of the same data with the tuples pre-combined into one column
 (`tests/unit/test_point_vector_treatment.py`, W12).
 
+For a vector with a dose, the fit raises `DataError` if a policy assigns a categorical
+combination with positive probability on a positive-weight row and no eligible
+positive-weight row holds it. Both ratio methods check this before nuisance fitting.
+With one categorical component the same condition applies to its requested levels.
+One observation suffices for this check. It covers only the categorical part and
+says nothing about support for the dose within a combination.
+
+The check pools eligible rows across histories, strata and training folds of one fit.
+It cannot establish conditional overlap. A separate subset or bootstrap refit has its
+own eligible rows. A resample that loses a required combination counts as a failed
+draw. See `tests/unit/test_required_cells.py`.
+
 **The policy.** `JointPolicy(name, components={column: policy}, policy_kind="known")` declares
 one policy for each component. A component that `components` leaves out keeps its natural value.
 The table gives the policy classes and what each map reads. A read of any other component raises

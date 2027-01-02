@@ -13178,6 +13178,8 @@ class TMLE:
             # counted as every failed replicate is (``inference.bootstrap``), before any learner.
             self._refuse_absent_cells(data, (float(intermediate_value),), estimands)
         self._check_arm_weights(data, estimands)
+        if data.treatment_kind == "vector" and any(data.component_levels):
+            self._check_policies(data)
         _check_point_names(self, data, estimands, self._reference_arm(data))
         scaler = self._scaler(data)
         draws = self._repeat_draws(

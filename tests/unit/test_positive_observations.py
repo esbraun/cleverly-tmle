@@ -51,6 +51,8 @@ def fit(
             t = t.assign(W=(-200.0 if engine is SDR else 200.0), F1=1, F2=1, Y=1, p=0.001, r=0.999)
         f = pd.concat([f, t.assign(wt=0)], ignore_index=True)
     f["cl"] = f.index // 4
+    if settings.pop("unequal", False):
+        f["wt"] *= np.random.default_rng(5).uniform(0.3, 3, len(f) // 4 + 1)[f["cl"]]
     lr = LogisticRegression(C=np.inf, solver="newton-cholesky", tol=1e-11)
     if ordinary and mixed:
         lr = LogisticRegression(max_iter=500)
@@ -103,8 +105,9 @@ def test_counts(engine):
         assert y.share_at_risk_below_bound == x.share_at_risk_below_bound
 
 
-def test_cluster():
-    a, b = (fit(k, cluster=True, mixed=True, q=0.85) for k in (0, 80))
+@pytest.mark.parametrize("unequal", [False, True])
+def test_cluster(unequal):
+    a, b = (fit(k, cluster=True, mixed=True, q=0.85, unequal=unequal) for k in (0, 80))
     for key, x in a.estimates.items():
         assert x.plugin_std_error == pytest.approx(b.estimates[key].plugin_std_error)
 
@@ -243,3 +246,45 @@ def test_strict_trim(monkeypatch):
     monkeypatch.setattr(ratio_trim, "node_ratio_entries", lambda *args: values)
     trim = ratio_trim.trim_ratios(data, [plan], None, 0.5)["moving"]
     np.testing.assert_array_equal(trim.trimmed[:, 0], [False, False, False, True])
+
+
+def test_zero_tilt_count():
+    from cleverly.sensitivity.missingness import missingness_tilt
+
+    w, a, delta, y = np.indices((2, 2, 2, 2)).reshape(4, -1)
+    frame = pd.DataFrame({"W": w, "A": a, "Delta": delta, "Y": np.where(delta, y, np.nan)})
+    f = pd.concat([frame] * 32 + [frame.assign(wt=0)] * 32, ignore_index=True).fillna({"wt": 1})
+    lr = LogisticRegression()
+    result = (
+        TMLE(
+            outcome_learner=lr,
+            treatment_learner=lr,
+            missingness_learner=lr,
+            cross_fit=False,
+            simultaneous=False,
+            estimands=("ey1",),
+            random_state=74360817,
+        )
+        .fit(f, outcome="Y", treatment="A", covariates=["W"], weights="wt", delta="Delta")
+        .single()
+    )
+    row = missingness_tilt(result, [0.0]).to_frame().iloc[0]
+    assert row["std_err"] == result["ey1"].std_error
+    from cleverly.sensitivity._tilt_targeting import targeted_tilt_estimates
+    from cleverly.sensitivity.missingness import _tilt_targets
+
+    estimates, converged = targeted_tilt_estimates(
+        result,
+        result.repeats[0],
+        list(_tilt_targets(result).values()),
+        0.0,
+        dict.fromkeys(result.data.arm_codes, 1.0),
+    )
+    assert converged
+    from cleverly.inference.influence import apply_leverage
+
+    assert estimates["ey1"].positive_count == 512
+    assert (
+        apply_leverage(estimates["ey1"], result["ey1"].leverage).std_error
+        == result["ey1"].std_error
+    )

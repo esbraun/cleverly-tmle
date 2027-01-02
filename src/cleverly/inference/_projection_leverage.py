@@ -1928,7 +1928,12 @@ def _reported(
 ) -> FloatArray:
     """The covariance that the corrected curves report under the fit's own variance rule."""
     if replicates is None:
-        return influence_covariance(curve, cluster, centring)
+        return influence_covariance(
+            curve,
+            cluster,
+            centring,
+            positive_count=None if centring is None else int(np.count_nonzero(centring)),
+        )
     from .replicate import replicate_covariance
 
     return replicate_covariance(curve, replicates)

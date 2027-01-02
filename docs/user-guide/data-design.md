@@ -440,6 +440,14 @@ Pass a list to `treatment=` when the treatment has several parts, such as a coup
 and a discount amount. When every part takes a few values, cleverly treats each combination as one
 option (up to 20), and the questions about options, such as `ATE` and `CounterfactualMean`,
 report one estimate per combination. When a part is an amount, name it in `continuous_treatment=`.
+
+For example, suppose a policy offers both a coupon and free delivery, and changes the
+discount amount. If nobody with positive weight received both offers together, the fit
+stops even if each offer was common on its own. At a later visit only people still
+eligible at that visit count. This check covers only the categories and says nothing
+about the dose within a combination. Check the range of discounts for people like
+those the policy would reach.
+
 Such a treatment has no fixed options. It answers policy questions that change one or more parts
 (`JointPolicy` inside `ModifiedTreatmentPolicy` or `ModifiedTreatmentPolicyEffect`), and the
 questions about options, such as `ATE`, refuse

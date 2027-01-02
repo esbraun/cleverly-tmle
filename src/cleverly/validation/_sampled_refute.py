@@ -415,6 +415,8 @@ def _requests(result: Any, rows: np.ndarray, time: int | None) -> Any:
                         if fold is None
                         else rows[np.asarray(plan.folds.assignment)[rows] == fold]
                     )
+                    if time > 1:
+                        own = own[source.support(result.data)[own, : time - 1].all(axis=1)]
                     node = source.regimen.plan[time - 1]
                     for (probability, _), values in zip(joint_branches(node), targets, strict=True):
                         if probability > 0:
@@ -423,6 +425,8 @@ def _requests(result: Any, rows: np.ndarray, time: int | None) -> Any:
 
 def _check_tuples(result: Any, full: np.ndarray, rows: np.ndarray) -> None:
     """Compare categorical cells at each mixed node separately."""
+    from ..interventions.policy import cell_codes
+
     data = result.data
     times: list[int | None] = []
     if getattr(data, "treatment_kind", None) == "vector":
@@ -444,22 +448,27 @@ def _check_tuples(result: Any, full: np.ndarray, rows: np.ndarray) -> None:
         cells = np.asarray(values)[:, columns]
         eligible = eligible & np.isfinite(cells).all(axis=1)
         sample = rows[eligible[rows]]
-        lost = set(map(tuple, cells[full[eligible[full]]])) - set(map(tuple, cells[sample]))
-        if not lost:
+        sizes = [len(levels[j]) for j in columns]
+        observed = np.asarray(values)
+        # Encode once, including only complete rows, then index the same codes twice.
+        codes = cell_codes(np.where(eligible[:, None], observed, 0), columns, sizes)
+        lost = np.setdiff1d(codes[full[eligible[full]]], codes[sample])
+        if not lost.size:
             continue
-        required: dict[tuple[Any, ...], str] = {}
+        required: dict[int, str] = {}
         for name, assignments in _requests(result, sample, time):
-            for cell in lost.intersection(map(tuple, assignments[:, columns])):
-                required.setdefault(cell, name)
+            for code in np.intersect1d(lost, cell_codes(assignments, columns, sizes)):
+                required.setdefault(int(code), name)
         if required:
-            cell = min(required)
+            code = min(required)
+            cell = cells[np.flatnonzero(eligible & (codes == code))[0]]
             labels = ", ".join(
                 f"{names[j]}={levels[j][int(code)]}" for j, code in zip(columns, cell, strict=True)
             )
             suffix = "" if time is None else f" at node {time}"
             raise DataError(
                 f"The sample lacks treatment combination ({labels}) required by "
-                f"policy {required[cell]!r}{suffix}. Ask for a larger sample_limit."
+                f"policy {required[code]!r}{suffix}. Ask for a larger sample_limit."
             )
 
 

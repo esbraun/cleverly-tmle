@@ -7041,9 +7041,8 @@ def _estimates(
     # contrast that reads it.
     admits = {id(fit): truncation != "off" and _admits_small(fit) for fit in fits.values()}
     positive_count = int(np.count_nonzero(data.weights))
-    # Available estimates are restamped below. Only the withheld diagnostic
-    # with excluded rows needs the mass at initial construction.
-    excluded_mass = data.weights if positive_count < data.n else None
+    # Available estimates are restamped below. Withheld diagnostics need the same mass.
+    withheld_mass = data.weights if data.is_weighted else None
     for fit in fits.values():
         name = level_name[id(fit)]
         index[name] = (fit.regimen.label, fit.cause, fit.horizon)
@@ -7077,7 +7076,7 @@ def _estimates(
             n=data.n,
             positive_count=positive_count,
             cluster=data.cluster,
-            centring=excluded_mass if not supplies_inference(status) else None,
+            centring=withheld_mass if not supplies_inference(status) else None,
             scale="level",
             alpha=alpha_sig,
             inference=status,
@@ -7165,7 +7164,7 @@ def _estimates(
             n=data.n,
             positive_count=positive_count,
             cluster=data.cluster,
-            centring=excluded_mass if not supplies_inference(status) else None,
+            centring=withheld_mass if not supplies_inference(status) else None,
             scale="difference",
             alpha=alpha_sig,
             inference=status,
