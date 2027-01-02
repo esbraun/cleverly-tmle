@@ -80,6 +80,14 @@ follows from it.
 
 ## Where the repeated-sampling evidence lives
 
+The [policy ratio study](policy-ratio-interval.md) predates the change to binary PAF
+intervals. A [second study](policy-ratio-interval.md#what-changed-for-the-population-attributable-fraction)
+covers the revised interval: coverage of 95.2% to 99.7% in five laws, and three controls
+that fail as they should. These are averages. Among samples without any outcome in the
+small group coverage was 90.1% with five folds, and with exactly one success and one
+failure there nearly every interval missed. Direct enumeration in `tests/unit/test_policy_ratio_interval.py`
+checks both fitted risks.
+
 The table above asks whether each parameter is implemented correctly. The registered studies ask
 the complementary question. Apply a complete estimator to samples from a known law, and does its
 bias and uncertainty behave as its source theory predicts?

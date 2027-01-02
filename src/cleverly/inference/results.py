@@ -1142,6 +1142,7 @@ def attributable(
     observed: float,
     *,
     fold: bool = False,
+    surfaces: tuple[FloatArray, FloatArray] | None = None,
 ) -> ParameterEstimate:
     """Read both solves at the reported means, including a tilt when present."""
     from ._hidden import observed_variance
@@ -1156,13 +1157,22 @@ def attributable(
     slopes = (
         (-1.0 / observed, reference / observed**2) if estimate.scale == "fraction" else (-1.0, 1.0)
     )
+    component = None
+    if estimate.scale == "fraction" and natural.tilt is None:
+        if surfaces is None:
+            raise RuntimeError("An untilted fraction needs both fitted surfaces")
+        component = (len(surfaces[0]), reference, observed, *surfaces)
     if fold:
         return replace(
             estimate,
             skew_interval=True,
-            _contrast=_PolicyInterval(0.0, 1, estimate.variance, fold=(arm, natural, slopes)),
+            _contrast=_PolicyInterval(
+                0.0, 1, estimate.variance, fold=(arm, natural, slopes, component)
+            ),
         )
-    bound, exact = observed_variance(arm, natural, estimate.alpha, slopes)
+    bound, exact = observed_variance(
+        arm, natural, estimate.alpha, slopes, ratio=(component,) if component else None
+    )
     return replace(
         estimate,
         skew_interval=True,
