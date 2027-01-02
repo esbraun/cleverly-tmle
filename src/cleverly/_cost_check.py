@@ -20,19 +20,21 @@ refutation and learner-assessment replicates) skips it too: the fit it repeats w
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import functools
 import inspect
 import os
 import random
 import sys
+from abc import ABCMeta
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, TypeVar
 
 import numpy as np
+import pandas as pd
 
 if TYPE_CHECKING:
     from ._planned_fits import PlannedFits
@@ -117,10 +119,12 @@ def fit_cores(estimator: Any) -> int:
 
 def _fields(value: Any) -> Mapping[Any, Any] | None:
     """The named parts of a settings holder: a mapping, or a dataclass (a method's spec)."""
-    if isinstance(value, Mapping):
+    if type(value) is dict:
         return value
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        return {field.name: getattr(value, field.name) for field in dataclasses.fields(value)}
+        return {
+            f.name: inspect.getattr_static(value, f.name, None) for f in dataclasses.fields(value)
+        }
     return None
 
 
@@ -307,26 +311,73 @@ def _safe_inputs(*inputs: Any) -> bool:
     prepared data. Stop at an unknown object rather than trying its interface. Arrays
     and frames hold observations, so the check need not walk the rows.
     """
-    seen: set[int] = set()
+    active: set[int] = set()
+    remaining = 10_000
 
     def safe(value: Any) -> bool:
+        nonlocal remaining
+        remaining -= 1
+        if remaining < 0 or id(value) in active or len(active) >= 64:
+            return False
         kind = type(value)
-        if kind in (str, bytes, float, int, bool, type(None), range, np.ndarray):
+        if type(kind) is not type and type(kind) is not ABCMeta:
+            return False
+        if kind in (str, bytes, float, int, bool, type(None), range):
             return True
-        if id(value) in seen:
-            return True
-        seen.add(id(value))
+        active.add(id(value))
+        try:
+            return stored(value, kind)
+        finally:
+            active.remove(id(value))
+
+    def stored(value: Any, kind: Any) -> bool:
         if kind in (list, tuple, set, frozenset):
-            return all(map(safe, value))
-        if kind in (dict, MappingProxyType):
-            return all(safe(k) and safe(v) for k, v in value.items())
+            return len(value) <= remaining and all(map(safe, value))
+        if kind is dict:
+            return len(value) <= remaining and all(safe(k) and safe(v) for k, v in value.items())
+        if kind is np.ndarray:
+            return (
+                not value.dtype.hasobject
+                and value.dtype.metadata is None
+                and (value.base is None or (type(value.base) is np.ndarray and safe(value.base)))
+            )
+        if kind is pd.DataFrame:
+            # Avoid accessors, extension columns, arbitrary labels and metadata copied by pandas.
+            return (
+                all(
+                    type(k) is str and k in ("_mgr", "_attrs", "_flags", "_item_cache")
+                    for k in vars(value)
+                )
+                and type(value._attrs) is dict
+                and not value._attrs
+                and type(value.index) is pd.RangeIndex
+                and type(value.columns) is pd.Index
+                and safe(value.index.name)
+                and safe(value.columns.name)
+                and any(
+                    type(value.columns._data) is t
+                    for t in (np.ndarray, pd.arrays.ArrowStringArray, pd.arrays.StringArray)
+                )
+                and len(value.columns) <= remaining
+                and all(type(k) is str for k in value.columns)
+                and all(safe(b.values) for b in value._mgr.blocks)
+            )
         module = kind.__module__
-        package = module.partition(".")[0]
-        if package in ("pandas", "polars", "pyarrow") or module == "numpy":
-            return True
+        if type(module) is not str or not (
+            module == "numpy" or module in _BOOSTERS or module.startswith(("cleverly.", "sklearn."))
+        ):
+            return False
+        source = sys.modules.get(module)
+        if (
+            source is None
+            or type(kind.__name__) is not str
+            or vars(source).get(kind.__name__) is not kind
+        ):
+            return False
+        if module == "numpy":
+            return issubclass(kind, np.generic) and not value.dtype.hasobject
         if module in _BOOSTERS:
-            source = sys.modules.get(module)
-            if source is None or not any(vars(source).get(n) is kind for n in _BOOSTERS[module]):
+            if kind.__name__ not in _BOOSTERS[module]:
                 return False
             # CatBoost stores a native handle alongside its Python parameters.
             native = sys.modules.get("catboost._catboost")
@@ -343,17 +394,21 @@ def _safe_inputs(*inputs: Any) -> bool:
                 )
                 for k, v in vars(value).items()
             )
-        if not module.startswith(("cleverly.", "sklearn.")):
+        # Read stored entries even for vector levels that refuse ordinary iteration.
+        if issubclass(kind, list) and not all(map(safe, list.__iter__(value))):
             return False
-        # DefaultLibrary is a list subclass. Its entries may include user learners. Read the
-        # stored entries: the levels of a vector treatment refuse every read of their own.
-        if isinstance(value, list):
-            return all(map(safe, list.__iter__(value)))
-        if isinstance(value, tuple):
-            return all(map(safe, tuple.__iter__(value)))
-        if dataclasses.is_dataclass(value):
-            return all(safe(getattr(value, f.name)) for f in dataclasses.fields(value))
-        return hasattr(value, "__dict__") and safe(vars(value))
+        if issubclass(kind, tuple):
+            return not kind.__dictoffset__ and all(map(safe, tuple.__iter__(value)))
+        if issubclass(kind, (dict, set, frozenset)) or not kind.__dictoffset__:
+            return False
+        state = object.__getattribute__(value, "__dict__")
+        if not safe(state):
+            return False
+        # An unset field can fall through to a descriptor. Accept only plain defaults.
+        return not dataclasses.is_dataclass(kind) or all(
+            f.name in state or safe(inspect.getattr_static(kind, f.name, object()))
+            for f in dataclasses.fields(kind)
+        )
 
     return all(map(safe, inputs))
 
@@ -370,9 +425,10 @@ def may_use_default(estimator: Any) -> bool:
     ``None`` may mean "the default library" or "not used"; the plan step tells them apart, and a
     record with nothing priced warns of nothing.
     """
-    return any(
+    parts = _parts(estimator)
+    return _safe_inputs(parts) and any(
         value is None or _holds_default(value)
-        for name, value in _walk(_parts(estimator))
+        for name, value in _walk(parts)
         if name.endswith("learner")
         # StructuralNestedMean falls back to outcome_learner for regression.
         and not (name == "regression_learner" and value is None)
@@ -449,6 +505,8 @@ def check(estimator: Any, plan: Callable[[], PlannedFits], *inputs: Any) -> Plan
     """
     from .learners import _cost
 
+    if not _safe_inputs(estimator if inputs else _parts(estimator), *inputs):
+        return None
     statement = getattr(estimator, "_cost_search_statement", None)
     record = None
     search_text = None
@@ -458,17 +516,13 @@ def check(estimator: Any, plan: Callable[[], PlannedFits], *inputs: Any) -> Plan
         record = _plan_quietly(plan)
         search_text = None if record is None else statement(record)
     serial = bool(getattr(type(estimator), "_cost_serial_work", False))
-    # Search and serial plans already run with an empty table. Reuse those
-    # records without probing learner hooks. Screen only an additional plan.
+    # Search and serial plans also run with an empty table.
     if not serial and not _cost.COSTS:
         _warn_cost(search_text)
         return record
     if not callable(statement):
-        if not serial:
-            if not _safe_inputs(estimator if inputs else _parts(estimator), *inputs):
-                return None
-            if not may_use_default(estimator):
-                return None
+        if not serial and not may_use_default(estimator):
+            return None
         record = _plan_quietly(plan)
     if record is None or (record.default_core_hours is None and record.serial_core_hours is None):
         _warn_cost(search_text)
@@ -498,9 +552,17 @@ def _warn_cost(text: str | None) -> None:
     _warnings.warn(text, CostWarning, stacklevel=_user_stacklevel(), record=False)
 
 
-def _replayable(value: Any) -> Any:
-    """``value``, or a list of its items when it is a one-pass iterator."""
-    return list(value) if isinstance(value, Iterator) else value
+@contextmanager
+def _optional_preview() -> Iterator[None]:
+    """Only automatic previews are optional. Keep check() strict for direct tests."""
+    from .exceptions import CostWarning
+
+    try:
+        yield
+    except CostWarning:
+        raise
+    except Exception:
+        return
 
 
 def cost_checked(plan_method: str = "_planned_fits") -> Callable[[F], F]:
@@ -522,12 +584,15 @@ def cost_checked(plan_method: str = "_planned_fits") -> Callable[[F], F]:
         def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
             if in_fit():
                 return fit(self, *args, **kwargs)
-            # The plan and the fit both read the arguments: a one-pass iterator, such as a
-            # generator of column names, is drawn once into a list so the fit still sees it.
-            args = tuple(_replayable(value) for value in args)
-            kwargs = {name: _replayable(value) for name, value in kwargs.items()}
             with marked():
-                check(self, lambda: getattr(self, plan_method)(*args, **kwargs), args, kwargs)
+                with _optional_preview():
+                    # A plan can assign scratch state (e.g. the Riesz memory budget).
+                    check(
+                        self,
+                        lambda: getattr(copy.copy(self), plan_method)(*args, **kwargs),
+                        args,
+                        kwargs,
+                    )
                 return fit(self, *args, **kwargs)
 
         return wrapper  # type: ignore[return-value]
@@ -603,11 +668,16 @@ def cost_checked_call(
             if in_fit():
                 return func(*args, **kwargs)
             with marked():
-                bound = signature.bind(*args, **kwargs)
-                bound.apply_defaults()
-                arguments = {k: v for k, v in bound.arguments.items() if k not in drop}
-                held = None if engine is None else arguments.get(engine)
-                check(_Defaults() if held is None else held, lambda: plan(**arguments), arguments)
+                if any(type(k) is not str for k in kwargs):
+                    return func(*args, **kwargs)
+                with _optional_preview():
+                    bound = signature.bind(*args, **kwargs)
+                    bound.apply_defaults()
+                    arguments = {k: v for k, v in bound.arguments.items() if k not in drop}
+                    held = None if engine is None else arguments.get(engine)
+                    check(
+                        _Defaults() if held is None else held, lambda: plan(**arguments), arguments
+                    )
                 return func(*args, **kwargs)
 
         return wrapper  # type: ignore[return-value]

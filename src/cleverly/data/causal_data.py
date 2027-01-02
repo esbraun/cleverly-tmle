@@ -42,7 +42,7 @@ clustered fold rule and refusal applies to them (:mod:`cleverly.data.replicates`
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal, NoReturn
 
@@ -742,6 +742,16 @@ class CausalData:
             _refuse_frame(data)
         frame = as_frame(data)
         columns = list(frame.columns)
+        # Validation and construction both read the names. Replay one-pass roles here,
+        # so a fit does not depend on the cost preview consuming them first.
+        if isinstance(treatment, Iterator):
+            treatment = list(treatment)
+        if isinstance(continuous_treatment, Iterator):
+            continuous_treatment = list(continuous_treatment)
+        if isinstance(treatment_covariates, Iterator):
+            treatment_covariates = list(treatment_covariates)
+        strata_names = tuple(_label_list(strata))
+        covariate_names = _label_list(covariates)
         _require_string_labels(
             [
                 outcome,
@@ -752,8 +762,8 @@ class CausalData:
                 intermediate,
                 treatment_delta,
                 source,
-                *_label_list(strata),
-                *_label_list(covariates),
+                *strata_names,
+                *covariate_names,
                 *_label_list(treatment_covariates),
                 *_label_list(continuous_treatment),
             ],
@@ -781,7 +791,6 @@ class CausalData:
             roles.update({f"replicate column {name!r}": name for name in replicates.columns})
             if replicates.strata is not None:
                 roles["replicate strata"] = replicates.strata
-        strata_names = tuple(_label_list(strata))
         absent_strata = [name for name in strata_names if name not in columns]
         if absent_strata:
             raise DataError(f"strata columns not found: {absent_strata}; available: {columns}")
@@ -809,7 +818,6 @@ class CausalData:
                     "no covariate columns left after assigning roles; pass covariates=[...]"
                 )
         else:
-            covariate_names = _label_list(covariates)
             overlap = claimed.intersection(covariate_names)
             if overlap:
                 raise DataError(

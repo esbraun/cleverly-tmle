@@ -212,6 +212,19 @@ def _fit(name: str) -> Any:
     ],
 )
 def test_learner_calls_and_results(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from cleverly import _cost_check
+
+    check = _cost_check.check
+    extra = []
+
+    def spy(*args, **kwargs):
+        before = len(_Hook.calls)
+        record = check(*args, **kwargs)
+        extra.extend(_Hook.calls[before:])
+        return record
+
+    monkeypatch.setattr(_cost_check, "check", spy)
+
     def run() -> Any:
         _Hook.calls.clear()
         with warnings.catch_warnings(record=True) as emitted:
@@ -233,6 +246,7 @@ def test_learner_calls_and_results(name: str, monkeypatch: pytest.MonkeyPatch) -
         patch.setattr(_cost, "COSTS", {})
         plain = run()
     checked = run()
+    assert not extra
     assert plain[1:5] == checked[1:5]
     np.testing.assert_equal(plain[5], checked[5])
     pd.testing.assert_frame_equal(plain[0], checked[0], check_exact=True)
@@ -393,3 +407,100 @@ def test_preview_and_fit_read_the_same_riesz_budget(monkeypatch: pytest.MonkeyPa
     _point(300).estimate(method)
     preview, fit = counts
     assert preview == fit
+
+
+def test_storage_only() -> None:
+    from dataclasses import dataclass, field
+    from types import MappingProxyType
+
+    from cleverly._cost_check import _safe_inputs, cost_checked
+
+    calls = []
+
+    class Meta(type):
+        def __eq__(self, other):
+            calls.append("comparison")
+            return False
+
+    class Unknown(metaclass=Meta):
+        pass
+
+    class Lazy(dict):
+        def items(self):
+            calls.append("items")
+            return super().items()
+
+    @dataclass
+    class Missing:
+        __module__ = "cleverly.data"
+        value: int = field(init=False)
+
+    class Deferred(Missing):
+        __module__ = "cleverly.data"
+        value = property(lambda self: calls.append("property"))
+
+    deep: Any = []
+    for _ in range(2000):
+        deep = [deep]
+    cycle = []
+    cycle.append(cycle)
+    for item in (
+        MappingProxyType(Lazy()),
+        Unknown(),
+        Deferred(),
+        Missing(),
+        deep,
+        cycle,
+        np.array([object()], dtype=object),
+        pd.DataFrame({"x": [object()]}),
+    ):
+        assert not _safe_inputs(item)
+    stream = iter([1])
+    identity = cost_checked()(lambda engine, data: data)
+    assert identity(TMLE(treatment_learner=logistic_regression()), stream) is stream
+    assert not calls
+
+
+def test_preview_fault_is_local(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = []
+
+    def broken(self, *args, **kwargs):
+        self.preview_only = True
+        seen.append(True)
+        raise RuntimeError("preview")
+
+    monkeypatch.setattr(TMLE, "_planned_fits", broken)
+    result = TMLE(
+        outcome_learner=LinearRegression(),
+        treatment_learner=logistic_regression(),
+        n_folds=5,
+        random_state=0,
+        q_bounds=point.BOUNDS,
+    ).fit(point._linear_frame(), **point.COLUMNS)
+    assert seen
+    assert not hasattr(result.single().estimator, "preview_only")
+
+
+def test_frame_metadata_is_not_copied_by_preview() -> None:
+    from cleverly._cost_check import _safe_inputs
+
+    frame = point._linear_frame()
+    frame.attrs["hook"] = _Hook()
+    assert not _safe_inputs(frame)
+
+
+def test_one_pass_columns() -> None:
+    from cleverly._cost_check import marked
+
+    engine = TMLE(
+        outcome_learner=LinearRegression(),
+        treatment_learner=logistic_regression(),
+        random_state=0,
+        n_folds=5,
+        q_bounds=point.BOUNDS,
+    )
+    columns = dict(point.COLUMNS, covariates=iter(point.COVARIATES))
+    with marked():
+        plain = engine.fit(point._linear_frame(), **columns)
+    checked = engine.fit(point._linear_frame(), **point.COLUMNS)
+    pd.testing.assert_frame_equal(plain.to_frame(), checked.to_frame(), check_exact=True)
