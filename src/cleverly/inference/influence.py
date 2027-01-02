@@ -2542,16 +2542,16 @@ class ParameterEstimate:
         ``"gaussian"`` outcome, or one with :attr:`skew_interval`, :attr:`ci` is the
         skew-widened t interval (:func:`~cleverly.inference.skew_widened_ci`).
     components : tuple of ParameterEstimate or None
-        The two bounded means ``(minuend, subtrahend)`` of one fit that a bounded difference
-        is the difference of, when its builder records them, and ``None`` otherwise. A
-        longitudinal contrast keeps each copy's own sparse-history label, including on
+        The two unscaled risks ``(minuend, subtrahend)`` of one fit, or ``None`` when the
+        builder records no pair. For a spacing ``d`` (ordinarily 1),
+        ``psi = d * (first.psi - second.psi)`` and ``IC = d * (IC_first - IC_second)``.
+        A longitudinal contrast keeps each copy's own sparse-history label, including on
         replay. An eligible difference uses its own skew-widened t for shared rows or
         correlation above 0.3, except when the policies agree throughout. Otherwise
         correlated MOVER combines the means'
         logit-scale intervals (:func:`~cleverly.inference.mover_ci`), with the correlation
         implied by the three variances (:func:`~cleverly.inference.implied_correlation`).
-        A builder records them only where the difference's influence curve is the difference
-        of the two means' curves, which makes that correlation exact.
+        The correlation uses all three variances in risk units.
         With several treatment decisions and no constant level, the difference adds variance for
         hidden outcomes only when it raises the reported standard error by a factor above
         1.3. A qualifying pair with a constant level takes the full amount. A raised
@@ -2914,6 +2914,10 @@ class ParameterEstimate:
     # A hint for forest labels when a custom function has no declared scale. A saved estimate
     # records it only when it is set. It has no effect on inference.
     _unspecified_contrast: bool = field(default=False, kw_only=True, compare=False, repr=False)
+    #: The difference is this many times ``components[0] - components[1]``.
+    _unit: float = field(default=1.0, kw_only=True, repr=False)
+    #: The default variance of the difference before the multiplication by ``_unit``.
+    _unit_variance: float | None = field(default=None, kw_only=True, compare=False, repr=False)
 
     def __getstate__(self) -> dict[str, Any]:
         """Omit empty incidence records and the unset plot hint."""
@@ -3348,7 +3352,11 @@ class ParameterEstimate:
             object.__setattr__(self, "acceleration", 0.0)
 
     def _assemble_difference(self) -> float | None:
-        if self.components is None or self.scale != "difference" or self.bounds != (-1.0, 1.0):
+        if (
+            self.components is None
+            or self.scale != "difference"
+            or self.bounds != (-self._unit, self._unit)
+        ):
             return None
         if not self.supplies_inference:
             return None
@@ -3382,6 +3390,7 @@ class ParameterEstimate:
                 if self._level_loss is not None
                 else hidden_variance(one, zero, self.alpha)
             )
+            bound *= self._unit**2
             if self._level_loss is not None and (not np.isfinite(bound) or bound < 0):
                 return None
             self._apply_bound(bound)
@@ -3595,7 +3604,7 @@ class ParameterEstimate:
         if arms is None:
             return None
         one, zero = (arm._record for arm in arms)
-        variance = self._default_variance()
+        variance = self._risk_variance()
         first, second = self._arm_variance(arms[0]), self._arm_variance(arms[1])
         if one is not None and zero is not None:
             if one.identical(zero):
@@ -3610,11 +3619,11 @@ class ParameterEstimate:
     def _difference_arms(self) -> tuple[ParameterEstimate, ParameterEstimate] | None:
         """The two means eligible for an asymmetric difference interval, if any.
 
-        A bounded unclustered difference (:attr:`bounds` ``(-1, 1)``, the ``"difference"`` scale, no
-        transform, no t reference and no :attr:`curve_t_reference`, whose difference reads the
-        identity t as a stored difference does) with :attr:`components` whose two means each take
+        An unclustered difference with bounds ``(-d, d)`` for spacing ``d``, scale
+        ``"difference"``, no transform, no t reference and no :attr:`curve_t_reference`,
+        with :attr:`components` whose two means each take
         the range-logit interval, lie inside ``(0, 1)``, show their interval, and differ by
-        :attr:`psi` (to ``1e-9``). Anything else, including a copy whose components no longer match
+        ``psi / d`` (to ``1e-9``). Anything else, including a copy whose components no longer match
         it, keeps the identity interval.
         """
         parts = self._private_arms()
@@ -3622,7 +3631,7 @@ class ParameterEstimate:
             parts is None
             or self.transform is not None
             or self.scale != "difference"
-            or self.bounds != (-1.0, 1.0)
+            or self.bounds != (-self._unit, self._unit)
             or self.n_clusters < self.n
             or self.reference_df is not None
             or self.curve_t_reference
@@ -3638,7 +3647,7 @@ class ParameterEstimate:
                 or not (np.isfinite(arm.variance) and arm.variance > 0.0)
             ):
                 return None
-        if not abs(self.psi - (minuend.psi - subtrahend.psi)) <= 1e-9:
+        if not abs(self.psi / self._unit - (minuend.psi - subtrahend.psi)) <= 1e-9:
             return None
         return minuend, subtrahend
 
@@ -3736,7 +3745,7 @@ class ParameterEstimate:
             for arm in arms
         ]
         correlation = implied_correlation(
-            self._default_variance(),
+            self._risk_variance(),
             self._arm_variance(minuend),
             self._arm_variance(subtrahend),
         )
@@ -3745,7 +3754,9 @@ class ParameterEstimate:
         low, high = mover_ci(
             float(minuend.psi), limits[0], float(subtrahend.psi), limits[1], correlation=correlation
         )
-        return self._policy_union(low - margin, high + margin, alpha, margin)
+        return self._policy_union(
+            self._unit * low - margin, self._unit * high + margin, alpha, margin
+        )
 
     def _arm_variance(self, arm: ParameterEstimate) -> float:
         """A MOVER mean's variance, times this estimate's leverage multiplier when it has one.
@@ -3807,6 +3818,18 @@ class ParameterEstimate:
             return float(self.policy.influence_variance)
         return float(self.variance)
 
+    def _risk_variance(self) -> float:
+        """:meth:`_default_variance` in units of the two risks.
+
+        Rounding in the scaled variance must not move a correlation across the MOVER limit,
+        so the variance read before the multiplication is used while it is still this one's.
+        """
+        variance = self._default_variance() / self._unit**2
+        kept = self._unit_variance
+        if kept is not None and abs(variance - kept) <= 1e-12 * kept:
+            return kept
+        return variance
+
     def _default_std_error(self) -> float:
         """The square root of :meth:`_default_variance`, ``nan`` when it is not usable."""
         variance = self._default_variance() + (self._added if self.supplies_inference else 0.0)
@@ -3846,7 +3869,7 @@ class ParameterEstimate:
                     halves.append((arm.psi - low, high - arm.psi))
                 (down_1, up_1), (down_0, up_0) = halves
                 r = implied_correlation(
-                    self._default_variance(),
+                    self._risk_variance(),
                     self._arm_variance(arms[0]),
                     self._arm_variance(arms[1]),
                 )
@@ -3854,8 +3877,8 @@ class ParameterEstimate:
                 upper = up_1**2 + down_0**2 - 2.0 * r * up_1 * down_0
                 return self._policy_grid(
                     z,
-                    self.inference_value - np.sqrt(np.maximum(lower, 0.0)) - margin,
-                    self.inference_value + np.sqrt(np.maximum(upper, 0.0)) + margin,
+                    self.inference_value - self._unit * np.sqrt(np.maximum(lower, 0.0)) - margin,
+                    self.inference_value + self._unit * np.sqrt(np.maximum(upper, 0.0)) + margin,
                     margin,
                 )
             reference = self._skew_reference()
@@ -5410,12 +5433,13 @@ def with_components(
     *,
     tolerance: float = 1e-9,
 ) -> ParameterEstimate:
-    """Record the two bounded means a bounded difference is the difference of.
+    """Record the unscaled risks behind a bounded difference.
 
-    The components are recorded only when the difference is ``minuend - subtrahend`` in its
-    estimate and in its influence curve, to ``tolerance`` relative to the largest curve term,
-    on the same rows, clusters and covariance rule, and when the difference has
-    :attr:`~ParameterEstimate.bounds` ``(-1, 1)`` and both means ``(0, 1)``. That curve identity
+    For spacing ``d`` (ordinarily 1), require ``psi = d * (minuend.psi - subtrahend.psi)``
+    and ``IC = d * (IC_minuend - IC_subtrahend)``. The checks apply ``tolerance`` in risk
+    units, relative to the largest curve term for the curve. Both risks must use the same
+    rows, clusters and covariance rule as the difference, with bounds ``(0, 1)`` for each
+    risk and ``(-d, d)`` for the difference. That curve identity
     makes the correlation that :func:`~cleverly.inference.implied_correlation` reads from the
     three variances exact. Recording the arms recomputes the bound for hidden variance
     and decides whether to add it and flag the difference.
@@ -5488,8 +5512,9 @@ def _matches_difference(
     subtrahend: ParameterEstimate,
     tolerance: float = 1e-9,
 ) -> bool:
+    unit = difference._unit
     if (
-        difference.bounds != (-1.0, 1.0)
+        difference.bounds != (-unit, unit)
         or minuend.bounds != (0.0, 1.0)
         or subtrahend.bounds != (0.0, 1.0)
         or not (difference.n == minuend.n == subtrahend.n)
@@ -5497,14 +5522,14 @@ def _matches_difference(
         or not (difference.covariance_rule == minuend.covariance_rule == subtrahend.covariance_rule)
     ):
         return False
-    curve = np.asarray(difference.influence_curve, dtype=float).reshape(-1)
+    curve = np.asarray(difference.influence_curve, dtype=float).reshape(-1) / unit
     one = np.asarray(minuend.influence_curve, dtype=float).reshape(-1)
     zero = np.asarray(subtrahend.influence_curve, dtype=float).reshape(-1)
     if not (curve.shape == one.shape == zero.shape) or curve.size == 0:
         return False
     scale = max(1.0, float(np.max(np.abs(one))), float(np.max(np.abs(zero))))
     return bool(
-        abs(difference.psi - (minuend.psi - subtrahend.psi)) <= tolerance
+        abs(difference.psi / unit - (minuend.psi - subtrahend.psi)) <= tolerance
         and float(np.max(np.abs(curve - (one - zero)))) <= tolerance * scale
     )
 
@@ -5616,7 +5641,7 @@ def interval_reference(
     variance rule, since a ``"policy_weighted"`` record describes the estimate's own spread
     only. ``influence_curve``, when given, replaces the curve the skew-widened rule reads its
     degrees of freedom and acceleration from. Under correlated MOVER the end point needs the
-    two means it is the difference of. Pass them as ``components``; without them, each side
+    two unscaled risks. Pass them as ``components``. Without them, each side
     keeps the multiple of the standard error that the estimate's own MOVER interval spans on
     that side.
 
@@ -5644,7 +5669,7 @@ def interval_reference(
     influence_curve : ndarray or None, default=None
         The end point's influence curve.
     components : tuple of ParameterEstimate or None, default=None
-        The two bounded means of a difference. A skew-widened difference keeps its rule.
+        The unscaled risks. Their difference times the fitted spacing gives the end point.
     margin : float, default=0.0
         What each side adds to its half-width on the inference scale, such as the score a
         stopping rule leaves.

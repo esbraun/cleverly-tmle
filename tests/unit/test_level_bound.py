@@ -218,6 +218,32 @@ def test_level_pair_event():
         assert e._added >= v > 0
         assert r.ratio(*names[::-1], kind=kind)._added == pytest.approx(e._added)
 
+    # A spacing scales the returned interval and its hidden variance, and changes no decision.
+    from cleverly.inference.results import linear_functional
+    from tests.unit.test_restricted_mean_estimand import _same_units
+
+    def gain(weight, order=names, estimates=r.estimates):
+        return linear_functional(
+            estimates,
+            {order[0]: weight, order[1]: -weight},
+            n=top.n,
+            name="gain",
+            scale="difference",
+            support_kind="restricted_mean_difference",
+            own_target=True,
+        )
+
+    alone = {name: r[name] for name in names}
+    for estimates in (r.estimates, alone):
+        unit = gain(1.0, estimates=estimates)
+        assert unit._restored and unit._added > 0
+        for weight in (7.0, 1 / 7, 365.25):
+            scaled = gain(weight, estimates=estimates)
+            assert scaled._restored
+            _same_units(unit, scaled, weight)
+    for weight in (1.0, 7.0):
+        assert not gain(-weight).supplies_inference
+
 
 def test_level_pair_overlap():
     """Neither plan's scored set contains the other. The common prefix changes the weights."""
