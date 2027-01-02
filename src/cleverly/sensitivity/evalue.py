@@ -299,6 +299,10 @@ class EValue:
     truncated_bound : float or None
         The converted lower bound before truncation, when the report truncated one.
         ``None`` when :attr:`risk_ratio_ci` reports the conversion unchanged.
+    cautions : tuple of Caution
+        What may make :attr:`risk_ratio_ci` misleading, and with it :attr:`limit`.
+    assumptions : tuple of str
+        What :attr:`risk_ratio_ci` assumes.
     support : Support
         The support of the source estimate, combined with the derived ratio's when the
         row derives one. An E-value built outside a classified fit is experimental.

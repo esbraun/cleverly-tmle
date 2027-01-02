@@ -461,6 +461,10 @@ class SimultaneousBands:
     draw_critical_values : tuple of float
         On a repeated longitudinal fit, the critical value of each draw of the
         cross-fitting split, whose median is :attr:`critical_value`. Empty otherwise.
+    cautions : tuple of Caution, default=()
+        What may make the joint band misleading.
+    assumptions : tuple of str, default=()
+        What the joint band assumes.
     support : Support, default=UNCLASSIFIED
         What the package states about the evidence for the joint band. A direct call to
         :func:`simultaneous_bands` or :func:`median_bands` leaves the study unclassified

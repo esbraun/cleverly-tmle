@@ -1031,6 +1031,10 @@ class TargetingCurve:
         The fluctuation's basis: ``columns`` (weight columns), ``rank`` (basis directions),
         ``out_of_span`` (the largest relative component of a column outside the basis) and
         ``score_norm`` (the largest score equation after targeting).
+    cautions : tuple of Caution
+        What may make the curve's intervals or its band misleading.
+    assumptions : tuple of str
+        What the curve's intervals and its band assume.
     evaluation : TargetingEvaluation
         The evaluation rows the draws read.
     fit : TMLEResult

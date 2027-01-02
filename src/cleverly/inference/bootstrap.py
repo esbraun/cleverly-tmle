@@ -207,6 +207,10 @@ class BootstrapResult:
         no positive weight. If all refits fail and this count is positive, the original
         estimate and analytic interval stand and :attr:`withheld_reason` explains why
         there is no bootstrap interval.
+    cautions : dict of str to tuple of Caution, default={}
+        What may make each estimand's percentile interval misleading, by estimand alias.
+    assumptions : dict of str to tuple of str, default={}
+        What each estimand's percentile interval assumes, by estimand alias.
     _first_success : frozenset of str or None, default=None
         Original band candidates before padding missing percentile targets.
     _marks : dict, optional
