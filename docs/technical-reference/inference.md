@@ -197,8 +197,8 @@ probability. Add the two signed residual terms before squaring them for variance
 For the binary population attributable fraction at zero tilt, let $B$ be the
 reference risk and $O$ the natural risk. The estimate is $1-B/O$. A small
 change in $O$ near zero can have a much larger effect than its derivative
-suggests. Independent rows get the following additional check. Clustered
-fits, replicate weights and $t$ references keep their own rules.
+suggests. The following check uses the two fitted means. For clustered
+data, use the independent units and additional noise calculation below.
 
 For each arm, keep the existing orders by residual coefficient, raw weight
 and initial prediction in both directions. Consider prefixes ending at whole
@@ -233,10 +233,128 @@ can give a very low lower limit. The interval offers no protection at a pole.
 The [coverage study and exploratory examples](policy-ratio-interval.md)
 describe what remains uncertain.
 
-At nonzero [missingness tilts](validation-methods.md#targeted-missingness-tilt)
+For eligible independent rows at nonzero
+[missingness tilts](validation-methods.md#targeted-missingness-tilt),
 both PAR and PAF use separate targeted response probabilities when replacing
 risks. PAR remains defined at zero natural risk. A missing or unanimous group
 can widen an interval that was previously shown or restore a missing interval.
+
+### Independent attributable intervals
+
+An empty prefix can shift both fitted risks while sampling error acts
+in the same direction. For independent binary PAR and PAF with two
+targeted fits, use the following allowance when the weighted surfaces
+recover the fitted means. An empty prefix has no observed follower with
+positive mass. An observed zero counts. A larger group with both outcomes
+can contain an empty prefix.
+
+Try a common endpoint of zero or one across folds. At either endpoint the
+tilted risk equals the endpoint. For PAR use the signed change
+$(O'-B')-(O-B)$, including when $O'=0$. For PAF use the fraction change
+and denominator check above. Let $d$ be the absolute average signed
+change across $k$ folds. Use $k=1$ in sample and for stacked fitting.
+
+Let $I_i,N_i$ be the weighted reference and natural influence curves
+divided by the size of the local fit. For a row in fold $f$, use
+$(N_i-I_i)/k$ for PAR and $(-I_i/O_f+B_f N_i/O_f^2)/k$ for PAF.
+The norm $S$ of these coefficients uses every row, preserving covariance
+within each person. Compute $S'$ with the same curves and the moved means.
+For PAR, $S'=S$.
+
+With normal quantile $z$, include the larger of $d^2$ and
+$(d+zS')^2-(zS)^2$ in the candidates for squared reach. Ignore a
+nonfinite extra term. Keep the linear and tilted endpoint bounds and the
+existing calculation for groups with responses. Take the largest reach
+per arm, divide by $z$, square and subtract the signed residual variance
+credit once. Sum positive deficits and take the node credit once.
+
+For fixed arms and folds, bounded weights and slopes, fold mass of order
+$n$, empty mass uniformly $O_p(\log n)$ and curve norms $O_p(n^{-1/2})$,
+the added squared reach is $o_p(1/n)$ away from zero natural risk.
+This sensitivity allowance gives no coverage guarantee for a selected
+prefix. Check widths and both tails under plausible response patterns
+and your own fitted models. Groups with disagreeing outcomes can still
+give narrow intervals.
+
+### Clustered attributable intervals
+
+For binary point TMLE with both substitution estimates, the population is
+weighted by row. Assume independent sampled clusters, no interference,
+consistency, exchangeability for the reference treatment, response independent
+of the outcome given treatment and covariates, positivity and fixed weights.
+
+For arm $a$, write $H$ for the reference indicator, $G$ for its fitted
+treatment probability and $P$ for its response probability. With derivatives
+$b,c$ above, each row contributes mass $M=w|bH+cG|$. Use positive masses.
+Rank by the absolute sum of the two residual coefficients, by mass divided by
+the raw observation chance (use one when $G=0$), and by prediction in both
+directions. Keep ties together. A zero raw chance gives infinite priority.
+
+Count distinct responding units among followers in each prefix. Use replicate
+groups when supplied, then cluster IDs, otherwise rows. A cluster showing both
+outcomes breaks agreement. With common opposite risk $x$, agreement at a
+specified endpoint in a fixed group of $m$ independent units has probability
+at most $(1-x)^m$, even for exact copies within a cluster. This motivates
+$q$ above, with $q=1$ for an empty group. Selection of the group and unequal
+risks preclude an exact coverage claim.
+
+For both targets, keep the largest $q\sum_{cut}M/\sum w$ as a minimum
+reach. With responders, PAR uses only this bound. PAF also considers the
+absolute signed-average change in the fraction described above.
+
+On a cut with no responders, replace risks at each endpoint, 0 and 1,
+using the same endpoint across folds. Allow sampling error to act in the
+same direction as the displacement. For each of $k$ folds, sum the
+reference and natural curves within unit $j$ and divide by that fold's
+row count to obtain $I_{jf},N_{jf}$. A pooled solve has one fold.
+Use the normal quantile $z$ even under a $t$ reference.
+
+For PAR, also consider squared reach $(d+zs)^2-(zs)^2$, where
+
+$$
+d=\left|\frac1k\sum_f [(O'_f-B'_f)-(O_f-B_f)]\right|,\qquad
+s^2=\sum_j\left[\frac1k\sum_f(N_{jf}-I_{jf})\right]^2.
+$$
+
+Average signed changes before taking the absolute value. The difference
+has the same slopes at either endpoint, including at zero natural risk.
+
+For PAF use the fraction's change $d$ and also consider squared reach
+$(d+zs')^2-(zs)^2$, where
+
+$$
+s^2=\sum_j\left[\frac1k\sum_f
+(-I_{jf}/O_f+B_f N_{jf}/O_f^2)\right]^2.
+$$
+
+Use the moved means with the same curves for $s'$. A nonfinite extra
+reach contributes nothing.
+
+Divide each arm's largest squared reach by $z^2$. Credit all responding
+followers of that arm once, including those outside the cut. Combine their
+signed weighted residual contributions from the two solves, divide by total
+weight, sum within unit, then square and sum over units. Sum positive deficits
+over arms and subtract the existing node contribution once, keeping the
+positive part. Add this amount to the variance for the interval and test.
+
+The curve, reference distribution, degrees of freedom and eligibility stay
+fixed. Combine independent strata with squared weights after local credit.
+Apply the adjustment within each split before the usual median calculation.
+
+With $C$ independent units, suppose fold weight is of order $C$, slopes
+are bounded, natural risks stay above zero and the usual curve and design
+central limit conditions hold. If cut weights are uniformly $O_p(m+\log C)$
+and weighted deviations of the replaced surfaces from agreeing endpoints
+are $o_p(\sqrt C)$, the addition is $o_p(1/C)$ since $mq$ is bounded.
+These conditions require more than missingness at random. There is no
+guarantee for a fixed small number of clusters.
+
+The grouped adjustment excludes generic functions of means, one-step
+estimates, fits without both policy records and bootstrap resampling.
+At zero tilt each split reuses its grouped interval record. At nonzero tilt,
+clustered and replicate fits receive neither attributable allowance.
+
+### Policy differences across decisions
 
 At each decision, split each treatment level by the sign of the difference in
 policy probabilities. Weight each absolute gap by the observation weight and
@@ -333,6 +451,81 @@ For continuous treatment only follower cuts are available, so empty groups are
 invisible. Fewer than about 25 distinguishing rows can give unreliable limits.
 So can frequent binding of the treatment bound, even with a supplement.
 The limits can extend beyond $(-1,1)$.
+
+### Binary risks with missing outcomes
+
+A group can have substantial weight under treatment even if almost nobody in
+it has a recorded outcome. For one discrete treatment and a binary outcome
+with missing values, TMLE checks fixed arm and regime means, differences,
+risk ratios and odds ratios. This includes disjoint arms and either ratio
+orientation against the natural course. The natural mean alone, PAR, PAF,
+learned rules and nonzero sensitivity tilts retain their own rules.
+
+For each treatment level let $H,J$ be the two policy probabilities and
+$s,t$ the derivatives of the reported function on its inference scale.
+An absent second term is zero. Keep positive mass $M=w|sH+tJ|$ with
+normalized evaluation weights $w$. Order rows separately by decreasing
+absolute residual coefficient, decreasing mass divided by the raw joint
+probability, and increasing and decreasing initial outcome predictions.
+
+A zero raw probability comes first. Keep ties together. A low prediction
+prefix tests zeros, a high one tests ones, and the other two test either.
+A group with both outcomes among a few responders receives no extra
+allowance from that cut and can still miss.
+
+Count distinct responding units in each prefix. With $m>0$ and only zeros
+try risk $1-(\alpha/2)^{1/m}$, and with only ones try its complement.
+With no responders try both zero and one. Subtract the targeted contribution
+on the prefix from each mean and add the trial risk times its policy mass.
+
+For the natural course use fitted treatment chances for ordering and actual
+treatment received for replacement, including rows with missing outcomes.
+Use each solve's own predictions. A change that takes a log argument within
+eight units of floating-point precision of zero is skipped. The odds ratio
+also checks the complement. A finite interval can therefore omit an
+unbounded change.
+
+For each direction let $D$ be the absolute change on the inference scale.
+Average signed changes across validation folds for a fold average. For a
+ratio of reported averages, average the risks before applying the link.
+For means and differences keep at least the squared product of the
+replacement probability of the opposite outcome and the total prefix mass.
+
+Let $S,S'$ be the root sums of squares of unit contributions with the
+original and moved gradients. Freeze the component curves. Combine them
+with signed slopes and sum within clusters across folds before squaring.
+Use the weights already in the curves and omit variance corrections and
+node allowances. For a difference or a linear mean use the absolute linear
+move and $S'=S$.
+
+For a range-logit mean changing from $x$ to $x'$, average risks across
+folds first. On an empty prefix use
+$D=x(1-x)|\operatorname{logit}(x')-\operatorname{logit}(x)|$ and
+$S'=S x(1-x)/[x'(1-x')]$. If the original mean is at a boundary or
+the moved risk fails the logit guard in any fold, use the linear move
+and $S'=S$. With responders keep the larger of the linear move and
+the valid rescaled logit move.
+
+An empty prefix can put the truth at the endpoint. Allow for sampling
+noise beyond that endpoint. With normal critical value $z$, the squared
+reach is $(D+zS')^2-z^2S^2$ for every empty prefix. The subtraction
+removes the noise already counted. With responders use $D^2$ for means
+and differences and $D^2+z^2\max(0,S'^2-S^2)$ for ratios.
+
+For each level divide the largest
+squared reach by $z^2$, subtract the sum of squared unit totals of the
+combined signed residual contributions of all followers, and keep the
+positive part. Sum over levels. Deduct any variance already assigned to
+boundary nodes and keep the larger of this allowance and the existing one.
+The [constant-level check](#a-difference-with-a-constant-treatment-level)
+runs first. If it restores a difference or ratio, the missing-outcome
+allowance can widen that interval. It cannot restore a withheld interval.
+
+Each split uses its own allowance before median pooling. When the allowance
+increases, the MOVER interval also includes the normal interval at the
+revised standard error. Its test inverts the union. Selection of the group
+and estimation of its risks prevent a finite-sample coverage guarantee.
+See [observed widths and misses](policy-ratio-interval.md#missing-outcomes-in-point-estimates).
 
 ### The flag for several treatment decisions
 
@@ -2374,6 +2567,15 @@ A [sum of longitudinal incidences](longitudinal-tmle.md#when-every-follower-has-
 can take `constant_node_plugin` even if every cause supplies inference. The point, curve
 and diagnostic spread remain available. The decision uses the reported function's slopes
 before any change of inference scale.
+
+For an SDR or IPSI [survival projection](longitudinal-tmle.md#a-node-with-no-event),
+a coefficient that uses a regression fixed at either endpoint takes `constant_node_plugin`
+unless another withholding reason takes precedence. The optional `event_free_visits`
+column records both endpoints. A target of one before the horizon can come from a later
+visit at which everyone still following the plan had the event.
+The estimate keeps its variance and diagnostic reference. Read `plugin_std_err`,
+`plugin_interval_lower` and `plugin_interval_upper` as diagnostics only. The exception
+for an adjusted pair of means cannot restore a coefficient interval.
 
 A parameter status can sit beside the fit status on some estimates.
 `cleverly._inference_status.PARAMETER_STATUSES` lists them. A longitudinal fit outside the reach of the boundary-node supplement stamps

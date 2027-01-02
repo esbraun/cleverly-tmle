@@ -289,6 +289,11 @@ and never replaces a cached model report with a skipped check.
 
 ### Save a fit over time
 
+For [SDR and IPSI survival models](inference.md#when-a-working-model-uses-a-visit-with-only-one-outcome),
+the saved coefficient retains the plan, horizon,
+visit and any named cause behind a withheld interval. Look for `event_free_visits`
+in `result.to_frame()` after loading.
+
 `result.save()` and `cleverly.load()` carry a longitudinal result through a round trip. The
 artifact keeps the folds, the fitted mechanisms, the sequential steps, the targeting state, the
 causal metadata, and the truncation replay recipe. It keeps the plan that the fit used. A result

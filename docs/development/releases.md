@@ -61,6 +61,15 @@ records or dose support counts. Weighted estimates, intervals and warnings can c
 A [dose-response curve](../technical-reference/dose-response.md#the-estimator) now requires
 at least 20 distinct doses and an interval inside the range among rows with positive weight.
 
+`SDR` and `IPSI` survival working models now withhold a coefficient's interval when the
+coefficient uses a visit where the regression saw only zeros or only ones. The estimate
+stays the same. The `event_free_visits` column
+[names the plan and visit](../user-guide/inference.md#when-a-working-model-uses-a-visit-with-only-one-outcome).
+
+`ParametricGFormula` now fits a plan that changes the odds of treatment at one visit and
+follows a stochastic or modified treatment policy at another. Previously such a
+[plan](../technical-reference/parametric-gformula.md) stopped with an error.
+
 Changing a time grid from weeks to days now scales both limits of a
 [restricted mean difference](../technical-reference/longitudinal-tmle.md#restricted-means-declared-on-the-estimand)
 by seven even when only one risk per plan enters the difference. Previously the change
@@ -88,16 +97,42 @@ point estimate stays the same. Refit saved analyses to obtain them. A small grou
 both outcomes among very few responders gets no extra width, so its interval can be far too
 short.
 
+With `delta=`, TMLE now widens the interval of a binary risk, risk difference, risk ratio or odds
+ratio when a group has few or no observed outcomes. Point estimates stay the same. With about
+two responders in a group the old 95% interval covered 34% to 51% and the new one more than 99%.
+With poor overlap a typical interval of a risk difference is 1.5 times as wide. The interval of the risk of one arm
+can still be too narrow: in a setting where a small group had a high risk, the 95% interval of the
+treated risk covered only 89.6%, and 88.4% when nobody in that group responded. Most misses lay
+below the truth. A separate study is investigating this shortfall. A wrong response model can
+still leave any of these intervals far too narrow. See the
+[coverage study](../technical-reference/policy-ratio-interval.md#coverage-study).
+
 For binary outcomes, [missingness tilts](../technical-reference/validation-methods.md#targeted-missingness-tilt)
 now give limits for attributable risk and fraction where the table used to say
 “Missing limits”. Points stay fixed. Existing intervals can widen by more than
 10%. With weak overlap an interval can still miss even with both outcomes observed.
+
+For independent rows, intervals of binary attributable risks and fractions now also allow for
+sampling error when nobody in a group has an observed outcome. In one
+setting coverage of such samples rose from 84% to 96% for the risk and from 87% to 94% for the
+fraction, and the median fraction interval is 1.2 times as wide. See the
+[evidence](../technical-reference/evidence.md#where-the-repeated-sampling-evidence-lives).
 
 The fast longitudinal bootstrap now works when a panel has fewer than ten distinct
 rows, as can happen with a binary covariate, treatment and outcome. The panel still
 needs at least ten observations. With a continuous outcome it no longer drops a draw only
 because the draw has fewer than ten distinct rows, which could change the bootstrap
 interval of a small panel.
+
+For clustered data, [intervals of binary attributable risks and
+fractions](../technical-reference/inference.md#clustered-attributable-intervals) now widen when few
+clusters in a treatment and covariate group have an observed outcome. When no cluster does, they also
+allow for the sampling error of the other rows. Point estimates stay the same. With poor overlap a typical interval is about 1.3 times as wide, and with few responding
+clusters it can be several times as wide. Refit saved analyses for the new limits. A small group that
+shows both outcomes rarely gets extra width. In one setting the intervals of such samples covered only
+67.7% for the risk and 68.0% for the fraction. Check response counts by treatment and covariate
+group even when the interval is marked supported. See the
+[results](../technical-reference/evidence.md#clustered-attributable-effects).
 
 Estimates that use a treatment arm with a single observed outcome now lose their interval
 for costs as well as yes/no outcomes. This includes a constant final outcome among a
