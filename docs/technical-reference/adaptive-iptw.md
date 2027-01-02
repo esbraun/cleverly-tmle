@@ -97,6 +97,24 @@ in this order.
 A fit computes both forms. `result.extra["adaptive_iptw"]` records the other form, the untargeted
 Horvitz-Thompson value, the tilt steps, the rounds and the stop reason.
 
+**Changing the zero of a continuous outcome.** Adding a constant to every outcome
+leaves the causal ATE unchanged but can move the targeted estimate and its interval.
+Even if each arm's reduced prediction increases by 7 when you add 7, the tilt
+direction changes from $Q_r/g$ to $Q_r/g + 7/g$. Solving that score does not
+force each arm's inverse weights to sum to the same total.
+
+In one simulated sample of 600 people with declared treatment probabilities and a
+true ATE of 1, adding 7 moved the estimate from 1.1533 (95% interval 0.8333 to
+1.4718) to 1.1434 (0.8170 to 1.4663). Both fits converged. In simulations with
+declared probabilities, the change was typically about 0.05 standard errors and
+reached about a third of a standard error in small samples. The estimate can also
+move with fitted treatment probabilities.
+
+Choose and report the outcome origin before fitting and keep it fixed when
+comparing results. If the ATE estimate must stay the same when you add a constant,
+use `form="one_step"`. This works provided each arm's reduced regression shifts
+its predictions by the same constant.
+
 Contrasts, ratios, `ey_obs`, `par` and `paf` come from the shipped target machinery over the arm
 means. A Horvitz-Thompson mean is not a substitution estimator. A binary-outcome mean can leave
 $(0, 1)$.

@@ -148,7 +148,11 @@ behavior. This includes these checks:
 - artifact hashes, schemas, provenance, generated claims, and verdict recomputation;
 - documentation parsing, links, and executable examples;
 - coverage of every estimator by the capability sweep (`tests/unit/test_sweep_coverage.py`)
-  and by the plot result matrix (`tests/unit/test_plotting_result_matrix.py`).
+  and by the plot result matrix (`tests/unit/test_plotting_result_matrix.py`);
+- invariance of every estimator (`tests/unit/test_estimator_invariances.py`): the same data in
+  other units, another row order, other arm names, or with added rows of weight 0 must give the
+  same result. A known exception is a strict expected failure that names the row that owns it, so
+  the repair of that row also deletes the exception.
 
 Use `tests.conftest.FAST_KWARGS` and explicit parametric learners for estimator tests. Use a
 flexible learner only when flexible learning is the subject.
