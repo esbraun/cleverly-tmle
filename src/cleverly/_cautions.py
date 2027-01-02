@@ -368,7 +368,7 @@ def _advice(c: Caution) -> str:
     return CODES[c.code][2]
 
 
-def _description(c: Caution, place: str, n: int | None = None) -> str:
+def _description(c: Caution, place: str) -> str:
     where, count, line = _public(c.where), c.count, c.line
     below = f" (this note appears below {line:g})" if line is not None else ""
     if count is None and line is not None:
@@ -434,15 +434,8 @@ def _description(c: Caution, place: str, n: int | None = None) -> str:
         whose = f"people of {group}" if group else "people"
         repeat = "follow it" if plan else "get it"
         if line == 1:
-            people = (
-                "a group of people"
-                if c.share is None
-                else f"{c.share:.1%} of the target population"
-            )
-            if n and c.share is not None:
-                people = f"About {n * c.share:,.0f} people ({c.share:.1%})"
-            if group:
-                people += f", all in {group},"
+            target = f"the people of {group}" if group else "the target population"
+            people = "a group of people" if c.share is None else f"{c.share:.1%} of {target}"
             return (
                 f"{people} were so unlikely to {action} that only one person is "
                 f"expected to {repeat} among them. If the effect differs there, this "
@@ -536,8 +529,8 @@ def _place(c: Caution, name: str) -> str:
     return _public(c.where).replace(", on the rows of ", " on the rows of ")
 
 
-def _phrase(c: Caution, place: str, n: int | None = None) -> str:
-    return " ".join(filter(None, (_description(c, place, n), _consequence(c))))
+def _phrase(c: Caution, place: str) -> str:
+    return " ".join(filter(None, (_description(c, place), _consequence(c))))
 
 
 _SUBJECT: Final = {
@@ -723,8 +716,11 @@ def lines(
                 )
                 assumptions.setdefault(message, []).append(name)
     output = [f"The cautions above apply to the {target} too."] if shared and target else []
+    intervals = {k for k, e in items.items() if getattr(e, "supplies_inference", True)}
     for warning, owners in width_warnings.items():
-        output.append(f"{_names(list(dict.fromkeys(owners)))}: see the warning about {warning}.")
+        every = len(intervals) > 1 and intervals <= set(owners)
+        label = "all intervals" if every else _names(list(dict.fromkeys(owners)))
+        output.append(f"{label}: see the warning about {warning}.")
     call = ""
     for by_name in groups.values():
         rows = [(name, c) for name, records in by_name.items() for c in records]
@@ -732,7 +728,7 @@ def lines(
         names = list(by_name)
         code, advice, consequence = c.code, _advice(c), _consequence(c)
         place = _place(c, name)
-        phrase = _description(c, place, getattr(items[name], "n", None))
+        phrase = _description(c, place)
         if code == "limits_bind" and _kind(c)[1] == "shift":
             # A limit over follow-up and an arm probability limit have different subjects.
             subjects: dict[str, str] = {}

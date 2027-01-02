@@ -130,8 +130,12 @@ def test_places_read_as_sentences():
     assert "people of arm low so unlikely to get arm high that" in line(
         "att", "poor_overlap", 5, 12, *att
     )
-    assert "(3.5%), all in arm low, were so unlikely to get arm high that" in line(
-        "att", "poor_overlap", 2, 1, *att, share=0.035
+    # A share has no head count: arm low is not the whole sample of 400.
+    assert line("att", "poor_overlap", 2, 1, *att, share=0.95).startswith(
+        "att: 95.0% of the people of arm low were so unlikely to get arm high that"
+    )
+    assert line("ey1", "poor_overlap", 2, 1, "arm high", share=0.035).startswith(
+        "ey1: 3.5% of the target population were so unlikely to get arm high that"
     )
     assert "unlikely to follow plan never up to visit 2 that" in line(
         "ey_regimen[never]", "poor_overlap", 5, 12, "plan never up to visit 2"
