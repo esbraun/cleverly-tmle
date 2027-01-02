@@ -6,7 +6,7 @@ import subprocess
 import sys
 import time
 import warnings
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from unittest.mock import patch
 
@@ -104,6 +104,10 @@ def control(mode, missing):
             return found
 
         with (
+            # Cell 15 removes all empty-cut noise, including the risk-only radius.
+            patch.object(H, "_empty_radius", lambda d, *_: np.zeros_like(d))
+            if mode == "no_cross"
+            else nullcontext(),
             patch.object(H, "_qualifying_cuts", watch),
             patch.object(H, step, side_effect=change) as mock,
         ):

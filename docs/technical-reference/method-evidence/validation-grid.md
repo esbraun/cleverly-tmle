@@ -4,6 +4,10 @@ Every row is one registered validation study of one `cleverly` method. The first
 the method family, the same caption that groups the study pages on the
 [index](index.md), and rows run family by family.
 
+The [binary risk interval](../inference.md#binary-risks-with-missing-outcomes) can widen
+when a group has no observed outcome in an arm. The separate [confirmation design](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/x441.md)
+has no results yet.
+
 The static arm risk ratio studies measured the base log interval. The
 [skew adjustment](../inference.md#risk-ratios-of-static-arms) has a study of its own,
 which passes. Its results are on that page and not in this grid.

@@ -6,6 +6,11 @@ standards behind this process.
 
 ## Next release
 
+For a binary outcome with missing values, the interval for a treatment arm or
+fixed regime can widen when a group has no observed outcome in that arm.
+The [risk calculation](../technical-reference/inference.md#binary-risks-with-missing-outcomes)
+keeps the point estimate and the rules for withholding an interval.
+
 On a repeated fit, `result.repeats[r].estimates[name]` now gives a point and a descriptive
 spread. Read the interval, test and evidence label from `result[name]`. A blip node with
 two to four realized folds also gives points only. The four node plots still work.

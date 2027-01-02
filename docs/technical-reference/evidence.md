@@ -88,6 +88,8 @@ passes every check. Ratios and differences cover 94.4% to 100% in the settings w
 response model. The risk of one arm covers 89.6% in one setting, where a group of 1.2% has a
 high risk and almost nobody in it responds. With a wrong response model
 coverage is 76.6% to 83.3%, apart from 95.8% for the untreated risk.
+Those figures predate the revised arm interval. The [confirmation design](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/x441.md)
+tests treated risk in five settings, including clustered and stacked fits. Results are pending.
 
 The [policy ratio study](policy-ratio-interval.md) predates the change to binary PAF
 intervals. A [second study](policy-ratio-interval.md#what-changed-for-the-population-attributable-fraction)

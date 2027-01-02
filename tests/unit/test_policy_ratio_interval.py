@@ -5,7 +5,7 @@ from dataclasses import replace
 import numpy as np
 import pandas as pd
 import pytest
-from scipy.stats import norm
+from scipy.stats import ncx2, norm
 from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import PolynomialFeatures
@@ -1975,6 +1975,55 @@ def _mar_fit(d, names=("ey0", "ey1", "ey_obs", "ate", "rr", "or"), *, repeats=1,
     )
 
 
+def _chi_radius(d, noise):
+    return noise * np.sqrt(ncx2.ppf(0.95, 1, (d / noise) ** 2)) if noise else d
+
+
+def test_empty_radius():
+    from cleverly.inference._hidden import _empty_radius
+
+    d = np.array([0.0, 0.1, 1.0, 10.0, 1000.0, 100000.0])
+    z = norm.isf(0.025)
+    np.testing.assert_allclose(
+        _empty_radius(d, np.ones_like(d), z, 0.05), _chi_radius(d, 1.0), rtol=1e-11, atol=1e-11
+    )
+    for shift, noise, q, alpha, target in [
+        (1e8, 1.0, z, 0.05, 1e8 + norm.isf(0.05)),
+        (0.3, 0.2, 2.0, 2 * norm.sf(2), 0.6380315302368),
+        (0.3, 0.0, z, 0.05, 0.3),
+        (0.3, 0.2, norm.isf(0.4), 0.8, 0.2 * np.sqrt(ncx2.ppf(0.2, 1, 2.25))),
+    ]:
+        actual = _empty_radius(np.array([shift]), np.array([noise]), q, alpha)
+        assert actual[0] == pytest.approx(target, rel=1e-11, abs=1e-11)
+
+
+def _small_empty():
+    # Fixed exploratory witness, independent of the confirmation streams.
+    rng = np.random.default_rng([1741938627, 15, 0, 38, 17])
+    w = rng.binomial(1, 0.012, 2000)
+    a = rng.binomial(1, 0.5, 2000)
+    r = rng.binomial(1, np.where(a * w, 0.02, 0.9))
+    y = rng.binomial(1, np.where(a * w, 0.9, 0.05))
+    assert not (a * w * r).any()
+    return pd.DataFrame({"W": w, "A": a, "R": r, "Y": np.where(r, y, np.nan)})
+
+
+def test_empty_risk_mirror():
+    d = _small_empty()
+    f = _mar_fit(d)
+    rev = _mar_fit(d.assign(Y=1 - d.Y))
+    e = f["ey1"]
+    expected = _direct_mar(f, "ey1", np.arange(len(d)))
+    assert expected > 0
+    assert e._mar.gross == pytest.approx(expected, abs=1e-11, rel=1e-11)
+    assert e.ci[1] > 0.0602
+    for arm in ("ey0", "ey1"):
+        x, y = f[arm], rev[arm]
+        np.testing.assert_allclose(
+            [y.psi, *y.ci], 1 - np.array([x.psi, *x.ci[::-1]]), rtol=0, atol=1e-11
+        )
+
+
 def _direct_mar(f, kind, ids):
     """Enumerate whole prefixes and rebuild the changed link and unit sums directly."""
     from scipy.special import logit
@@ -2010,7 +2059,7 @@ def _direct_mar(f, kind, ids):
         r = w * t * (g / node.bounded[:, j] if kind != "nat" else 1 / b.response[:, j])
         credit = np.bincount(ids, np.where(seen, l * a.residuals[0] + r * b.residuals[0], 0.0))
         pred = a.predictions[0][:, j]
-        best = 0.0
+        best = free = 0.0
         for order, value in [
             (abs(l + r), None),
             (mass / node.raw[:, j], None),
@@ -2066,13 +2115,16 @@ def _direct_mar(f, kind, ids):
                             d = max(d, delta) if m else delta
                             moved_noise *= scale / (u * (1 - u))
                         reach = d**2 if m else (d + z * moved_noise) ** 2 - (z * original) ** 2
+                        if kind == "ey1" and not m:
+                            radius = _chi_radius(d, moved_noise)
+                            free = max(free, (radius / z) ** 2 - original**2)
                         reach = max(reach, (q * sum(mass[cut])) ** 2)
                     elif m:
                         reach = d * d + z * z * max(0, noise(i, k) ** 2 - noise(s, t) ** 2)
                     else:
                         reach = (d + z * noise(i, k)) ** 2 - (z * noise(s, t)) ** 2
                     best = max(best, reach)
-        total += max(0, best / z**2 - credit @ credit)
+        total += max(free, best / z**2 - credit @ credit)
     return total
 
 
@@ -2178,6 +2230,7 @@ def test_mar_signed_folds():
         bound = h._mar_bound(one, zero, "rr", 0.05, pooled, False)
         assert z * np.sqrt(bound) == pytest.approx(max(expected), abs=1e-11)
     np.testing.assert_allclose(h._mar_pool(np.array([0.3, -0.1]), True), [0.1])
+    np.testing.assert_allclose(h._mar_average(np.array([[0.3, -0.1]])), [0.1])
 
 
 def test_mar_readers():
@@ -2393,3 +2446,78 @@ def independent_noise(request, monkeypatch):
     if not request.param:
         monkeypatch.setattr(results, "attributable", omit)
     return request.param
+
+
+@pytest.mark.parametrize("shared", [True, False])
+def test_empty_fold_units(shared):
+    """A zero-weight observation ties the missing rows. Only the latter move."""
+    from cleverly.inference import _hidden as h
+
+    records = []
+    for k, (risk, amount) in enumerate(((0.2, 0.03), (0.4, -0.02))):
+        raw = np.full((6, 2), 0.5)
+        raw[:3, 1] = 0.0
+        rows = np.arange(6) + 6 * k
+        ids = rows.copy()
+        if shared:
+            ids[1] = 1
+        curve = np.zeros(6)
+        curve[1] = amount * 12
+        rec = _record(
+            np.ones(6, int),
+            np.array([1.0, np.nan, np.nan, 0.0, 1.0, 0.0]),
+            1.0,
+            raw=raw,
+            rows=rows,
+            w=np.array([0.0, 1.0, 1.0, 1.0, 1.0, 1.0]),
+            residual=np.full(6, 0.9),
+        )
+        surface = h._Surface(np.full((6, 2), risk), curve, ids, (6,), (risk,))
+        records.append(replace(rec, surface=surface))
+    arm = h.fold_record(records)
+    z = norm.isf(0.025)
+    noise = np.sqrt(0.0001 if shared else 0.0013)
+    expected = (_chi_radius(0.4 * 0.7, noise) / z) ** 2 - noise**2
+    assert expected > 0
+    assert h._mar_bound(arm, arm, "level", 0.05, False, False) == pytest.approx(
+        expected, abs=1e-12, rel=1e-12
+    )
+
+
+def test_empty_risk_readers():
+    from cleverly.estimators.serialize import dumps, loads
+    from tests.unit.test_missingness_tilt_targeted import _tilt_targets, targeted_tilt_estimates
+
+    d = _small_empty()
+    d["weight"] = (np.arange(len(d)) % 23 != 0).astype(float)
+    f = _mar_fit(d, weights="weight")
+    e = f["ey1"]
+    assert e._added > 0 and e.ci[1] > 0.0602
+    assert transform_estimate(e, Transform.log())._added * e.psi**2 == pytest.approx(e._added)
+    assert loads(dumps(f))["ey1"].ci == e.ci
+    reverse = _mar_fit(
+        d.iloc[::-1].assign(weight=d.weight * 37).reset_index(drop=True), weights="weight"
+    )
+    np.testing.assert_allclose(reverse["ey1"].ci, e.ci, atol=1e-11, rtol=0)
+    ret, _ = f.estimator.retarget(f.data, f.nuisance, estimands=f.config.estimands)
+    assert ret["ey1"]._added == pytest.approx(e._added)
+    assert replace(e, inference="separated_score_plugin")._added == 0
+    for gamma in (0.0, 0.4):
+        tilted, ok = targeted_tilt_estimates(
+            f,
+            f._repeats[0],
+            list(_tilt_targets(f).values()),
+            gamma,
+            dict.fromkeys(f.data.arm_codes, 1.0),
+        )
+        assert ok
+        if gamma:
+            assert tilted["ey1"]._mar is None
+        else:
+            assert tilted["ey1"]._added == pytest.approx(e._added)
+    ids = np.arange(len(d)) // 4
+    clustered = _mar_fit(d.assign(Z=ids), id="Z")
+    assert clustered["ey1"]._mar.gross == pytest.approx(_direct_mar(clustered, "ey1", ids))
+    repeated = _mar_fit(d, repeats=3)
+    assert repeated["ey1"]._added == 0 and repeated["ey1"]._mar is None
+    assert any(split.estimates["ey1"]._added > 0 for split in repeated._repeats)

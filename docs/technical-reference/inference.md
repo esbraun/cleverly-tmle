@@ -515,7 +515,32 @@ and differences and $D^2+z^2\max(0,S'^2-S^2)$ for ratios.
 For each level divide the largest
 squared reach by $z^2$, subtract the sum of squared unit totals of the
 combined signed residual contributions of all followers, and keep the
-positive part. Sum over levels. Deduct any variance already assigned to
+positive part. Call this level's allowance $A$.
+
+For a fixed arm or regime mean, an empty prefix also gives a second candidate.
+Its original noise $S$ already counts observed followers outside the prefix.
+Subtracting their residual variance again can leave the interval too narrow.
+At each empty endpoint solve for the radius $r$ of a symmetric normal interval
+at absolute shift $D$ and noise $S'$:
+
+$$
+\Phi((D-r)/S') + \Phi((-D-r)/S') = \alpha.
+$$
+
+Use $r=D$ for zero noise and $r=zS'$ for zero shift. This is the critical
+value $cv_\alpha(D/S')$ times $S'$ from Armstrong and Kolesár (2018),
+“Optimal Inference in a Class of Regression Models”, *Econometrica*.
+Only the normal calculation carries over. The tail probability increases
+with absolute shift at fixed noise, so the endpoint covers all smaller
+shifts in that calculation.
+
+Keep the larger of $A$ and the largest $(r/z)^2-S^2$ over those endpoints
+at this level. Sum the allowances over levels. If two levels both lack
+responders, their shifts can add in the same direction. Adding squared
+allowances can then fall short. There is no conditional coverage guarantee
+for the selected groups.
+
+Deduct any variance already assigned to
 boundary nodes and keep the larger of this allowance and the existing one.
 The [constant-level check](#a-difference-with-a-constant-treatment-level)
 runs first. If it restores a difference or ratio, the missing-outcome

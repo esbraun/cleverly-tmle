@@ -24,10 +24,19 @@ With rare events and poor overlap the median treated-risk interval
 was nearly three times as wide. These exploratory fits used the
 review trial, which omitted the repair for linear means.
 
+### Risk of one arm with no responses in a group
+
+A risk interval can now widen when a group has no observed outcome in that arm.
+The calculation keeps the sampling noise from the rest of the sample. In an
+exploratory screen with smooth covariates and moderate overlap, the ratio of
+new to previous treated-risk width had median 1.02 and 95th percentile 1.23.
+The [confirmation design](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/x441.md)
+compares both risks on the same fits in two overlap settings. Confirmation is pending.
+
 ### Coverage study
 
 The [declared study](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/mar_hidden.md)
-draws 16,000 samples of 2,000 rows for each setting and compares the interval with the one
+predates the risk revision. It drew 16,000 samples of 2,000 rows per setting and compared the interval with the one
 before the allowance on the same samples. Every check passes. Coverage is in percent,
 with the earlier interval in brackets.
 
@@ -48,7 +57,7 @@ Three results need care:
 - **The risk of one arm can still be too narrow.** In `small12` the small group has a risk of .9
   and everyone else .05. The interval of the treated risk covers 89.6%, and 88.4% when nobody in the
   group responds. Nearly every miss lies below the truth. The study reports this output
-  without a check, and a separate study is investigating the shortfall. Look at
+  without a check. The new study tests this risk in five settings. Look at
   the response count of each group before you rely on the risk of one arm.
 - **A wrong response model still leaves intervals too narrow.** Without the interaction between
   treatment and the covariate, coverage is 76.6% to 83.3% for five outputs and 95.8% for the
