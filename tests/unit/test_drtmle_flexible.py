@@ -796,3 +796,114 @@ def test_labelled_declaration_is_bound_by_arm():
     close(r["ate"].psi, 0.05353263055081359)
     for arm, values in enumerate(("p0", "p1")):
         close(r.nuisance.propensity.arm(arm), f[values].to_numpy())
+
+
+def support_frame():
+    i = np.arange(480)
+    return pd.DataFrame(
+        {
+            "A": i % 2,
+            "V": np.sin(i),
+            "W": np.cos(i),
+            "Y": (i % 7 < 3).astype(float),
+            "site": i // 240,
+            "p0": 0.5,
+            "p1": 0.5,
+            "weight": 1.0,
+        }
+    )
+
+
+def support_data(f, strata):
+    return CausalData.from_frame(
+        f,
+        outcome="Y",
+        treatment="A",
+        covariates=["V", "W", "site"],
+        strata=["site"] if strata else None,
+        weights="weight",
+        treatment_probabilities=PROBS,
+        mechanism_law="target",
+    )
+
+
+@pytest.mark.parametrize("strata", [False, True])
+def test_unused_arm_weight(strata):
+    from cleverly.estimators.serialize import dumps, loads
+
+    f = support_frame()
+    f.loc[f.A == 1, "weight"] = 0.0
+    d = support_data(f, strata)
+    names = ("ey0",)
+    s = estimator(estimands=names)
+    r = s.fit(d).single()
+    # At constant declared odds the solved intercept balances the observed mean.
+    assert r.estimates["ey0"].psi == pytest.approx(f.loc[f.A == 0, "Y"].mean())
+    cached = loads(dumps(r))
+    replay = cached.estimator.retarget(d, cached.nuisance, estimands=names)[0]
+    assert replay["ey0"].psi == r.estimates["ey0"].psi
+    with pytest.raises(DataError, match="treatment arm 1"):
+        cached.estimator.retarget(d, cached.nuisance, estimands=("ey1",))
+
+
+def test_narrow_arm_bootstrap():
+    f = support_frame()
+    f.loc[f.A == 1, "weight"] = 0.0
+    d = support_data(f, False)
+    names = ("ey0",)
+    assert estimator()._bootstrap_point_estimates(d, None, names) == estimator(
+        estimands=names, guard=()
+    )._bootstrap_point_estimates(d, None, names)
+
+
+@pytest.mark.parametrize("strata, repeats", [(True, 1), (True, 2), (False, 1)])
+def test_fold_arm_weight(monkeypatch, strata, repeats):
+    from cleverly import SplitPlan
+    from cleverly.learners import random_partition
+
+    f = support_frame()
+    draws = [random_partition(len(f), 5, seed=j) for j in range(repeats)]
+    held = f.A == 1
+    if strata:
+        held &= f.site == 1
+    f.loc[held & (draws[-1].assignment != 0), "weight"] = 0
+    d = support_data(f, strata)
+    s = estimator(
+        cross_fit=True,
+        n_folds=5,
+        repeats=repeats,
+        reduced_crossfit="pooled",
+        reduced_outcome_learner=Means(3),
+        split_plan=SplitPlan.from_folds(draws),
+    )
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("learner fitting started")
+
+    monkeypatch.setattr(DRTMLE, "_fit_nuisances", unexpected)
+    with pytest.raises(DataError, match=rf"treatment arm 1 .*repeat {repeats - 1}, outer fold 0"):
+        s.fit(d)
+
+
+@pytest.mark.parametrize("strata", [False, True])
+def test_needed_arm_weight(monkeypatch, strata):
+    f = support_frame()
+    lost = f.A == 1
+    if strata:
+        lost &= f.site == 1
+    f.loc[lost, "weight"] = 0
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("learner fitting started")
+
+    monkeypatch.setattr(DRTMLE, "_fit_nuisances", unexpected)
+    where = "baseline stratum" if strata else "the sample"
+    with pytest.raises(DataError, match=f"treatment arm 1 in {where}"):
+        estimator(estimands=("ey1",)).fit(support_data(f, strata))
+
+
+def test_absent_arm_in_stratum():
+    f = support_frame()
+    d = support_data(f.loc[(f.A == 0) | (f.site == 0)].reset_index(drop=True), True)
+    with pytest.raises(DataError, match="arm 1 in stratum"):
+        estimator(estimands=("ey0",)).fit(d)

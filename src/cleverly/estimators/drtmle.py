@@ -189,7 +189,6 @@ from .composite import (
     composite_state,
     composite_view,
     missing_data_route,
-    unidentified_targets,
 )
 from .ctmle import CTMLE
 from .reduced import (
@@ -1143,7 +1142,7 @@ class DRTMLE(TMLE):
             ):
                 raise error
         if current.fallback:
-            self._require_arm_mass(data, estimands)
+            self._check_arm_weights(data, estimands, require_present=True)
 
     def _reduction_configuration_refusal(
         self, fitted: ReducedFit | None, nuisance: NuisanceEstimates, data: CausalData
@@ -1330,7 +1329,7 @@ class DRTMLE(TMLE):
         :func:`~cleverly.estimators.reduced.fit_reduced` takes the whole object and reads
         ``folds`` off it.
         """
-        self._check_drtmle(data)
+        self._check_drtmle(data, config.estimands)
         if self.guard_in_force(data):
             # After the fold draw and before any learner: each stratum's reduced
             # regressions train inside the stratum, on every training complement.
@@ -1498,9 +1497,9 @@ class DRTMLE(TMLE):
         guards solve in every round of the alternation, up to ``max_outer`` rounds: the
         rows are upper bounds whose minimum is the initial fit and one round.
         """
-        del config, level
+        del level
         if not counter.nominal:
-            self._check_drtmle(data)
+            self._check_drtmle(data, config.estimands)
             if self.guard_in_force(data):
                 refuse_untrainable_stratum_folds(data, folds)
             if self._foldwise(data):
@@ -1984,7 +1983,7 @@ class DRTMLE(TMLE):
         """
         resolved = super()._resolve_estimands_for_data(data)
         conditions = list(resolved.conditions)
-        self._check_drtmle(data, conditions)
+        self._check_drtmle(data, resolved.estimands, conditions)
         return Preflight(resolved.estimands, tuple(conditions))
 
     def _check_policies(self, data: CausalData) -> None:
@@ -1997,13 +1996,17 @@ class DRTMLE(TMLE):
             refuse_unsupported("continuous")
         super()._check_policies(data)
 
-    def _check_drtmle(self, data: CausalData, conditions: list[Refusal] | None = None) -> None:
+    def _check_drtmle(
+        self, data: CausalData, estimands: Sequence[str], conditions: list[Refusal] | None = None
+    ) -> None:
         """The refusals that run before any learner of a fit or a refit, each by name.
 
         Parameters
         ----------
         data : CausalData
             The prepared data.
+        estimands : sequence of str
+            Resolved targets for this fit or replicate.
         conditions : list of Refusal or None, default None
             Where the group-A conditions go. The check at the nuisance hook passes ``None``,
             because the preflight already collected them.
@@ -2113,12 +2116,6 @@ class DRTMLE(TMLE):
             if self.guard:
                 self._refuse_classifier_regression_slots(route, data)
             return
-        estimands = resolve_estimands(self.estimands, data.family, data.n_arms)
-        if data.has_missing_treatment and (self.estimands is None or self.estimands == "all"):
-            # The default and "all" lists drop the targets a missing treatment leaves
-            # unidentified, as the shared preflight does, so the remedy below never names a
-            # target that a plain TMLE refuses on these data.
-            estimands = tuple(name for name in estimands if name not in unidentified_targets())
         outside = [name for name in estimands if name not in MEAN_GROUP_ESTIMANDS]
         if outside:
             raise CapabilityError(
@@ -2137,26 +2134,7 @@ class DRTMLE(TMLE):
             self._refuse_classifier_regression_slots(route, data)
         decision = self._arm_decision(data)
         if decision is not None and decision.fallback:
-            self._require_arm_mass(data, estimands)
-
-    def _require_arm_mass(self, data: CausalData, estimands: Sequence[str]) -> None:
-        self._check_arm_weights(data, estimands)
-        for arm in data.arm_codes:
-            active = data.treatment == arm
-            if data.weights is not None:
-                active = active & (data.weights > 0)
-            label = data.arm_label(arm)
-            if not np.any(active):
-                raise DataError(
-                    f"No positive-weight row in arm {label}. Its targeting score is unidentified."
-                )
-            if data.strata is not None:
-                for code in range(data.n_strata):
-                    if not np.any(active & (data.strata == code)):
-                        raise DataError(
-                            f"No positive-weight row in arm {label} in stratum "
-                            f"{data.stratum_label(code)}. Its targeting score is unidentified."
-                        )
+            self._check_arm_weights(data, estimands, require_present=True)
 
     def _refuse_classifier_regression_slots(self, route: str, data: CausalData) -> None:
         """Refuse a classifier that would fit a signed reduced regression, before any learner.

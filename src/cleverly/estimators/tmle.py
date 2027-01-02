@@ -9087,6 +9087,7 @@ class TMLE:
         *,
         folds: Sequence[Folds] = (),
         split: str = "repeat {repeat}, outer",
+        require_present: bool = False,
     ) -> None:
         """Refuse a requested arm held only by rows of weight zero.
 
@@ -9095,7 +9096,7 @@ class TMLE:
         positive row of that arm shares one validation fold. Structural absences
         and missing responses retain their separate checks.
         """
-        if not data.has_arms or not np.any(data.weights == 0):
+        if not data.has_arms or (not require_present and not np.any(data.weights == 0)):
             return
         stems = set(estimands) - {NATURAL_COURSE_TARGET}
         if not stems:
@@ -9130,7 +9131,7 @@ class TMLE:
             held = data.treatment == arm
             if data.has_missing_treatment:
                 held &= data.treatment_recorded
-            if not np.any(held & ~positive):
+            if not require_present and not np.any(held & ~positive):
                 continue
             supported = held & positive
             everyone = np.ones(data.n, dtype=bool)
@@ -9148,12 +9149,39 @@ class TMLE:
                             arm,
                             f"the training rows of {split.format(repeat=repeat)} fold {labels[0]}",
                         )
+                    if data.strata is not None and self._uses_corrections(data):
+                        # Reduced regressions train on respondents within each stratum.
+                        for code in range(data.n_strata):
+                            scope = data.strata == code
+                            eligible = scope & held & data.observed
+                            local = np.unique(draw.assignment[eligible & positive])
+                            if (
+                                local.size == 1
+                                and np.any(eligible & (draw.assignment != local[0]))
+                                and reads(arm, scope)
+                            ):
+                                refuse(
+                                    arm,
+                                    f"baseline stratum {data.stratum_label(code)} in "
+                                    f"the training rows of {split.format(repeat=repeat)} "
+                                    f"fold {local[0]}",
+                                )
                 continue
+            if require_present and not np.any(held):
+                raise DataError(
+                    f"No positive-weight row in arm {data.arm_label(arm)}. "
+                    "Its targeting score is unidentified."
+                )
             if not np.any(supported) and reads(arm, everyone):
                 refuse(arm, "the sample")
             if data.strata is not None:
                 for code in range(data.n_strata):
                     scope = data.strata == code
+                    if require_present and not np.any(scope & held):
+                        raise DataError(
+                            f"No positive-weight row in arm {data.arm_label(arm)} in stratum "
+                            f"{data.stratum_label(code)}. Its targeting score is unidentified."
+                        )
                     if np.any(scope & held) and not np.any(scope & supported) and reads(arm, scope):
                         refuse(arm, f"baseline stratum {data.stratum_label(code)}")
 
@@ -11668,8 +11696,12 @@ class TMLE:
         probabilities = stratum_probabilities(data)
         # A vector treatment with a continuous component has no arms either; its only
         # group is the policy group, which reads no arm share.
+        # The declared fallback has already checked the requested arms in
+        # _check_arm_weights. The mean submodel discards arm fractions.
+        decision = nuisance.arm_decision
         reads_shares = (
             group != "natural_course"
+            and not (group == "mean" and decision is not None and decision.fallback)
             and data.treatment_kind != "vector"
             and not data.is_continuous_treatment
         )

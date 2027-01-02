@@ -647,7 +647,8 @@ its counterfactual mean. The fit raises `DataError` before fitting a learner. Th
 uses the original arm labels and covers references, requested strata, training sets in
 every repeat, and the selection and inner splits of collaborative TMLE. A single-arm
 mean or a known regime needs only the arms it uses. The natural-course mean alone
-does not request any counterfactual arm.
+does not request any counterfactual arm. Guarded DR-TMLE also needs training data
+for its [arm-specific reduced regressions](dr-tmle/supported-estimands.md#complete-arm-requests).
 
 A bootstrap or subset refutation discards a draw that loses the last positive weight
 on a required arm. A survey refit records a failed replicate and withholds the interval

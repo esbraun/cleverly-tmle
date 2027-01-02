@@ -95,6 +95,13 @@ A bare two-arm request includes ATT and ATC and is refused. For example,
 targeting with a declaration and guarded targeting with estimated probabilities.
 Both intervals are experimental. The setting `randomized=True` alone supplies no probabilities.
 
+When a flexible reduced regression and declared treatment probabilities select ordinary
+targeting, each requested arm needs positive weight in the sample and in each baseline
+stratum. For example, `ey0` needs weight in arm 0, and `ate` needs weight in both arms.
+The fallback still requires both levels to occur. Retargeting a saved fit checks the arms
+of the new request. A guarded fit still trains its reductions for every arm, even for a
+contrast between two of three levels.
+
 ## Supported, with conditions
 
 | keyword | status |
@@ -181,6 +188,10 @@ indicator. The table gives what changes inside the alternation.
 | equations (8), (9) and (10), and the missing-outcome tilts | one block $I(S=s) H / P_n(S=s)$ per stratum for each covariate |
 | reduced regressions | fitted inside each stratum, on the stratum's rows of each fold's training complement |
 | evaluation companion (`evaluation=`) | each companion row moves by its own stratum's coefficients |
+
+If only zero-weight respondents remain in a required arm within a stratum's training
+rows, the guarded fit identifies the stratum, repeat and fold before fitting any learner.
+The check covers all repeated splits.
 
 Each stratum's equations then share no row with another stratum's, so a stratum's estimate is
 the DR-TMLE of the law given $S=s$. `tests/unit/test_stratified_drtmle_exact.py` checks this
