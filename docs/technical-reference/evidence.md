@@ -112,19 +112,39 @@ only responder had the outcome.
 
 When responding clusters show both outcomes, a small group can still cause a
 miss even though no cut triggers the extra variance. Check `poor_overlap` even
-if `few_events` is absent. Neither caution guarantees detection. In versions
-without these cautions check response counts by treatment and covariate group.
+if `few_events` is absent. Neither caution guarantees detection, so also check
+response counts by treatment and covariate group.
 
-In a preliminary screen of 1,360 samples with shared treatment, covariates
-and response within fours, the revised PAR covered 1,274 times and PAF
-1,270 times. When the small group showed both outcomes, the counts were
-263 and 259 of 349. The revised intervals covered all 1,011 remaining samples.
+The [registered study](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/x428.md) draws
+4,000 samples of 2,000 rows in clusters for each setting, and 12,000 for `small12`. All 31 checks pass.
+Rows come in clusters of four, except under the jackknife, which has 40 groups of 50.
 
-The [cluster study declaration](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/x428.md)
-requires reporting both targets in the mixed cell and its omission control.
-For each cell, coverage with a 99% exact interval over all 4,000 fits and
-coverage in the both-outcome subset await the registered run. Only the empty
-or agreeing subset determines acceptance in these two cells.
+| Setting | PAR | PAF |
+| --- | ---: | ---: |
+| `ordinary`: 65% of the small group responds | 94.6% | 94.4% |
+| `few`: about two treated responders | 99.2% | 96.6% |
+| `reference`: about two untreated responders | 100.0% | 99.6% |
+| `few`, four identical rows in a cluster | 99.9% | 99.4% |
+| `few`, jackknife variance | 99.0% | 97.0% |
+| `extrap`, five stacked folds | 99.6% | 99.1% |
+| `small12`: 1.2% of people, 2% of them respond | 95.2% | 93.7% |
+
+Without the allowance the same settings cover 28% to 81%, apart from `ordinary` and `small12`.
+
+One more setting shares treatment, covariate and response within each cluster, but not the outcome. Over all
+4,000 samples the PAR covers 91.4% (99% interval 90.2% to 92.5%) and the PAF 91.5% (90.3% to 92.6%),
+against 21.5% and 28.4% without the allowance. The average hides two cases:
+
+| Outcomes seen in the small group | Samples | PAR | PAF |
+| --- | ---: | ---: | ---: |
+| none, or all the same | 2,939 | 100.0% | 100.0% |
+| both | 1,061 | 67.7% | 68.0% |
+
+Only the first line decides the check. A small group that shows both outcomes almost never gets extra width.
+The PAF also covers 89.8% of such samples in `few`, and 4 of 24 in `extrap`.
+
+With poor overlap in 200 clusters of ten, 89% of the PAR and 84% of the PAF intervals widen. Their
+median width is 1.35 and 1.32 times the earlier one.
 
 ### Implementation studies
 
