@@ -12,6 +12,8 @@ identifies the recorded run.
 The run also predates the interval for attributable risk or fraction that accounts for shared
 observations. This interval change leaves point estimates unchanged. Other changes also affected
 the refits. The verdicts recomputed from the refits agree with the recorded verdicts.
+This run also predates the [binary PAF correction](../policy-ratio-interval.md) in X424.
+The change leaves bias fixed. No evidence suggests a shift as large as the acceptance margin.
 
 This study tests PAR and PAF when outcomes are missing at random. The
 [contract](../point-treatment-tmle.md#par-and-paf-with-missing-outcomes) gives the stack and its

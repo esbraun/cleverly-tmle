@@ -3466,6 +3466,8 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
             wide layout or a unit grid, a grid time from the second to the last otherwise.
         versus : str or None, default=None
             A second regimen. The result is then the difference of the two RMSTs.
+            With one risk per regimen, an eligible difference uses the risk interval
+            for the second risk minus the first, scaled by the grid spacing.
         name : str or None, default=None
             The name of the derived estimate. ``None`` gives
             ``rmst_regimen[a @ t=tau]`` or ``rmst_regimen[a vs b @ t=tau]``.
@@ -3757,6 +3759,8 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         with the curve :math:`\sum_{t=1}^{\tau-1} IC_{F_j(t)}`. On a one-event fit it
         is :math:`\tau - \mathrm{RMST}(\tau)`. The unit is the node index, or the time
         of a grid. A stored restricted mean is returned as :meth:`rmst` returns one.
+        With one spacing, an eligible difference uses the interval for the first
+        cause-specific risk minus the second, multiplied by that spacing.
 
         Parameters
         ----------
@@ -14520,9 +14524,10 @@ class LTMLE(_SequentialEstimator):
     iterate : {"last", "best"}
         Which iterate of a node's targeting walk is reported.  ``"last"`` reports the iterate at
         which the walk stopped.  ``"best"`` reports the iterate ``k >= 1`` whose score has the
-        smallest 2-norm, the first of any tie, and judges the node's ``converged`` there.  A
-        bounded step without a search can oscillate around the root, which is where the two
-        differ.  The one-step hazard walk ranks its steps by the norm it walks on and takes the
+        smallest 2-norm, the first of any tie, and judges the node's ``converged`` there.
+        For an iterated-mean MSM the norm uses the design's information. With ``step_bound``,
+        each such node keeps the step that meets the stopping rule if one does.
+        The one-step hazard walk ranks its steps by the norm it walks on and takes the
         last of any tie, so ``"best"`` there reports the last accepted step.
     random_state : int or None
         The seed of the outer split.  Every learner ``random_state`` that is ``None``,

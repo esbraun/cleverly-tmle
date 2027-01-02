@@ -152,8 +152,11 @@ def test_largest_cut_cannot_split_a_tie() -> None:
 
 def test_flag_and_parts_on_a_nonzero_fit() -> None:
     spec = next(x for x in fits.cells(fits.c.STUDY.slug) if x.label == "half_hidden")
-    data = fits.sample(spec.label, pilot_seed(spec.label, 0))
+    # ``parts`` holds the rule the study was read with. It has no price for a constant treatment
+    # level (X385), so the sample must have none.
+    data = fits.sample(spec.label, pilot_seed(spec.label, 8))
     e, _ = fits.fitted(*data)
+    assert not any(arm._level_hits for arm in e.components)
     assert e._hidden > 0 and parts.verify(e)
     assert not parts.verify(fits.bare(e))
 

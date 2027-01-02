@@ -30,7 +30,7 @@ interval, and beside them the standard error of the curve alone and the one with
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -43,6 +43,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import FunctionTransformer
 
+from cleverly._inference_status import SEPARATED_SCORE_STATUS
 from cleverly.estimators import TMLE
 from cleverly.estimators._nuisance import fit_on_rows
 from cleverly.interventions import LearnedRule, Static
@@ -55,7 +56,11 @@ from tests.studies import _learned_rule_law as base
 from tests.studies import _learned_rule_learners_law as learners_law
 from tests.studies import _learned_rule_optimal_law as optimal_law
 from tests.studies import _learned_rule_split_mean_law as split_mean_law
-from tests.studies.evidence.schema import study_inference
+from tests.studies.evidence import property_failures as pf
+from tests.studies.evidence.inference import Interval, binary_pairs, clopper_pearson
+from tests.studies.evidence.properties import spread_values
+from tests.studies.evidence.registry import StudyRecord
+from tests.studies.evidence.schema import STUDY_WITHHELD, reported_inference
 
 #: The blip ``b(W)`` of each law on the logit scale, as a function of ``W1``.
 BLIPS: dict[str, Callable[[np.ndarray], np.ndarray]] = {
@@ -560,6 +565,9 @@ class Reading:
         covariance.
     copied : bool
         Whether the reported standard error is 0: the rule gives every row the comparator's arm.
+    withheld : bool
+        Whether the package withholds the interval. The limits are then missing and ``covered``
+        is false.
     """
 
     truth: float
@@ -571,11 +579,26 @@ class Reading:
     curve_std_error: float
     squared_std_error: float
     copied: bool
+    withheld: bool = False
 
-    @property
-    def withheld(self) -> bool:
-        """Whether the strict reader returned absent limits."""
-        return bool(np.isnan(self.low))
+
+def _reported(estimate: Any, *truths: float) -> tuple[float, float, float, float, bool]:
+    """Read the original estimate once.
+
+    Score separation withholds the interval here, as the statuses of every study do, and leaves
+    no limits behind. Any other status that refuses inference, such as out_of_range_plugin,
+    stops the reading, even when it keeps finite diagnostic limits.
+    """
+    statuses = (*STUDY_WITHHELD, SEPARATED_SCORE_STATUS)
+    se, low, high = reported_inference(estimate, strict=True, withheld_statuses=statuses)
+    point = float(estimate.psi)
+    held = estimate.inference in statuses
+    if estimate.inference == SEPARATED_SCORE_STATUS:
+        low, high = estimate.plugin_interval
+    valid = np.isnan([low, high]).all() if held else low <= high
+    if not valid or not np.isfinite([point, se, *truths]).all() or se < 0:
+        raise RuntimeError(f"invalid estimate, truth or interval (rule L4): {estimate}")
+    return point, se, low, high, held
 
 
 def reading(estimate: Any, truth: float) -> Reading:
@@ -589,9 +612,7 @@ def reading(estimate: Any, truth: float) -> Reading:
     """
     if estimate.folds is None:
         raise RuntimeError(f"{estimate} carries no covariance between folds")
-    std_error, low, high = study_inference(estimate, separated=True)
-    point = float(estimate.psi)
-
+    point, std_error, low, high, held = _reported(estimate, truth)
     folds = estimate.folds
     squares = 0.0
     if not folds.dropped:
@@ -599,10 +620,11 @@ def reading(estimate: Any, truth: float) -> Reading:
     return Reading(
         truth=truth,
         estimate=point,
-        std_error=std_error if np.isnan(low) else max(std_error, COPIED_SE),
+        std_error=std_error if held else max(std_error, COPIED_SE),
+        withheld=held,
         low=low,
         high=high,
-        covered=bool(low - COPIED_TOLERANCE <= truth <= high + COPIED_TOLERANCE),
+        covered=not held and bool(low - COPIED_TOLERANCE <= truth <= high + COPIED_TOLERANCE),
         curve_std_error=max(float(np.sqrt(folds.influence_variance)), COPIED_SE),
         squared_std_error=max(float(np.sqrt(folds.influence_variance + squares)), COPIED_SE),
         copied=std_error < COPIED_SE,
@@ -667,3 +689,128 @@ def measured(cell: Cell, frame: pd.DataFrame, fold_seed: int) -> Measured:
                     calls[tag] = reading(built, targets[tag])
     untargeted = base.untargeted_estimate(results[LEVELS[0]])
     return Measured(found, calls, checked, count[0], untargeted)
+
+
+def invalid_delivery(rows: pd.DataFrame, columns: tuple[str, ...]) -> str | None:
+    """Check one new worker result, including a result restored from a shard."""
+    required = {"estimate", "truth", "std_error", "covered", "withheld", *columns}
+    if not required.issubset(rows):
+        return f"missing delivery columns {sorted(required.difference(rows))}"
+    flag = rows["withheld"]
+    if not pd.api.types.is_numeric_dtype(flag) or not flag.isin([0, 1]).all():
+        return "invalid withheld flag"
+    held = flag.eq(1)
+    for key in required - {"ci_upper", "ci_lower", "jointly_covered"}:
+        if not np.isfinite(rows[key].to_numpy(dtype=float)).all():
+            return f"non-finite {key}"
+    for key in ("ci_lower", "ci_upper"):
+        if key in rows and (
+            not rows.loc[held, key].isna().all() or not np.isfinite(rows.loc[~held, key]).all()
+        ):
+            return f"{key} disagrees with withheld"
+    if "ci_lower" in rows and (rows.ci_lower > rows.ci_upper).any():
+        return "reversed limits"
+    for key in ("covered", "rejected", "learned_covered", "covered_without", "jointly_covered"):
+        if key in rows and not rows.loc[held, key].fillna(0).eq(0).all():
+            return f"withheld row credited with {key}"
+    return None
+
+
+def require_delivery(records: list[dict[str, Any]], columns: tuple[str, ...]) -> None:
+    """Refuse stale or mixed checkpoint schemas before projection."""
+    error = invalid_delivery(pd.DataFrame(records), columns)
+    if error:
+        raise RuntimeError(error)
+
+
+SHOWN_COLUMNS = (
+    "withheld_count",
+    "shown_replicates",
+    "shown_coverage",
+    "shown_ci_lower",
+    "shown_ci_upper",
+    "shown_se_ratio",
+)
+
+
+def shown_statistics(group: pd.DataFrame, record: StudyRecord) -> dict[str, float]:
+    """Describe only issued intervals, without removing points from calibration."""
+    if "withheld" not in group:
+        return {}
+    shown = group.loc[group["withheld"] == 0]
+    n = len(shown)
+    hits = int(shown["covered"].sum())
+    pair = binary_pairs(len(group), len(group) - n, hits, 0, 0, 0)["shown_upper"]
+    ci = (
+        clopper_pearson(*pair, confidence_level=record.margins.confidence_level)
+        if pair is not None
+        else Interval(np.nan, np.nan)
+    )
+    values = spread_values(shown, truth_varies=record.truth_varies_by_replicate)
+    spread = float(np.std(values, ddof=1)) if n > 1 and np.ptp(values) > 0 else 0.0
+    return {
+        "withheld_count": len(group) - n,
+        "shown_replicates": n,
+        "shown_coverage": hits / n if n else np.nan,
+        "shown_ci_lower": ci.low,
+        "shown_ci_upper": ci.high,
+        "shown_se_ratio": float(shown["std_error"].mean()) / spread if spread else np.nan,
+    }
+
+
+def _masked(row: pd.Series) -> bool:
+    if not any(key in row for key in SHOWN_COLUMNS):
+        return False
+    if not all(key in row for key in SHOWN_COLUMNS):
+        raise ValueError("incomplete shown statistics")
+    w, s = row["withheld_count"], row["shown_replicates"]
+    if w < 0 or s < 0 or w + s != row["replicates"] or int(w) != w or int(s) != s:
+        raise ValueError("invalid shown counts")
+    if s and not np.isfinite([row[key] for key in SHOWN_COLUMNS[2:5]]).all():
+        raise ValueError("incomplete shown coverage")
+    return bool(w)
+
+
+def coverage_upper(row: pd.Series) -> float:
+    if not _masked(row):
+        return float(row["coverage_ci_upper"])
+    return float(row["shown_ci_upper"]) if row["shown_replicates"] else np.nan
+
+
+def delivery_clause(
+    name: str, *, statistic: str, judge: pf.Judge, applies: pf.Applies
+) -> pf.Clause:
+    """Use delivered lower and shown upper decision endpoints at each loss split."""
+    original = pf.proportion_clause(name, statistic=statistic, judge=judge, applies=applies)
+    empty = pf.Judged(-1.0, False)
+
+    def read(ctx: pf.Context, row: pd.Series) -> pf.Judged:
+        if not _masked(row):
+            return original.read(ctx, row)
+        if not row["shown_replicates"]:
+            return empty
+        return judge(ctx, row, Interval(row["coverage_ci_lower"], row["shown_ci_upper"]))
+
+    def candidates(ctx: pf.Context, row: pd.Series) -> list[tuple[str, pf.Judged]]:
+        assert original.candidates is not None
+        if not _masked(row):
+            return original.candidates(ctx, row)
+        m, s, k = int(row["replicates"]), int(row["shown_replicates"]), ctx.k(row)
+        hits = round(row["coverage"] * m)
+        level = ctx.margins.confidence_level
+        out = []
+        for j in range(k + 1):
+            result = empty
+            if s:
+                # Every lost replicate is imputed as shown. An empty observed
+                # shown set stays a failure even if the completion adds intervals.
+                pairs = binary_pairs(m, int(row["withheld_count"]), hits, k, j, 0)
+                delivered, shown = pairs["delivered_floor"], pairs["shown_upper"]
+                assert delivered is not None and shown is not None
+                low = clopper_pearson(*delivered, confidence_level=level).low
+                high = clopper_pearson(*shown, confidence_level=level).high
+                result = judge(ctx, row, Interval(low, high))
+            out.append((f"j={j} covered", result))
+        return out
+
+    return replace(original, read=read, candidates=candidates)

@@ -7,7 +7,12 @@ estimate and adds 0% to 7% to the variance of the primary cells. Judging every c
 with a standard error that much longer turns no passing verdict red, so the result stands. The
 [refitted
 readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x332_fold_covariance/forecast.csv)
-give each cell. The [recorded-before
+give each cell.
+The [check for a constant treatment
+level](../inference.md#a-difference-with-a-constant-treatment-level) (X385) came later too: it
+withholds the interval in 75 of 4,400 primary samples of `weighted` and in 133 of 10,000 of its
+calibration samples. Every gate holds with them counted as misses or left out.
+The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 

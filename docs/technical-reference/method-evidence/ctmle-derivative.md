@@ -155,6 +155,11 @@ model with a correct treatment law.
 
 ## The ordinary TMLE on the same fit
 
+**Recorded before** X427. The ordinary TMLE comparison used `TMLE.retarget` before it
+applied the arm leverage correction. Its standard errors, coverage and pilot scale can
+change. The point estimates and their paired differences stay the same. No verdict uses
+the ordinary TMLE intervals. See the [ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md).
+
 Each primary row and each calibration, clustered, null, power and robustness row carries the
 ordinary `TMLE`. It uses the same initial outcome fit, the same mechanism and the same bounds.
 Only the derivative columns are removed. The numbers in `paired-tmle.csv` are descriptive, and no

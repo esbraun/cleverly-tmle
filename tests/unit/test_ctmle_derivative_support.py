@@ -302,7 +302,7 @@ def test_only_the_completed_headline_and_equivalent_sweep_qualify(
     fit = _fit("stacked", ALL)
     _check(fit["ate"], "stacked", measured=True)
     (draw,) = fit.repeats
-    raw, fluctuations = fit.estimator.retarget(fit.data, draw.nuisance, estimands=ALL)
+    raw, fluctuations = fit.estimator._retarget_draw(fit.data, draw.nuisance, estimands=ALL)
 
     def provisional(e: Any) -> None:
         assert e.support.label == "experimental" and PROCEDURE in e.support.reason
@@ -413,3 +413,60 @@ def test_restriction_changes_no_estimates(monkeypatch: pytest.MonkeyPatch) -> No
         assert (e.psi, e.std_error, *e.ci) == pytest.approx(
             (other.psi, other.std_error, *other.ci), rel=1e-12, abs=1e-14
         )
+
+
+@pytest.mark.parametrize("design", ["stacked", "missing_outcome"])
+def test_derivative_retarget_requires_the_measured_procedure(design: str) -> None:
+    from cleverly.estimators._nuisance import UnfittedPropensity
+    from cleverly.exceptions import CapabilityError, DataError
+
+    fit = _fit(design, ALL)
+    n = fit.nuisance
+
+    def replay(cache: Any, names: tuple[str, ...] = ALL, **kwargs: Any) -> Any:
+        return fit.estimator.retarget(
+            fit.data, cache, estimands=names, conditions=fit.config.support_conditions, **kwargs
+        )[0]
+
+    intact = replay(n)
+    assert intact["ate"].support == fit["ate"].support
+    assert intact["ate"].support.label == "supported"
+    assert intact["ate"].ci == pytest.approx(fit["ate"].ci, rel=1e-10)
+    assert intact["rr"].support.label == "experimental"
+
+    if design == "missing_outcome":
+        bare = replace(n, missingness=None)
+        removed = replay(bare)["ate"]
+        assert removed.support.label == "experimental"
+        assert removed.psi == pytest.approx(0.1394982, abs=1e-7)
+        restored = replay(bare, missingness=n.missingness)["ate"]
+        assert restored.support == intact["ate"].support
+        assert restored.ci == pytest.approx(intact["ate"].ci, rel=1e-10)
+        return
+
+    plain = replay(replace(n, treatment_partner=None, targeting_outcome=None))["ate"]
+    assert plain.leverage is not None
+    assert plain.support.label == "experimental"
+    assert PROCEDURE in plain.support.reason and SLUG not in plain.support.evidence
+    assert plain.ci == pytest.approx((0.08398, 0.17682), abs=5.1e-6)
+    unfitted = UnfittedPropensity(np.full_like(n.propensity.values, np.nan), n.propensity.arms)
+    with pytest.raises(ValueError, match="never fitted"):
+        replay(replace(n, propensity=unfitted))
+
+    assignment = n.folds.assignment
+
+    def with_folds(labels: np.ndarray, count: int = 5) -> Any:
+        return replace(n, folds=replace(n.folds, assignment=labels, n_folds=count))
+
+    assert replay(with_folds(assignment[:-1]))["ate"].support.label == "experimental"
+    with pytest.raises(DataError, match="fold"):
+        replay(with_folds(assignment % 4, 4))
+    for labels in (assignment[::-1], 4 - assignment):
+        estimate = replay(with_folds(labels))["ate"]
+        assert estimate.support == intact["ate"].support
+        assert estimate.psi == intact["ate"].psi
+    for names in (("ate",), ALL[::-1], ("rr",), ("ate", "att")):
+        supported = {k for k, e in replay(n, names).items() if e.support.label == "supported"}
+        assert supported == ({"ate"} if names in (("ate",), ALL[::-1]) else set())
+    with pytest.raises(CapabilityError):
+        replay(n, ("ate", "msm"))
