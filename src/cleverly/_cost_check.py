@@ -27,6 +27,7 @@ import inspect
 import os
 import random
 import sys
+import weakref
 from abc import ABCMeta
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -303,6 +304,78 @@ _BOOSTERS = {
 }
 
 
+#: Cells and pandas storage whose reads run no user code.
+_CELLS = {str, bytes, float, int, bool, type(None)}
+_ARRAYS = {
+    "ArrowStringArray",
+    "ArrowStringArrayNumpySemantics",
+    "BooleanArray",
+    "Categorical",
+    "DatetimeArray",
+    "FloatingArray",
+    "IntegerArray",
+    "StringArray",
+    "StringArrayNumpySemantics",
+}
+_INDEXES = {"DatetimeIndex", "Float64Index", "Index", "Int64Index", "RangeIndex", "UInt64Index"}
+
+
+def _from_library(kind: Any, package: str, names: set[str]) -> bool:
+    """Whether ``kind`` is a named class of ``package`` and not a class that claims its name."""
+    module, name = kind.__module__, kind.__name__
+    if type(module) is not str or not module.startswith(package) or name not in names:
+        return False
+    source = sys.modules.get(module)
+    return source is not None and vars(source).get(name) is kind
+
+
+def _plain_column(values: Any) -> bool:
+    """Whether the storage of one pandas block or index holds plain values only."""
+    kind = type(values)
+    if kind is np.ndarray:
+        # An object array is the string column of pandas before version 3.
+        return values.dtype.metadata is None and (
+            not values.dtype.hasobject
+            or (values.dtype == object and set(map(type, values.flat)) <= _CELLS | {type(pd.NA)})
+        )
+    if not _from_library(kind, "pandas", _ARRAYS):
+        return False
+    if kind.__name__ == "Categorical":
+        return _plain_index(values.categories)
+    return not kind.__name__.startswith("StringArray") or _plain_column(values._ndarray)
+
+
+def _plain_index(index: Any) -> bool:
+    kind = type(index)
+    return (
+        _from_library(kind, "pandas", _INDEXES)
+        and type(index.name) in _CELLS
+        and (kind is pd.RangeIndex or _plain_column(index._data))
+    )
+
+
+def _plain_frame(frame: Any) -> bool:
+    """Whether copying and reading ``frame`` runs no user code."""
+    if type(frame) is not pd.DataFrame:
+        if not _from_library(type(frame), "polars", {"DataFrame"}):
+            return False
+        plain = ("String", "Utf8", "Boolean", "Categorical", "Enum", "Null")
+        return all(
+            d.is_numeric() or d.is_temporal() or str(d.base_type()) in plain for d in frame.dtypes
+        )
+    return (
+        # An accessor or a user attribute is stored beside the library's own state.
+        vars(frame).keys() <= {"_mgr", "_attrs", "_flags", "_item_cache"}
+        # pandas copies the metadata deeply with every frame it derives.
+        and type(frame._attrs) is dict
+        and not frame._attrs
+        and _plain_index(frame.index)
+        and _plain_index(frame.columns)
+        and all(type(k) is str for k in frame.columns)
+        and all(_plain_column(b.values) for b in frame._mgr.blocks)
+    )
+
+
 def _safe_inputs(*inputs: Any) -> bool:
     """Can an extra preview read these settings without entering user code?
 
@@ -336,32 +409,14 @@ def _safe_inputs(*inputs: Any) -> bool:
         if kind is dict:
             return len(value) <= remaining and all(safe(k) and safe(v) for k, v in value.items())
         if kind is np.ndarray:
-            return (
-                not value.dtype.hasobject
-                and value.dtype.metadata is None
-                and (value.base is None or (type(value.base) is np.ndarray and safe(value.base)))
+            return _plain_column(value) and (
+                value.base is None or (type(value.base) is np.ndarray and safe(value.base))
             )
-        if kind is pd.DataFrame:
-            # Avoid accessors, extension columns, arbitrary labels and metadata copied by pandas.
-            return (
-                all(
-                    type(k) is str and k in ("_mgr", "_attrs", "_flags", "_item_cache")
-                    for k in vars(value)
-                )
-                and type(value._attrs) is dict
-                and not value._attrs
-                and type(value.index) is pd.RangeIndex
-                and type(value.columns) is pd.Index
-                and safe(value.index.name)
-                and safe(value.columns.name)
-                and any(
-                    type(value.columns._data) is t
-                    for t in (np.ndarray, pd.arrays.ArrowStringArray, pd.arrays.StringArray)
-                )
-                and len(value.columns) <= remaining
-                and all(type(k) is str for k in value.columns)
-                and all(safe(b.values) for b in value._mgr.blocks)
-            )
+        if kind is pd.DataFrame or _from_library(kind, "polars", {"DataFrame"}):
+            return _plain_frame(value)
+        if kind is weakref.ReferenceType:
+            # A fit leaves one in the data it has checked. Reading the data does not follow it.
+            return True
         module = kind.__module__
         if type(module) is not str or not (
             module == "numpy" or module in _BOOSTERS or module.startswith(("cleverly.", "sklearn."))

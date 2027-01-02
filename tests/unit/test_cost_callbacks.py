@@ -504,3 +504,48 @@ def test_one_pass_columns() -> None:
         plain = engine.fit(point._linear_frame(), **columns)
     checked = engine.fit(point._linear_frame(), **point.COLUMNS)
     pd.testing.assert_frame_equal(plain.to_frame(), checked.to_frame(), check_exact=True)
+
+
+def _string_frames() -> dict[str, Any]:
+    frame = pd.DataFrame({"a": [1.0, 2.0, 3.0], "s": ["x", "y", "z"]})
+    frames: dict[str, Any] = {
+        "strings": frame,
+        "filtered": frame[frame["a"] > 1],
+        "categorical": frame.astype({"s": "category"}),
+        "object": frame.astype({"s": object}),
+        "nullable": frame.astype({"a": "Float64", "s": "string"}),
+        "dates": frame.assign(d=pd.date_range("2020", periods=3)),
+        "string index": frame.set_index("s"),
+    }
+    return frames
+
+
+@pytest.mark.parametrize("name", sorted(_string_frames()))
+def test_plain_frames_keep_the_preview(name: str) -> None:
+    from cleverly._cost_check import _safe_inputs
+
+    assert _safe_inputs(_string_frames()[name])
+
+
+def test_a_polars_frame_keeps_the_preview_unless_it_holds_objects() -> None:
+    from cleverly._cost_check import _safe_inputs
+
+    pl = pytest.importorskip("polars")
+    assert _safe_inputs(pl.DataFrame({"a": [1.0, None], "s": ["x", "y"], "b": [True, False]}))
+    held = pl.Series([object()], dtype=pl.Object)
+    assert not _safe_inputs(pl.DataFrame({"a": held}))
+
+
+def test_user_objects_inside_a_frame_stop_the_preview() -> None:
+    from cleverly._cost_check import _safe_inputs
+
+    frame = pd.DataFrame({"a": [1.0]})
+    assert not _safe_inputs(pd.DataFrame({"a": pd.Categorical([object()])}))
+    assert not _safe_inputs(frame.set_index(pd.Index([object()])))
+
+    class Text(str):
+        __slots__ = ()
+
+    cells = np.empty(1, dtype=object)
+    cells[0] = Text("x")
+    assert not _safe_inputs(cells)
