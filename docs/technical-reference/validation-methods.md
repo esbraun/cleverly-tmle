@@ -922,7 +922,7 @@ treatment each contribute one without reading a matrix. A dose factor precludes 
 descriptive product because the observed ratio cannot supply the law across labels.
 
 At a mixed visit with a fitted treatment model, the density route checks categorical
-cells separately when each cell observed at risk has positive total weight. The
+cells separately, one for each cell that a row at risk with positive weight holds. The
 classifier route fits no such factor.
 
 A blip projection tests each node fit's members, named by the node, and the pre-node retention
@@ -5120,9 +5120,9 @@ When the final regimen labels are distinct, a fitted policy uses each held-out r
 fold map on the right. Randomization averages $h$ over the mapped values with that row's
 branch probabilities. For a population-target cap the stored map uses the full sample,
 even if a classifier trained on assignments from fold-specific caps. At a mixed density
-node, all rows at risk determine the categorical cells and their order in the fitted
-probability matrix. A cell keeps its column even if all its rows have zero weight.
-Only rows at risk with positive weight enter the balance and calibration moments.
+node, the rows at risk with positive weight determine the categorical cells and their order
+in the fitted probability matrix. A cell whose rows all have zero weight has no column.
+The same rows enter the balance and calibration moments.
 Categorical visits contribute mapped arm probabilities to calibration and have no dose balance row.
 
 The cumulative ratio's Hill tail index is printed per node: Díaz et al.
