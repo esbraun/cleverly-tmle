@@ -491,7 +491,8 @@ class Fluctuation:
     best_iterate : int or None
         Under ``iterate="best"``, the index of the iterate the fit reports (``0`` is the
         initial fit, taken only when the walk took no step).  ``n_iter`` and ``trace`` describe
-        the whole walk.  ``None`` under ``iterate="last"``.
+        the whole walk. A bounded free-basis walk reports the passing step if one exists,
+        otherwise the first minimum of the whitened score norm. ``None`` under ``iterate="last"``.
     outcome_floor : OutcomeFloor or None
         The interval the outcome predictions were clipped into
         (:class:`~cleverly.utils.bounds.OutcomeFloor`).  A solve that continues from a
@@ -736,7 +737,8 @@ def solve_fluctuation(
         untouched, unless a rule or a bound routes the call.  ``"best"`` keeps the iterate
         ``k >= 1`` whose raw score vector has the smallest 2-norm, the first of any tie
         (:class:`~cleverly.fluctuation._score.BestIterate`), and judges ``converged`` there.
-        For a ``free_basis`` the norm is the whitened one.
+        For a ``free_basis`` the norm is the whitened one. With ``step_bound`` on that basis,
+        a step meeting the stopping rule takes precedence over the minimum.
     """
     if step_bound is not None:
         return _solve_fluctuation_bounded(
@@ -1363,12 +1365,12 @@ def _solve_fluctuation_bounded(
     form's under ``target_weights``).  The Hessian condition number and the coefficient standard
     errors are read at the reported fit, because the walk forms no Newton Hessian.
 
-    Under ``iterate="best"`` each iterate ``k >= 1`` is offered to a
-    :class:`~cleverly.fluctuation._score.BestIterate` by the 2-norm of its raw score vector, and
-    the walk reports the snapshot.  The walk still ends by the rule, so ``n_iter`` and ``trace``
-    describe the whole walk, and ``converged`` is judged at the reported iterate.  A fixed-length
-    step lands within one bound of the root and then oscillates around it, which is where the
-    best iterate differs from the last.
+    Under ``iterate="best"`` the walk offers each step to
+    :class:`~cleverly.fluctuation._score.BestIterate` by its score norm, whitened for a
+    free basis. A free-basis walk that meets its rule keeps the live state, the only one
+    that passed. Otherwise the walk reports the snapshot. ``n_iter`` and ``trace`` describe
+    the whole walk, and ``converged`` is judged at the reported iterate. A fixed-length
+    step can oscillate around the root, so the minimum can precede the last step.
 
     For a submodel with a :attr:`~cleverly.fluctuation.submodel.Submodel.free_basis` the direction,
     the bound, the ranking, the tests and the fixed step's exit are read in a basis built from the
@@ -1470,7 +1472,9 @@ def _solve_fluctuation_bounded(
             break
 
     reported: int | None = None
-    if best is not None:
+    if best is not None and submodel.free_basis and met:
+        reported = iterations
+    elif best is not None:
         reported = iterations if best.k is None else best.k
         if best.state is not None:
             epsilon, current, carried, score, thresholds, ratio, state, met = best.state

@@ -41,6 +41,11 @@ can now lose its interval even if each cause has one. The estimate and diagnosti
 stay available. In a mixed `incidence_total()` table, each row that supplies inference
 keeps its standard error.
 
+The [AdaptiveIPTW guide](../technical-reference/adaptive-iptw.md#the-estimator)
+now explains why adding a constant to a continuous outcome can move the targeted
+ATE estimate. With `form="one_step"`, the estimate stays the same if each arm's
+reduced predictions shift by that constant.
+
 ## Release history
 
 - [cleverly 0.2.12](release-notes-0.2.12.md)

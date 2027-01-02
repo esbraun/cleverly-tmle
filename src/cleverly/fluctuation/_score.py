@@ -488,7 +488,8 @@ class BestIterate:
     step exists.  An offer replaces the snapshot when its norm is strictly smaller, so the
     first of tied iterates wins, as in ``tmle3``.  The one-step walk never raises its norm, so
     there ``last_on_ties=True`` makes a tie take the later iterate, and the reported iterate is
-    the last one.
+    the last one. A bounded free-basis walk uses the snapshot only when no step meets
+    its stopping rule. Its snapshot ranks steps by the whitened score norm.
 
     Parameters
     ----------
