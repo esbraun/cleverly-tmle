@@ -4914,22 +4914,7 @@ cast(Any, ParameterEstimate).__signature__ = _estimate_signature.replace(
     parameters=[
         p
         for p in _estimate_signature.parameters.values()
-        if p.name
-        not in {
-            "cautions",
-            "assumptions",
-            "_readings",
-            "_adaptive",
-            "_adaptive_pair",
-            "_split_implicit",
-            "_split_adaptive",
-            "_split_base",
-            "_record",
-            "_inherited_flag",
-            "_contrast",
-            "_split_added",
-            "_split_withheld",
-        }
+        if not p.name.startswith("_") and p.name not in {"cautions", "assumptions"}
     ]
 )
 
