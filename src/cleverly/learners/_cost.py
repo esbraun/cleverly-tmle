@@ -545,9 +545,8 @@ class MemberCost:
         """The CPU and wall seconds of one fit at any thread count.
 
         Between modelled counts the log seconds are interpolated in ``log k``; above the
-        largest, CPU and wall both stay at the largest's and the price is flagged.  Further
-        threads add CPU time, by far less than in proportion on the long fits, so the held CPU
-        is low and a CPU scaled by ``k`` would be several times too high.
+        largest, CPU and wall both stay at the largest's and the price is flagged. Extra
+        threads can use more CPU time than this estimate allows.
 
         Parameters
         ----------
@@ -841,7 +840,7 @@ def core_hours_text(point: float, low: float, high: float) -> str:
     Parameters
     ----------
     point : float
-        The estimate, single-thread CPU hours.
+        The point estimate in CPU hours.
     low : float
         The low end of its range.
     high : float
@@ -886,9 +885,9 @@ def extrapolation_notes(plan: Any) -> tuple[str, ...]:
         )
     if plan.beyond_threads:
         notes.append(
-            "Some fits run on more threads than the cost model was measured at: two for "
-            "boosting, one for the lasso. Their times are held at that count. More threads use "
-            "more CPU time in all, so the CPU estimate can be too low there."
+            "Some fits use more threads than the model covers. Their CPU and elapsed times "
+            "stay at the estimates for two threads for boosting or one for lasso. Extra "
+            "threads can increase CPU time, so the estimate can be too low."
         )
     if plan.shape_unknown:
         notes.append(
@@ -1076,7 +1075,7 @@ def warning_text(
     if serial:
         both = f" {serial}"
         if together is not None:
-            both += f" Together the fit takes at least {duration_text(together)}."
+            both += f" The low estimate for both together is {duration_text(together)}."
     return (
         f"The default learner library's {plan.priced_fits:,} priced candidate fits "
         f"alone are estimated at {cpu}{extrapolated}, a wall time of "

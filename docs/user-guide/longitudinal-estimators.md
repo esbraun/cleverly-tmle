@@ -38,7 +38,9 @@ Use `planned_fits` to count candidate fits before you start. When none has a pri
 `plan.default_core_hours` returns `None`. Otherwise, the figure covers the priced fits
 alone. It leaves out the random forest, which can take most of the time, and the lasso for
 regression. Read `plan.unpriced_members` for the missing work at each task. Time a smaller
-run even if you see no warning, or try a smaller library without the forest.
+run even if you see no warning, or try a smaller library without the forest. For example,
+if a treatment rule at a later visit calls your function, LTMLE and SDR skip the automatic
+cost check. Asking for a plan yourself can run the rule.
 [Know what the default learners cost](run-time-and-memory.md#know-what-the-default-learners-cost)
 explains the separate warnings for the cost of collaborative survival selection and the
 number of treatment fits in point-treatment collaborative TMLE.

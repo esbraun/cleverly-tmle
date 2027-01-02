@@ -231,6 +231,8 @@ unchanged (`tests/unit/test_treatment_route_validation.py`).
 
 The [cost estimate](../user-guide/run-time-and-memory.md#know-what-the-default-learners-cost)
 covers boosting for both tasks at one and two threads and lasso classification at one thread.
+Above those counts, CPU and wall seconds per fit stay at the highest count that passed
+for that task. The concurrency calculation still uses the requested thread count.
 For the lasso, the estimated rarer-class count in an inner training fold (80% of the training
 rows times the smaller class share) must reach four per column. Fits above 90,000 training
 rows have no price. Each accepted pair predicted CPU time within a factor of 1.5 on every

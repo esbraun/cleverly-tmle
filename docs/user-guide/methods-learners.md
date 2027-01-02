@@ -53,7 +53,9 @@ Collaborative TMLE fits one treatment model for each candidate along its search.
 its reduced regressions on every round of its correction loop ([DR-TMLE](#dr-tmle)). The
 cross-fitting folds and the size of the learner library multiply each of those fits. With the
 default library the same data can take hours instead of seconds, so choose the learners for these
-two methods yourself. [Know what the default learners
+two methods yourself. A custom learner or splitter can prevent the automatic time warning,
+even when another model uses the default library. The fit skips an extra plan that could
+call your code. Collaborative TMLE still checks the plan it makes for its search. [Know what the default learners
 cost](run-time-and-memory.md#know-what-the-default-learners-cost) explains how to budget learner time.
 
 ### Collaborative TMLE

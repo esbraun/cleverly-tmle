@@ -33,6 +33,7 @@ from __future__ import annotations
 import inspect
 import warnings
 from collections import Counter
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -187,9 +188,9 @@ class PlannedFitRow:
     by_candidate : tuple of tuple
         ``(name, candidate_fits)`` per base estimator, in first-seen order.
     core_seconds : tuple of float or None
-        ``(point, low, high)``: the single-thread CPU seconds the row's default-library
-        candidate fits are estimated to take (:mod:`cleverly.learners._cost`), or ``None``
-        when none of them is priced.  An estimate for planning, not a count.
+        ``(point, low, high)`` CPU seconds of priced default candidates, or ``None`` when
+        none has a price. The point and low estimates use the planned threads up to the
+        model's limit for each learner. The high estimate uses one thread.
     unpriced_fits : int
         Default-library candidate fits the estimate leaves out: a member or task with no
         cost model, a candidate added to the default library (the density-ratio route's), or
@@ -202,7 +203,7 @@ class PlannedFitRow:
         ``(member, MemberPrice)``: the row's price by default-library member, largest point
         first.
     beyond_threads : bool
-        Whether a priced fit runs on more threads than the cost model was measured at.
+        Whether a priced fit uses more threads than the cost model covers.
     shape_unknown : bool
         Whether a priced fit's design columns were given without their classes, so it is
         priced with every column dense.
@@ -470,8 +471,8 @@ class PlannedFits:
 
         The sum of the rows' :attr:`PlannedFitRow.core_seconds`, or ``None`` when no row is
         priced.  The default learner library's own candidates only: a learner you pass is left
-        out, unless it is a ``SuperLearner`` on the default library.  On ``k`` busy cores the
-        wall time is at best this divided by ``k``.
+        out, unless it is a ``SuperLearner`` on the default library. The warning uses each learner's
+        estimated wall time and how many fits can run at once.
         """
         costs = [row.core_seconds for row in self.rows if row.core_seconds is not None]
         if not costs:
@@ -577,7 +578,7 @@ class PlannedFits:
 
     @property
     def beyond_threads(self) -> bool:
-        """Whether a priced fit runs on more threads than the cost model was measured at."""
+        """Whether a priced fit uses more threads than the cost model covers."""
         return any(row.beyond_threads for row in self.rows)
 
     @property
@@ -708,7 +709,7 @@ class Count:
         Already-priced seconds by default-library member, carried by a row absorbed from
         another preview.
     beyond_threads : bool
-        Whether an already-priced fit ran beyond the measured thread counts.
+        Whether a fit already priced uses more threads than the cost model covers.
     shape_unknown : bool
         Whether an already-priced fit was priced without its columns' classes.
     refused : dict
@@ -802,12 +803,17 @@ def _final_step(learner: Learner) -> Learner:
 
 
 _TAKES_CV: dict[type, bool] = {}
+# A fit's automatic preview must not populate the public planner's cache.
+_preview_cv: ContextVar[dict[type, bool] | None] = ContextVar("preview_cv", default=None)
 
 
 def _takes_cv(kind: type) -> bool:
     """Whether an estimator class has a ``cv`` parameter (read once per class: a long panel's
     plan step reads it thousands of times, and ``get_params`` dominated it)."""
-    known = _TAKES_CV.get(kind)
+    cache = _preview_cv.get()
+    if cache is None:
+        cache = _TAKES_CV
+    known = cache.get(kind)
     if known is not None:
         return known
     names = getattr(kind, "_get_param_names", None)
@@ -815,7 +821,7 @@ def _takes_cv(kind: type) -> bool:
         takes = names is not None and "cv" in names()
     except (AttributeError, TypeError, RuntimeError):  # pragma: no cover - not an estimator
         takes = False
-    _TAKES_CV[kind] = takes
+    cache[kind] = takes
     return takes
 
 
