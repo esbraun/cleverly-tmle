@@ -25,16 +25,16 @@ with missing outcomes. In one group 0.2% to 1% of the outcomes are seen, except 
 | `few`: about two treated responders | in sample | 98.6% | 98.0% |
 | `reference`: about two untreated responders | in sample | 99.7% | 99.4% |
 | `extrap`: about one responder, and the group carries little of the risk | in sample | 97.0% | 96.2% |
-| `fold5`: the same | five stacked folds | 95.5% | 94.6% |
+| `fold5`: the same | five stacked folds | 95.6% | 94.6% |
 | control `few_slope`: `few` with the linear bound alone | in sample | 92.2% | 91.1% |
 | control `extrap_slope`: `extrap` with the linear bound alone | in sample | 64.5% | 62.5% |
-| control `initial`: `fold5` with the predictions before targeting | five stacked folds | 87.1% | 85.7% |
+| control `initial`: `fold5` with predictions from before targeting, and treatment chances in place of the treatment received | five stacked folds | 87.1% | 85.7% |
 
 The lower limit is the 99% confidence limit for coverage. It must reach 92% in the first
 five rows and stay below 92% in the controls. All eight checks pass.
 
 The coverage is an average over samples that differ a lot. In the two `extrap` laws it
-depends on what the small group shows:
+depends on what the small group shows. These counts are descriptive and have no check:
 
 | outcomes seen in the group | `extrap` | `fold5` |
 | --- | ---: | ---: |
@@ -42,12 +42,20 @@ depends on what the small group shows:
 | none | 1,335 of 1,436 (93.0%) | 1,333 of 1,480 (90.1%) |
 | only ones | 6 of 11 | 3 of 13 |
 | both | 0 of 15 | 8 of 29 |
+| both, exactly one of each | 0 of 9 | 1 of 20 |
 
-- With no outcome at all, a fixed risk change counted as variance leaves too little room
-  for sampling error. Without the revision 52 of 1,432 such samples covered. In a separate
-  example with unequal weights 39 of 46 covered.
-- A group with one success and one failure gets no addition. With an additive outcome
-  model that missed an interaction, three of nine such samples covered.
+With no outcome at all, a fixed risk change counted as variance leaves too little room for
+sampling error. In `fold5` the mean width of these intervals is
+2.31, and all 147 misses lie above the truth. With the linear bound alone (control `extrap_slope`) 52 of 1,432 such
+samples covered.
+
+A group with one success and one failure gets no addition. It is the weakest case: nearly
+every such interval missed.
+
+Two small examples outside the study, run while the rule was designed, point the same way.
+With unequal weights 39 of 46 samples without an outcome in the group covered. With an
+additive outcome model that missed an interaction, three of nine samples with both outcomes
+covered.
 
 Read the event and response counts together, and look for the overlap caution
 `poor_overlap`. Validate the interval with the learners and weights you use.
@@ -154,8 +162,9 @@ are checked the same way in `tests/unit/test_x424_design.py`.
 
 ## How to read a result
 
-For a gated interval the lower confidence limit for coverage must reach
-92%. Each tail has its own 4% check. The two precision checks for common
+In both studies the lower confidence limit for coverage must reach 92% in a
+gated interval. The rest of this section describes the first study. Each tail
+has its own 4% check. The two precision checks for common
 outcomes also cap the upper confidence limit for coverage at 98% and
 compare mean relative length. The hidden-side case checks the size of
 the increase in length. The module gives the paired comparisons and
