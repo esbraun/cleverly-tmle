@@ -1,5 +1,9 @@
 # C-TMLE0 derivative covariate
 
+**Recorded before** X426. The new allowance can widen binary mean, difference and ratio intervals with missing outcomes.
+These reporting cells set no coverage floor.
+The [ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md) identifies the run.
+
 This study validates C-TMLE0, `CTMLE(strategy="derivative")`. One TMLE update adds, for
 each arm, the derivative of the clever covariate along the lasso penalty. The declared comparator
 is R [`ctmle`](https://github.com/jucheng1992/ctmle) 0.1.2 at pinned commit

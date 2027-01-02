@@ -597,6 +597,12 @@ on an ordinary `TMLE` fit, the arm means, their contrasts and ratios, `ey_obs`, 
 re-estimated at each $\gamma$, each with its own confidence interval, and
 `tipping_gamma(use_ci=True)` finds where an interval limit reaches the null.
 
+For a yes/no outcome, the fitted interval at zero can be wider than the intervals
+on either side of zero. At zero the fit checks what could happen if a group with
+few responses had a different risk. The estimates at other shifts use their own
+intervals. Check the limits at zero and at the shifts you consider plausible before
+interpreting a [crossing near zero](../technical-reference/validation-methods.md#targeted-missingness-tilt).
+
 The search uses the estimate's own null: 0 for a difference and 1 for a risk or odds ratio. A
 mean, such as `ey1` or `ey_obs`, has no natural null, so `tipping_gamma()` asks you for one with
 `null_hypothesis=` (for example, the risk level that would change a decision).

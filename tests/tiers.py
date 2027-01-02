@@ -135,6 +135,7 @@ ONCE: frozenset[str] = frozenset(
         "correlated_contrast_interval_design",
         "policy_ratio_interval_design",
         "x424_design",
+        "mar_hidden_design",
         "static_arm_rr_interval_design",
         "x334_design",
         "x334_registration",

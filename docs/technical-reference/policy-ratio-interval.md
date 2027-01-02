@@ -5,6 +5,25 @@ policies share observations and one group has few outcomes of one kind.
 Every check passes. The lower 99% confidence limit for coverage is at
 least 93.9% in each gated reading, against a floor of 92%.
 
+## Missing outcomes in point estimates
+
+The study on this page predates the [missing-outcome allowance](inference.md#binary-risks-with-missing-outcomes).
+In exploratory checks, median interval widths changed by the following
+factors relative to the earlier calculation.
+
+| People, event rate, overlap | Treated risk | Risk difference | Risk ratio |
+| --- | ---: | ---: | ---: |
+| 2,000, 2%, good | 1.15 | 1.10 | 1.03 |
+| 500, 10%, good | 1.00 | 1.00 | 1.00 |
+| 1,000, 10%, poor | 1.26 | 1.21 | 1.14 |
+
+With a wrong response model, coverage can stay below 90% without a caution.
+The response model omitted the interaction between treatment and a binary covariate.
+The difference interval covered in 93 of 110 samples with few treated responses
+(`few`) and 88 of 110 with few reference responses (`ref_p2`). Nothing in the
+fit shows this coverage failure. These are exploratory results, separate from
+the planned `mar_hidden` study.
+
 ## What changed for the population attributable fraction
 
 The five PAF rows below describe the earlier interval. At zero tilt the binary

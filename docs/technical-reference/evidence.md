@@ -80,6 +80,13 @@ follows from it.
 
 ## Where the repeated-sampling evidence lives
 
+For [binary risks with missing outcomes](inference.md#binary-risks-with-missing-outcomes),
+`tests/unit/test_policy_ratio_interval.py` enumerates risk replacements and
+checks the change in the gradients against the component curves. The proposed
+`tests/studies/mar_hidden.md` coverage criteria await a reviewed run.
+[Exploratory checks](policy-ratio-interval.md#missing-outcomes-in-point-estimates)
+include a response model that hides a thin group.
+
 The [policy ratio study](policy-ratio-interval.md) predates the change to binary PAF
 intervals. Direct enumeration in `tests/unit/test_policy_ratio_interval.py` checks
 both fitted risks. Coverage in the five proposed production cells and discrimination

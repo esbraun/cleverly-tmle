@@ -942,8 +942,17 @@ def targeted_tilt_estimates(
                 raise ValueError(f"no targeted tilt for the {kind!r} kind")
         return out
 
+    def restore_zero(values: dict[str, Any]) -> dict[str, Any]:
+        # Zero tilt reads this split's original solve, after any fold averaging.
+        if not point_only and not np.any(tilt):
+            for name, value in values.items():
+                source = (repeat.estimates or {}).get(name, result[name])
+                if source._mar is not None:
+                    values[name] = replace(value, _mar=source._mar)
+        return values
+
     if folds is None:
-        return report(None), converged
+        return restore_zero(report(None)), converged
     from ..estimators.tmle import _average_over_folds, _fold_centring
 
     # The fold-evaluated construction: the equal 1/V average of the fold plug-ins, with the
@@ -963,4 +972,4 @@ def targeted_tilt_estimates(
     )
     if point_only:
         return {name: TiltPoint(float(averaged[name].psi)) for name in averaged}, converged
-    return averaged, converged
+    return restore_zero(averaged), converged

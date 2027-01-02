@@ -247,6 +247,18 @@ def fitted(request: pytest.FixtureRequest) -> Any:
     return _fit(**CONSTRUCTIONS[request.param])
 
 
+@pytest.fixture
+def tilt_control(request: pytest.FixtureRequest, fitted: Any) -> Any:
+    """Same fitted law with the zero-only supplement disabled for continuity checks."""
+    from unittest.mock import patch
+
+    from cleverly.inference import _hidden
+
+    # Recover the matching construction from the module-scoped parametrized fit.
+    with patch.object(_hidden, "_mar_mode", return_value="off"):
+        return _fit(**CONSTRUCTIONS[request.node.callspec.params["fitted"]])
+
+
 class TestGammaZeroIsTheFit:
     def test_the_targeted_tilt_at_zero_is_the_reported_estimate(self, fitted: Any) -> None:
         targets = list(_tilt_targets(fitted).values())
@@ -265,12 +277,19 @@ class TestGammaZeroIsTheFit:
                 if fitted[name].components is not None and fitted[name].supplies_inference:
                     assert corrected.ci == pytest.approx(fitted[name].ci, rel=1e-6, abs=1e-10)
 
-    def test_the_curve_is_continuous_at_zero(self, fitted: Any) -> None:
+    def test_the_curve_is_continuous_at_zero(self, fitted: Any, tilt_control: Any) -> None:
         frame = missingness_tilt(fitted, [-1e-7, 0.0, 1e-7]).to_frame()
+        control = missingness_tilt(tilt_control, [-1e-7, 0.0, 1e-7]).to_frame()
         for name in frame["estimand"].unique():
             rows = frame[frame["estimand"] == name]
+            original = control[control["estimand"] == name]
+            np.testing.assert_array_equal(rows["psi"], original["psi"])
+            np.testing.assert_array_equal(
+                rows["std_err"].iloc[[0, 2]], original["std_err"].iloc[[0, 2]]
+            )
+            assert rows["std_err"].iloc[1] == pytest.approx(fitted[name].std_error, rel=1e-6)
             assert np.ptp(rows["psi"]) < 1e-5 * max(1.0, abs(fitted[name].psi))
-            assert np.ptp(rows["std_err"]) < 1e-4 * fitted[name].std_error
+            assert np.ptp(original["std_err"]) < 1e-4 * tilt_control[name].std_error
 
     def test_off_zero_every_target_carries_an_interval_unless_withheld(self, fitted: Any) -> None:
         frame = missingness_tilt(fitted, [1.0]).to_frame()
@@ -615,10 +634,12 @@ class TestTheReadingNamesEveryComposition:
         rules = self._rules(result, monkeypatch)
         assert rules and all("+stratified" in rule for rule in rules), rules
 
-    def test_off_zero_every_target_keeps_the_fits_interval_scale(self, fitted: Any) -> None:
+    def test_off_zero_every_target_keeps_the_fits_interval_scale(
+        self, fitted: Any, tilt_control: Any
+    ) -> None:
         """The tilted estimate forms its interval on the fit's scale (range-logit, MOVER).
 
-        The control is the interval at gamma near zero, which must reproduce the fit's.
+        Near zero the control retains the original limits. At zero the fit also pays the MAR allowance.
         """
         from cleverly.sensitivity.missingness import _targeted_tilt
 
@@ -626,10 +647,12 @@ class TestTheReadingNamesEveryComposition:
         direction = dict.fromkeys(fitted.data.arm_codes, 1.0)
         # The draws combine by the fit's own rule, as the reported estimates do.
         near = _targeted_tilt(fitted, targets, 1e-9, direction)
+        zero = _targeted_tilt(fitted, targets, 0.0, direction)
         far = _targeted_tilt(fitted, targets, 1.0, direction)
         for name, estimate in far.items():
             assert estimate.interval_scale == fitted[name].interval_scale, name
-            assert near[name].ci == pytest.approx(fitted[name].ci, rel=1e-5, abs=1e-8)
+            assert near[name].ci == pytest.approx(tilt_control[name].ci, rel=1e-5, abs=1e-8)
+            assert zero[name].ci == pytest.approx(fitted[name].ci, rel=1e-5, abs=1e-8)
         # A nonzero witness: a binary arm mean off zero is not symmetric about its estimate.
         level = next(e for e in far.values() if e.interval_scale == "range_logit")
         low, high = level.ci

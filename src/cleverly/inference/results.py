@@ -1127,7 +1127,7 @@ def _input_reason(inputs: Sequence[ParameterEstimate]) -> str:
     if any(item._flag for item in inputs):
         return _DERIVED_REASON
     if any(
-        item._added or item._split_added or item._inherited_flag == _DROPPED_REASON
+        item._before_mar or item._split_added or item._inherited_flag == _DROPPED_REASON
         for item in inputs
     ):
         return _DROPPED_REASON
@@ -1612,6 +1612,26 @@ def _difference_of_means(
     that the contrast is the difference of the two in its estimate and its curve. Any other
     contrast, and every clustered one, is returned unchanged.
     """
+    from ._hidden import _Mar
+
+    if (
+        estimate.scale == "difference"
+        and len(inputs) == 2
+        and all(item.scale == "level" for item in inputs)
+    ):
+        for i in (0, 1):
+            left, right = inputs[i], inputs[1 - i]
+            if (
+                slopes[i] == 1
+                and slopes[1 - i] == -1
+                and abs(estimate.psi - (left.psi - right.psi)) <= 1e-9
+            ):
+                mar = _Mar.make(
+                    left._record, right._record, "difference", estimate.alpha, pooled=True
+                )
+                if mar is not None:
+                    estimate = replace(estimate, _mar=mar)
+                break
     if (
         estimate.scale != "difference"
         or estimate.n_clusters < estimate.n
@@ -1815,6 +1835,9 @@ def transform_estimate(
         mapped,
         transform=transform,
         _contrast=None if estimate._contrast is None else estimate._contrast.mapped(slope),
+        _mar=None
+        if estimate._mar is None
+        else replace(estimate._mar, gross=estimate._mar.gross * slope**2),
         skew_interval=estimate._contrast is not None,
         _incidence=estimate._incidence,
         _inherited_flag=_input_reason([estimate]) if estimate._contrast is None else "",
@@ -2591,6 +2614,17 @@ def ratio_contrast(
     ):
         reason = "Missing policy records prevent checking whether these means share rows."
         return replace(estimate, support=experimental_for(estimate.support, reason))
+    from ._hidden import _Mar
+
+    mar = _Mar.make(
+        top._record,
+        bottom._record,
+        "complement" if complement and kind == "rr" else kind,
+        estimate.alpha,
+        pooled=True,
+    )
+    if mar is not None:
+        estimate = replace(estimate, _mar=mar)
     return policy_contrast(estimate, [top, bottom], slopes)
 
 

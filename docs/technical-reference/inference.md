@@ -323,6 +323,61 @@ invisible. Fewer than about 25 distinguishing rows can give unreliable limits.
 So can frequent binding of the treatment bound, even with a supplement.
 The limits can extend beyond $(-1,1)$.
 
+### Binary risks with missing outcomes
+
+A group can have substantial weight under treatment even if almost nobody in
+it has a recorded outcome. For one discrete treatment and a binary outcome
+with missing values, TMLE checks fixed arm and regime means, differences,
+risk ratios and odds ratios. This includes disjoint arms and either ratio
+orientation against the natural course. The natural mean alone, PAR, PAF,
+learned rules and nonzero sensitivity tilts retain their own rules.
+
+For each treatment level let $H,J$ be the two policy probabilities and
+$s,t$ the derivatives of the reported function on its inference scale.
+An absent second term is zero. Keep positive mass $M=w|sH+tJ|$ with
+normalized evaluation weights $w$. Order rows separately by decreasing
+absolute residual coefficient, decreasing mass divided by the raw joint
+probability, and increasing and decreasing initial outcome predictions.
+A zero raw probability comes first. Keep ties together. A low prediction
+prefix tests zeros, a high one tests ones, and the other two test either.
+A group with both outcomes among a few responders receives no extra
+allowance from that cut and can still miss.
+
+Count distinct responding units in each prefix. With $m>0$ and only zeros
+try risk $1-(\alpha/2)^{1/m}$, and with only ones try its complement.
+With no responders try both zero and one. Subtract the targeted contribution
+on the prefix from each mean and add the trial risk times its policy mass.
+For the natural course use fitted treatment chances for ordering and actual
+treatment received for replacement, including rows with missing outcomes.
+Use each solve's own predictions. A change that takes a log argument within
+eight units of floating-point precision of zero is skipped. The odds ratio
+also checks the complement. A finite interval can therefore omit an
+unbounded change.
+
+For each direction let $D$ be the absolute change on the inference scale.
+Average signed changes across validation folds for a fold average. For a
+ratio of reported averages, average the risks before applying the link.
+For means and differences keep at least the replacement probability of the
+opposite outcome times total prefix mass. For a range-logit mean also check
+the change on the logit scale times the original risk times its complement.
+
+For ratios let $S,S'$ be the root sums of squares of unit contributions
+with the original and moved gradients. Freeze the component curves, sum
+within clusters before squaring and omit variance corrections from these
+two quantities. With normal critical value $z$, use squared reach
+$(D+zS')^2-z^2S^2$ for empty prefixes and
+$D^2+z^2\max(0,S'^2-S^2)$ otherwise. For each level divide the largest
+squared reach by $z^2$, subtract the sum of squared unit totals of the
+combined signed residual contributions of all followers, and keep the
+positive part. Sum over levels. Deduct any variance already assigned to
+boundary nodes and keep the larger of this allowance and the existing one.
+
+Each split uses its own allowance before median pooling. When the allowance
+increases, the MOVER interval also includes the normal interval at the
+revised standard error. Its test inverts the union. Selection of the group
+and estimation of its risks prevent a finite-sample coverage guarantee.
+See [observed widths and misses](policy-ratio-interval.md#missing-outcomes-in-point-estimates).
+
 ### The flag for several treatment decisions
 
 Write $T$ for the remaining supplement and $V$ for the reported variance before
