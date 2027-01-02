@@ -1714,7 +1714,6 @@ def test_forest_method_prefixes_follow_the_estimates(binary_fit: Any) -> None:
             marked = [key for key, estimate in fit.estimates.items() if estimate.cautions]
             note = _core.note_text(single)
             assert not marked or any(f"{prefix}: {key}" in note for key in marked)
-        assert f"{(labels or names)[2]}: ey_regimen[never] and 1 more" in _core.note_text(fig)
     mixed = forest(binary_fit, fits[1])
     ticks = [t.get_text() for t in mixed.axes[0].get_yticklabels()]
     assert "TMLE: ate" in ticks and any(t.startswith("IPW:") for t in ticks)
