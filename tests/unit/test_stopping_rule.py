@@ -26,6 +26,7 @@ from cleverly import Targeting
 from cleverly._refusal import RefusalReason
 from cleverly.estimators import TMLE
 from cleverly.estimators.targeting import TargetingSpec, solve_submodel
+from cleverly.estimators.tmle import _slice_fit
 from cleverly.exceptions import ConvergenceWarning, MethodConfigurationError
 from cleverly.fluctuation import (
     InitialFit,
@@ -37,6 +38,7 @@ from cleverly.fluctuation import (
 )
 from cleverly.fluctuation import _score as score_module
 from cleverly.fluctuation import iterative as iterative_module
+from cleverly.fluctuation._basis import FreeBasis
 from cleverly.fluctuation._score import (
     LINEAR_RULE_REFUSAL,
     STOP_CONTEXT_MISSING,
@@ -46,6 +48,7 @@ from cleverly.fluctuation._score import (
     score_columns,
 )
 from cleverly.fluctuation.iterative import apply_logistic
+from cleverly.fluctuation.submodel import restrict
 from cleverly.methods import SHORTCUTS, TMLEMethod
 from cleverly.utils.bounds import OutcomeFloor, expit
 from tests.conftest import linear_in_sample
@@ -952,3 +955,73 @@ def test_zero_mass_cluster_and_arm_centering() -> None:
     rows = np.r_[0:4, 200:240]
     with pytest.raises(ValueError, match="at least two units"):
         score_module.rule_thresholds(scores[rows], stop.restrict(rows), "scaled_var")
+
+
+@pytest.mark.parametrize("weighted", [False, True])
+@pytest.mark.parametrize("rule", ["scaled_var", "sample_size"])
+def test_zero_mass_when_each_fold_is_targeted(
+    rule: Any, weighted: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A fold's share of excluded rows differs from the sample's, and moves no threshold."""
+    import pandas as pd
+    from sklearn.linear_model import LogisticRegression
+
+    from cleverly.learners.crossfit import Folds
+
+    # The excluded rows go to two of the five folds, 50 and 10.
+    labels = np.r_[np.arange(240) % 5, np.repeat([0, 1], [50, 10])]
+    monkeypatch.setattr(TMLE, "_folds", lambda self, data, seed=None: Folds(labels[: data.n], 5))
+    rng = np.random.default_rng([77, 1])
+    w = rng.normal(size=240)
+    a = rng.binomial(1, 1 / (1 + np.exp(-1.2 * w)))
+    y = rng.binomial(1, 1 / (1 + np.exp(-0.5 + a * 0.6 + w + 0.8 * a * w * w)))
+    wt = 1.0 + weighted * (np.arange(240) % 3)
+    data = pd.DataFrame({"Y": y, "A": a, "W": w, "wt": wt})
+    learner = LogisticRegression(C=np.inf, max_iter=5000, tol=1e-10)
+    left, right = [
+        TMLE(
+            outcome_learner=learner,
+            treatment_learner=learner,
+            n_folds=5,
+            targeting_scheme="fold",
+            stopping=rule,
+            targeting="one_step",
+            random_state=1,
+            simultaneous=False,
+            estimands=("ate",),
+        )
+        .fit(frame, outcome="Y", treatment="A", covariates=["W"], weights="wt")
+        .single()
+        for frame in (data, pd.concat([data, data.iloc[:60].assign(wt=0.0)], ignore_index=True))
+    ]
+    assert left.estimates and left.estimates.keys() == right.estimates.keys()
+    for name, expected in left.estimates.items():
+        assert abs(right.estimates[name].psi - expected.psi) <= 1e-6 * expected.std_error
+
+
+@pytest.mark.parametrize("rule", ["scaled_var", "sample_size"])
+def test_zero_mass_in_a_fold_of_a_joint_rule(rule: Any) -> None:
+    """The joint rule reads a fold with excluded rows as it reads that fold without them."""
+    s = _setting()
+    sub = mean_submodel(s["a"], s["g1"])
+    # A full sample with 30% positive rows, and a fold of it with 75%.
+    positive = np.zeros(1000, dtype=bool)
+    positive[:150] = positive[400:550] = True
+    fold = np.arange(200)
+    weights = 1.0 + np.arange(1000) % 3
+    size = float(np.mean(weights * positive))
+
+    def read(rows: np.ndarray, w: np.ndarray, stop: StopContext) -> tuple[np.ndarray, float]:
+        fit = _slice_fit(s["initial"], rows)
+        along = restrict(sub, rows)
+        basis = FreeBasis(s["y"][rows], fit, along, w, w > 0, target_weights=False)
+        return basis.rule(fit, basis.state(fit), stop, rule, 1e-10)
+
+    full = StopContext(None, SPAN, positive)
+    padded = read(fold, (weights * positive / size)[fold], full.restrict(fold))
+    kept = fold[positive[fold]]
+    alone = read(kept, weights[kept] * 0.3 / size, StopContext(None, SPAN))
+    assert padded[1] == pytest.approx(alone[1], rel=1e-10)
+    # The score of the padded fold is a mean over more rows of larger weight.
+    factor = 0.3 * 200 / 150
+    np.testing.assert_allclose(padded[0] * factor, alone[0], rtol=1e-10)

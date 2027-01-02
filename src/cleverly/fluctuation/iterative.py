@@ -904,16 +904,18 @@ def _rule_state(
     arm_curves = None
     keep = stop.positive
     arm_columns = submodel.arm_columns if submodel.group == "mean" else None
-    if keep is not None and arm_columns:
+    if keep is not None and stop.share is not None and arm_columns:
         contributions = rule_contributions(
             y, current.observed, submodel.observed, weights, mask, stop.span
         )
+        factor, unit_weights = stop.score_factor, weights[keep] * stop.share
         contributions, stop = stop.active(contributions)
-        if np.allclose(weights[keep] * (keep.sum() / len(keep)), 1.0, rtol=0.0, atol=1e-12):
+        if np.allclose(unit_weights, 1.0, rtol=0.0, atol=1e-12):
             for level, column in arm_columns.items():
                 arm = current.arms[level][keep]
                 contributions[:, column] += stop.span * (arm - arm.mean())
-        return rule_ratio_at(score, contributions, stop, stopping)
+        thresholds, ratio = rule_ratio_at(score * factor, contributions, stop, stopping)
+        return thresholds / factor, ratio
     if arm_columns and np.allclose(weights, 1.0, rtol=0.0, atol=1e-12):
         arm_curves = {column: current.arms[level] for level, column in arm_columns.items()}
     contributions = rule_contributions(

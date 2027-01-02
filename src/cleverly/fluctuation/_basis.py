@@ -244,7 +244,8 @@ class FreeBasis:
             stop.span,
         )
         if stopping == "sample_size":
-            thresholds = np.sqrt(self._gram_diagonal) * rule_thresholds(
+            # The Gram matrix carries the factor of the score it is compared with.
+            thresholds = np.sqrt(self._gram_diagonal * stop.score_factor) * rule_thresholds(
                 contributions, stop, stopping
             )
             summand = self._gram_rows
