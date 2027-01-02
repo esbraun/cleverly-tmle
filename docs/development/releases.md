@@ -79,7 +79,10 @@ follows a stochastic or modified treatment policy at another. Previously such a
 Changing a time grid from weeks to days now scales both limits of a
 [restricted mean difference](../technical-reference/longitudinal-tmle.md#restricted-means-declared-on-the-estimand)
 by seven even when only one risk per plan enters the difference. Previously the change
-of units could switch the interval method.
+of units could switch the interval method. Very small grid spacings could also
+change or suppress the interval for a [difference with a constant treatment
+level](../technical-reference/inference.md#a-difference-with-a-constant-treatment-level).
+The fit now avoids losing that interval when it computes the skew correction.
 
 `cleverly.inference.results.transform_estimate` now raises `ValueError` for a pooled median of
 repeated splits and for an estimate that already has a transform. Either one could give a wrong
