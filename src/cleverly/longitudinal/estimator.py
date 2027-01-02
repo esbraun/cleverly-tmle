@@ -5389,13 +5389,9 @@ def _run_gformula(
     The models are fitted once and every plan reads the same uniforms, so a contrast is the
     difference of two cells that share their simulation error.
     """
-    # A policy makes the diagnostics read every node's observed density, including
-    # any tilt. Keep its factors for draws on simulated histories. Tilt-only plans
-    # have no policy numerator and need no attachment.
-    plans = tuple(
-        tilted_plans(data, (plan,), mechanism)[0] if plan.has_policy and plan.has_tilt else plan
-        for plan in plans
-    )
+    # Diagnostics need the tilted laws on observed histories. Keep the tilt
+    # factors for draws on simulated histories.
+    plans = tilted_plans(data, plans, mechanism)
     fits, _ = run_gformula(
         data,
         plans,
@@ -7010,6 +7006,7 @@ def _estimates(
     reference: RegimenSpec,
     *,
     alpha_sig: float,
+    record_fits: Mapping[str, RegimenFit] | None = None,
     inference: InferenceStatus,
     classification: Classification | None = None,
     policy: _PolicyMatrix | None = None,
@@ -7030,6 +7027,8 @@ def _estimates(
         Validated time-ordered study data.
     fits : mapping of str to RegimenFit
         The fits this recursion produced, keyed by :func:`_fit_key`.
+    record_fits : mapping of str to RegimenFit or None, default None
+        Fits with observed policy densities for the variance record. Defaults to ``fits``.
     scaler : OutcomeScaler
         Transformation between observed and targeting scales.
     reference : RegimenSpec
@@ -7175,7 +7174,7 @@ def _estimates(
     # Each regimen's admitted-weight flag, read once and shared by its level and every
     # contrast that reads it.
     admits = {id(fit): truncation != "off" and _admits_small(fit) for fit in fits.values()}
-    for fit in fits.values():
+    for key, fit in fits.items():
         name = level_name[id(fit)]
         index[name] = (fit.regimen.label, fit.cause, fit.horizon)
         contributors[name] = (fit,)
@@ -7219,10 +7218,11 @@ def _estimates(
             **omission._asdict(),
         )
         if estimates[name].bounds == (0.0, 1.0):
+            record_fit = fit if record_fits is None else record_fits[key]
             estimates[name] = replace(
                 estimates[name],
                 _record=_regimen_record(
-                    data, fit, scaler, mechanism, mechanism_bounds, populations, plans
+                    data, record_fit, scaler, mechanism, mechanism_bounds, populations, plans
                 ),
             )
         estimates[name] = _level_findings(
@@ -12952,12 +12952,22 @@ class _SequentialEstimator:
         with phase("influence_curve"):
 
             def report(columns: Mapping[str, RegimenFit], levels: bool) -> _Reported:
+                # Compare the actual policies, including tilted draws. Only a declared
+                # policy removes the fixed arms from the g-formula cluster count.
+                record_fits = columns
+                if self._estimator == "parametric_gformula":
+                    policies = {plan.label for plan in plans if plan.has_policy}
+                    columns = {
+                        key: fit if fit.regimen.label in policies else replace(fit, policy=())
+                        for key, fit in columns.items()
+                    }
                 return (
                     _estimates(
                         prepared,
                         columns,
                         scaler,
                         reference,
+                        record_fits=record_fits,
                         alpha_sig=self.alpha_sig,
                         inference=status,
                         classification=classification,

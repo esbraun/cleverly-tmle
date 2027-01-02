@@ -193,7 +193,7 @@ CONTROLS |= END_OF_STUDY_CONTROLS
 def _check_target_labels(result: Any, row: str, expected: set[str]) -> None:
     """Check the whole measured set first, then the exact exceptions in the display."""
     flags = {
-        "G29.g1": {"ate_regimen[rule vs treat_none]", "ate_regimen[odds x2 vs treat_none]"},
+        "G29.g1": {"ate_regimen[rule vs treat_none]"},
         "G63.multinode.cross_fitted": _difference("policy", "never", 3)
         | _difference("rule", "never", 3),
         "G63.multinode.in_sample": _difference("policy", "never", 3)
