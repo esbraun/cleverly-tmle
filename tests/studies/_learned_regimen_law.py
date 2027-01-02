@@ -69,6 +69,7 @@ from sklearn.preprocessing import FunctionTransformer, PolynomialFeatures
 
 from cleverly.longitudinal import LTMLE, LearnedRegimen
 from tests.studies import _learned_rule_law as base
+from tests.studies.evidence.schema import study_inference
 
 #: The one law of the study.
 LAW = "two_node"
@@ -846,8 +847,7 @@ def measured(
     if "learned" not in result.config.support_key.family:
         raise HarnessMismatch(f"the key reads {sorted(result.config.support_key.family)}")
     estimate = result.estimates[ESTIMAND]
-    if not (np.isfinite(estimate.psi) and np.isfinite(estimate.std_error)):
-        raise RuntimeError(f"a non-finite estimate or SE (rule L4): {estimate}")
+    study_inference(estimate)
     return Measured(result=result, truth=truth, solver_warnings=count[0])
 
 

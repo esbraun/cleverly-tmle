@@ -313,7 +313,11 @@ AREAS: tuple[Area, ...] = (
             S + "provenance.py",
         ),
         (UG + "results-assessment.md",),
-        see=(UG + "reading-output.md", API + "results-assessment.md"),
+        see=(
+            UG + "reading-output.md",
+            API + "results-assessment.md",
+            TR + "method-evidence/correlated-contrast-interval.md",
+        ),
     ),
     _area(
         "support labels",
@@ -347,13 +351,19 @@ AREAS: tuple[Area, ...] = (
             S + "_model_scope.py",
             S + "inference/*",
             "tests/studies/*_interval.py",
+            "tests/studies/x424.*",
             S + "estimators/_arm_leverage.py",
             S + "estimators/_propensity_calibration.py",
             S + "estimators/_estimand_kinds.py",
             S + "longitudinal/_estimand_kinds.py",
         ),
         (TR + "inference.md",),
-        see=(UG + "inference.md", TR + "policy-ratio-interval.md"),
+        see=(
+            UG + "inference.md",
+            TR + "policy-ratio-interval.md",
+            TR + "method-evidence/correlated-contrast-interval.md",
+            TR + "scope-and-refusals.md",
+        ),
         guards=("tests/unit/test_inference_status_registry.py",),
     ),
     # ---- nuisance learning and targeting ----------------------------------------------------
@@ -453,7 +463,7 @@ AREAS: tuple[Area, ...] = (
         "adaptive-propensity IPTW",
         (S + "estimators/iptw.py",),
         (TR + "adaptive-iptw.md",),
-        see=(EX + "randomized-pilot.ipynb",),
+        see=(TR + "inference.md", EX + "randomized-pilot.ipynb"),
     ),
     _area(
         "adaptive TMLE of a trial with external data",
@@ -575,6 +585,7 @@ AREAS: tuple[Area, ...] = (
         ),
         see=(
             TR + "method-evidence/learned-regimen-fold-covariance.md",
+            TR + "method-evidence/thin-node-supplement.md",
             EX + "sequential-pricing.ipynb",
             EX + "weekly-outcomes.ipynb",
             EX + "two-decision-rules.ipynb",
@@ -870,6 +881,12 @@ AREAS: tuple[Area, ...] = (
         ),
     ),
     # ---- study status -----------------------------------------------------------------------
+    _area(
+        "study tools",
+        ("tests/studies/evidence/shards.py", "tests/studies/evidence/reading.py"),
+        (DEV + "method-benchmarking.md",),
+        guards=("tests/unit/test_study_shards.py", "tests/unit/test_study_reading.py"),
+    ),
     _area(
         "registered studies and their status",
         ("tests/canonical/*/manifest.json", "tests/studies/evidence/registry.py"),

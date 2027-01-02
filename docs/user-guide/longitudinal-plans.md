@@ -57,6 +57,11 @@ refuses a callable written inline in `regimens=`, such as `{"adaptive": (1, rule
 callable carries no declaration. A plan of labels alone, such as `{"never": 0}`, needs no
 declaration. Code cannot inspect a closure, so the fit accepts a false `"known"` declaration.
 
+For a comparison of two known plans, count events among followers still
+at risk at each visit. People who had an event earlier cannot tell you
+whether outcomes [vary within a treatment group](longitudinal-estimators.md#when-one-treatment-group-has-just-one-outcome-value)
+at the visit you report.
+
 To learn the rules from the data instead, at two or more decision nodes with a binary treatment at each, fit `LTMLE(regimens=LearnedRegimen())`. The fit
 splits the rows into folds. Each fold learns a rule for each node from the other folds' rows, and
 each row is scored under the rules its own fold learned. The result
@@ -83,11 +88,12 @@ learned = LTMLE(
     censoring=["C1", "C2"],
 )
 learned_value = learned["ey_regimen[learned regimen]"]
-print(learned_value.ci, learned_value.support.label)
+print(learned_value.psi, learned_value.inference, learned_value.support.label)
 print(learned.learned_regimen.describe())
 ```
 
-Had everyone followed the learned rules, the average outcome would be between 0.730 and 0.815. The
+The fit reports the average outcome under the learned rules. One treatment group among
+followers has a single outcome value, so the fit withholds the interval. The
 description says how the rules behave. By fold, they treat 97% to 100% of the people still
 following them at the first time point and 94% to 100% at the second. Across folds, the rules
 disagree on 3% of rows at the first time point and 14% at the second. Rules that treat almost

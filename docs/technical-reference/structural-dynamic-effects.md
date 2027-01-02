@@ -467,7 +467,8 @@ the rule of Chernozhukov et al. (2018, equation 3.14) that `LTMLE` applies too. 
 regimen contrast and a `contrast()` are computed in each draw and combined by the same rule, so
 a contrast is the median of the draws' contrasts and not the difference of the median levels.
 `covariance()` is the matrix form of the rule. The degrees of freedom are those of the central
-draw. `result.repeats[r]` holds draw $r$'s folds, seed, estimates, coefficients and diagnostics;
+draw. `result.repeats[r]` holds draw $r$'s folds, seed, points, coefficients and diagnostics.
+With several draws, only the combined result supplies tests and intervals.
 `result.blip(node)` reads the median coefficients. The positivity diagnostics report the weakest
 draw, and the learner record comes from draw 1.
 

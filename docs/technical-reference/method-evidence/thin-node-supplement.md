@@ -12,6 +12,27 @@ visit therefore stays `experimental` where its own study left such samples out.
 
 No canonical implementation is compared. No package known to the project adds this variance.
 
+**Recorded before** the [check for a constant treatment level](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md). That check withholds an interval when
+every row at one treatment level had the event, because the supplement adds variance only where
+nobody had it. All 26,800 samples of the nine gated laws were fitted again with the check. No
+estimate changed, and neither did any standard error that the study computes for its diagnostics.
+A fit reports no standard error beside a withheld interval. At the gated visit, four laws lose many
+intervals. In all 600 losses that were opened, 150 in each of these laws, everyone at a level had
+the event:
+
+| cell | samples fitted | newly withheld | of those, had covered | coverage of the flagged samples, newly withheld as misses | the same, over the shown intervals |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `light` | 2,400 | 167 | 136 | 0.872 | 0.983 |
+| `rare` | 3,989 | 707 | 609 | 0.745 | 0.988 |
+| `rare_mid` | 5,983 | 446 | 314 | 0.881 | 0.980 |
+| `rare_high` | 2,389 | 577 | 562 | 0.688 | 0.995 |
+
+`rare_low` loses 8 intervals, and the other four laws lose none. Over the shown intervals every gate
+of the shipped rule still holds, and the earlier variance now covers 0.905 of the flagged samples of
+`rare_mid`, so the control of that cell no longer shows its failure. With the newly withheld intervals
+as misses, the coverage gates of the four cells in the table fail. The verdicts below are those of the
+recorded run.
+
 ## What was tested
 
 Each sample has 2,000 rows, a binary $W$ with probability 1/2 and three visits. A row is treated at
@@ -43,8 +64,9 @@ lacks a $W$ by treatment term, so the estimate rests on the treatment model alon
 Every reading of a sample comes from one fit. `rule` is the shipped interval. `binomial` is the variance
 used before, $\hat h(1-\hat h)\sum C_i^2/n^2$. `one_cut` is the shipped rule with all rows in one
 group, and `share_cuts` orders the rows by the policy's share and not by their weight at the plan.
-`oracle` adds the variance at the true hazards, which no analysis knows. A sample is *flagged* when it
-shows an interval and its estimate reads a visit where a treatment path has no event.
+`oracle` adds the variance at the true hazards, which no analysis knows. A sample is *flagged* if its estimate reads a
+visit where a treatment path has no event and the interval is shown or withheld for a constant
+level. In the latter case the fit counts as a miss and each arm keeps its own standard error.
 
 | gate | rule |
 | --- | --- |
@@ -76,7 +98,7 @@ None claimed. [0/0 external comparisons; the row rests on the other two columns]
 
 Estimates and standard errors are on the logit scale of the risk. A row with a verdict prints what its
 gates read. Any other row prints the coverage over all fitted samples, in which a withheld interval
-counts as a miss, and the SE ratio over the shown ones.
+counts as a miss, and the SE ratio over fits with a measured spread.
 
 <!-- generated: properties -->
 | property | cell | role | what was tested | what must hold | measured | result |
@@ -236,13 +258,22 @@ the committed results and checked at the precision printed.
 
 ## Limitations
 
+A separate check on 1,000 samples per law found low coverage even without
+a constant treatment level. At visit 2 of `swapped`, the interval covered
+346 of 412 risks with a constant level covered by the supplement (84.0%)
+and 469 of 582 without a constant level (80.6%). At visit 3 of `unequal`
+the counts were 478 of 571 (83.7%) and 343 of 428 (80.1%). These comparisons
+omit six and one unavailable intervals respectively. Both visits are
+diagnostic. These counts group by the level at that horizon, whereas the
+registered results below group by a flagged node anywhere in the walk.
+
 | limit | what it means for use |
 | --- | --- |
 | a wrong hazard model and few treated rows | in `static` the interval covers 0.73 of the flagged samples by visit 3 and 0.83 by visit 2. In `unequal` it covers 0.85 by visit 3, and in `swapped` 0.88 by visit 2. The bound covers the error of a visit without an event and not that of a visit with one or two |
 | one or two units without an event | the coverage of those samples is 0.88 in `rare` and in `rare_mid` by visit 2, a reading without a gate |
 | samples without such a visit | they keep the ordinary interval, which covers 0.87 in `rare` by visit 1 and 0.52 in `static` by visit 3. One or two events carry those estimates ([F31](../../roadmap.md#f31-inference-at-a-boundary-node-estimate)) |
 | a wrong treatment model | no variance repairs it. With $W$ left out, no interval of `wrong_treatment_model` covers |
-| withheld intervals | the coverage gates read shown intervals. Up to 9% of the samples of the `rare` cells show none at visit 3 |
+| withheld intervals | the recorded coverage gates read shown intervals. In the recorded run up to 9% of the samples of the `rare` cells show none at visit 3. With the check for a constant level it is 27% in `rare` and 32% in `rare_high` |
 | lost samples | 58 of 29,800 samples have no treated follower at visit 1. The fit refuses them, and each gate counts them at their worst |
 | scope | one cause, one fold, a binary treatment, a binary covariate, a fixed policy, n = 2,000, and no weights or clusters. The iterated-mean path is measured by [`boundary-node-ltmle`](boundary-node-ltmle.md) |
 

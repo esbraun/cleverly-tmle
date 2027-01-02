@@ -42,6 +42,8 @@ from cleverly.interventions import _rule_learners
 from tests.studies import _learned_rule_ep_law as law
 from tests.studies import _learned_rule_law as base
 from tests.studies import learned_rule_ep as study
+from tests.studies.evidence.properties import shown_intervals
+from tests.studies.evidence.schema import STUDY_WITHHELD, study_inference
 from tests.studies.evidence.seeds import stream_seed
 
 #: The seed the pilot ran under, before the record's own seed was chosen to avoid it.
@@ -129,7 +131,8 @@ def one(task: tuple[str, int]) -> dict[str, Any]:
         "cell": cell,
         "replicate": replicate,
         "estimate": float(estimate.psi),
-        "std_error": float(estimate.std_error),
+        "std_error": study_inference(estimate)[0],
+        "withheld": int(estimate.inference in STUDY_WITHHELD),
         "truth": float(truth),
         "oracle_se": float(oracle),
         "solver_warnings": int(warnings),
@@ -156,9 +159,12 @@ def summarize(raw: Path) -> pd.DataFrame:
             "cell": cell,
             "n": CELLS[cell][2],
             "replicates": len(frame),
+            "withheld_replicates": int((~shown_intervals(frame)).sum()),
             "se_ratio": float(frame["std_error"].mean() / error.std(ddof=1)),
             "oracle_ratio": float(frame["oracle_se"].mean() / error.std(ddof=1)),
-            "coverage": float(np.mean((low <= frame["truth"]) & (frame["truth"] <= high))),
+            "coverage": float(
+                np.mean(shown_intervals(frame) & (low <= frame["truth"]) & (frame["truth"] <= high))
+            ),
             "standardized_bias": float(error.mean() / error.std(ddof=1)),
             "solver_warnings": int(frame["solver_warnings"].sum()),
             "seconds": float(frame["seconds"].mean()),

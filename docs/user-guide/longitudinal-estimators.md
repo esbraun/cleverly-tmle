@@ -65,6 +65,51 @@ network, one chain, 2,000 people and one simulated population.
 [One network for every time point](methods-learners.md#one-network-for-every-time-point)
 shows a fit.
 
+### When one treatment group has just one outcome value
+
+The estimate stays, but its standard error, interval and p-value can disappear.
+For example, everyone who followed a rule and received treatment might report zero cost,
+even though some untreated followers had costs. The data cannot tell you how much costs
+vary among those treated followers. The [check](../technical-reference/longitudinal-tmle.md#a-node-with-no-event)
+can also remove intervals that would have covered the true value.
+
+For a single event, a hazard fit can still show the risk interval. If a group has
+zero events, the fit checks that its extra variance covers every follower who
+contributes to that group's score at the visit. Check how many people still
+follow the plan. With few events, even the wider interval can be too narrow.
+
+For a yes/no outcome, you may still see an interval for a difference or ratio
+when one mean has none. For example, if the plans agree for some people, the
+uncertainty for those people can cancel when you subtract. Check the numbers of
+events and non-events among followers at that visit. With few events, even an interval
+that [accounts for the missing variation](../technical-reference/inference.md#a-difference-with-a-constant-treatment-level)
+can be too narrow.
+
+A risk ratio or odds ratio can use this check for a final yes/no outcome
+or an iterated risk. It does not cover ratios from a hazard fit or costs.
+
+If the value is fixed by design, treat it as known. Otherwise consider a plan or a longer
+follow-up with more variation. A later visit can still have no events. With many distinct
+doses, check the counts before treating each dose as a category. A single observation
+is enough to lose an interval.
+
+A shown interval does not rule out a problem. The check can miss a treatment history
+or a group defined by other variables, a level with one or two exceptions, or an earlier
+visit with no events. It skips continuous doses, treatments that mix categories and
+continuous doses at one visit, and plans that leave the observed course unchanged.
+
+Separate fitted lines for two groups are checked separately. With columns 1, V and Z,
+the groups share the Z slope. A constant outcome within V = 1 at one treatment level can
+then go undetected. In a cost example the interval for V covered the true value in 0 of
+29 such samples. Count followers with observed outcomes at the horizon and list the
+smallest and largest outcome by V and treatment received at each visit. For events,
+include only followers still at risk and use the event of interest at that horizon.
+Equal limits in a nonempty group deserve attention even when the fit shows an interval.
+
+In 60 samples of 600 people, an indicator for a group of 8 lost its interval 19 times.
+For groups of 12, 20 and 40 the counts were 15, 3 and 0. With effect coding the intercept
+also depends on that group and loses its interval too.
+
 ### Check the total across causes
 
 When you add risks such as readmission and death, check the
@@ -341,9 +386,8 @@ with its own seed. Each estimate is the median of the R draws, and its variance 
 that median to the draw's own variance, as `LTMLE` does. A regimen contrast and a `contrast()` are
 computed in every draw and then combined, so the reported contrast is the median of the draws'
 contrasts, not the difference of the median levels. `result.repeats[r]` holds draw r's folds, seed
-and estimates, and `result.repeat_spread()` shows how much the split moves each estimate. Report the
-combined estimate, not a draw's: a draw's interval reads one split and leaves out how far the
-estimate moves with another.
+and points. Its spread describes just that split. Use `result.repeat_spread()` to see how much
+the points vary across splits and the combined result for intervals.
 
 ```python
 repeated = StructuralNestedMean(
@@ -491,8 +535,8 @@ through its node and the earlier treatments, and the intercept is always one. `w
 known function `weights(node, frame)` of the history at the node, declared with
 `weights_kind="known"`; without it every unit weighs the same. The coefficients of every node
 share one covariance, so `result.contrast` and the simultaneous bands read them together.
-`result.node_fit(t)` is the working-model fit of node $t$, on which the overlap, weight and
-learner views draw.
+Pass `result.node_fit(t)` to the overlap, weight, calibration and learner plots. At two to
+four folds it gives points and descriptive spreads. Otherwise it gives the full node fit.
 
 | | `StructuralNestedMean` | `BlipProjection` |
 | --- | --- | --- |
@@ -661,7 +705,7 @@ rule and lists its limits.
 For a working model or a blip, check each coefficient separately. Read
 `result.config.g_bounds`, then `result[name].support`, `result[name].bound_ratio` and
 `result[name].omission_reach`. For a blip, inspect `result.node_fit(2)` for the second
-visit. Its coefficients answer a different question and have their own intervals.
+visit. Its coefficients answer a different question. Only a full node fit can show intervals.
 A withheld coefficient keeps its point. Its `plugin_interval` is a diagnostic. A
 [second study](../technical-reference/method-evidence/msm-cumulative-bound.md) checks the rule for these
 coefficients. An interval that is shown can still miss often when few people followed the plan, or when `bound_ratio` is just
@@ -746,9 +790,15 @@ import cleverly.plotting
 fig = cleverly.plotting.repeats(repeated)
 ```
 
+For a separate interval with `LTMLE`, `SDR` or `IPSI`, fit the same estimator again with
+`repeats=1` and `random_state=repeated.repeats[r].seed` on a draw with at least five
+realized folds. The two-fold example above cannot supply that interval. A separate fit
+has its own checks. Supply matching folds too if they were supplied or frozen.
+Redraws or choices that depend on the seed can change the fit.
+
 | task | how |
 | --- | --- |
-| read one draw | `repeated.repeats[r]` holds its folds, seed, fits and estimates. An estimate that the report marks `experimental` is never marked `supported` in a draw |
+| read one draw | `repeated.repeats[r]` holds its folds, seed, fits and points marked `one split`, without an interval, test or evidence label |
 | see how much the split moves each estimate | `repeated.repeat_spread()`, the standard deviation of the draws |
 | contrast or ratio the levels | `contrast()` and `ratio()` run in every draw and report the median |
 | set it on a method | `CrossFitting(repeats=3)` |

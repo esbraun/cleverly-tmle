@@ -57,14 +57,14 @@ def table(rows: pd.DataFrame, draws: int = DRAWS) -> pd.DataFrame:
         rule = own.loc[own["arm"] == "rule"].set_index("replicate")
         for arm in cell.arms(cell.horizon):
             frame = own.loc[own["arm"] == arm].set_index("replicate")
-            shown = frame.loc[frame["withheld"] == 0]
-            flagged = shown.loc[shown["flagged"] == 1]
+            measured = study._arm(rows, cell, arm)
+            flagged = measured.loc[measured["flagged"] == 1]
             other = rule["covered"].reindex(flagged.index)
-            error = (shown["estimate"] - shown["truth"]).to_numpy()
-            std_error = shown["std_error"].to_numpy()
+            error = (measured["estimate"] - measured["truth"]).to_numpy()
+            std_error = measured["std_error"].to_numpy()
             ratio, upper = study.width_upper(error, std_error)
             # The primary row is read on the scale of the risk.
-            level = shown["risk"].to_numpy()
+            level = measured["risk"].to_numpy()
             risk = level - study.truth(cell, cell.horizon)
             risk_ratio, risk_upper = study.width_upper(risk, std_error * level * (1.0 - level))
             out.append(
@@ -75,8 +75,9 @@ def table(rows: pd.DataFrame, draws: int = DRAWS) -> pd.DataFrame:
                     "stream": STREAM,
                     "draws": draws,
                     "lost": draws - len(frame),
-                    "shown": len(shown),
-                    "covered": int(shown["covered"].sum()),
+                    "shown": int(frame["withheld"].eq(0).sum()),
+                    "constant": int(measured["withheld"].sum()),
+                    "covered": int(measured["covered"].sum()),
                     "flagged": len(flagged),
                     "flagged_covered": int(flagged["covered"].sum()),
                     "gained": int(((other == 1) & (flagged["covered"] == 0)).sum()),
@@ -88,13 +89,14 @@ def table(rows: pd.DataFrame, draws: int = DRAWS) -> pd.DataFrame:
                     "se_ratio": round(ratio, 4),
                     # The upper end is the ratio times exp(z s / sqrt(draws)).
                     "se_ratio_spread": round(
-                        float(np.log(upper / ratio) * np.sqrt(len(shown)) / 2.5758293), 4
+                        float(np.log(upper / ratio) * np.sqrt(len(measured)) / 2.5758293), 4
                     ),
                     "se_largest": round(float(std_error.max() / std_error.mean()), 4),
                     "risk_bias_sd": round(float(risk.mean() / risk.std(ddof=1)), 4),
                     "risk_se_ratio": round(risk_ratio, 4),
                     "risk_se_ratio_spread": round(
-                        float(np.log(risk_upper / risk_ratio) * np.sqrt(len(shown)) / 2.5758293), 4
+                        float(np.log(risk_upper / risk_ratio) * np.sqrt(len(measured)) / 2.5758293),
+                        4,
                     ),
                 }
             )
@@ -154,13 +156,12 @@ def pass_probability(
         elif gate == "width":
             # A lost fit is read with the largest standard error of the study.
             spread = own["se_ratio_spread"]
-            shown = (n - lost) * own["shown"] / fitted
-            centre = np.log(own["se_ratio"]) + rng.normal(
-                0, spread / np.sqrt(own["shown"]), studies
-            )
-            read = centre + rng.normal(0, 1, studies) * spread / np.sqrt(shown)
-            read += np.log1p(lost / shown * (own["se_largest"] - 1.0))
-            passed[key] = read + 2.5758293 * spread / np.sqrt(shown) < np.log(study.WIDTH_CEILING)
+            measured = own["shown"] + own.get("constant", 0)
+            kept = (n - lost) * measured / fitted
+            centre = np.log(own["se_ratio"]) + rng.normal(0, spread / np.sqrt(measured), studies)
+            read = centre + rng.normal(0, 1, studies) * spread / np.sqrt(kept)
+            read += np.log1p(lost / kept * (own["se_largest"] - 1.0))
+            passed[key] = read + 2.5758293 * spread / np.sqrt(kept) < np.log(study.WIDTH_CEILING)
         elif own["status_moved"] == 0:
             passed[key] = np.ones(studies, dtype=bool)
         else:
@@ -181,17 +182,18 @@ def primary_probability(
 ) -> float:
     """The chance that the primary row passes: its lost fits and its three truth tests.
 
-    The row is on the scale of the risk.  A withheld estimate is a lost fit there, and each lost fit
-    counts as a miss.
+    The row is on the scale of the risk.  A constant level keeps its spread and misses.
+    Other refusals count against the failure bound.
     """
     rng = np.random.default_rng(seed)
-    gone = line["draws"] - line["shown"]
+    measured = line["shown"] + line.get("constant", 0)
+    gone = line["draws"] - measured
     lost = _drawn(rng, gone, line["draws"], draws, studies)
-    covered = _drawn(rng, line["covered"], line["shown"], draws - lost, studies)
+    covered = _drawn(rng, line["covered"], measured, draws - lost, studies)
     tail = (1.0 - study.LEVEL) / 2.0
     ok = lost <= failure_bound * draws
     ok &= binom.sf(covered - 1, draws, margins.coverage_floor) <= tail
-    pilot, run = 1.0 / np.sqrt(line["shown"]), 1.0 / np.sqrt(draws)
+    pilot, run = 1.0 / np.sqrt(measured), 1.0 / np.sqrt(draws)
     bias = line["risk_bias_sd"] + rng.normal(0, 1, studies) * np.hypot(pilot, run)
     ok &= np.abs(bias) + 2.5758293 * run < margins.standardized_bias
     spread = line["risk_se_ratio_spread"]

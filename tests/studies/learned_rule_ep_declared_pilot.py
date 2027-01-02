@@ -114,7 +114,11 @@ def summarize(rows: pd.DataFrame) -> pd.DataFrame:
                 "standardized_bias": float(np.mean(error) / sd),
             }
         )
-    return pd.DataFrame(summary, columns=list(COLUMNS))
+    result = pd.DataFrame(summary, columns=list(COLUMNS))
+    if "withheld" in rows:
+        counts = rows.loc[rows["role"] == "positive"].groupby("cell")["withheld"].sum()
+        result["withheld_replicates"] = result["cell"].map(counts)
+    return result
 
 
 def independent(labels: Sequence[str]) -> np.ndarray:

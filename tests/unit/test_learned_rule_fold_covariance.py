@@ -702,8 +702,20 @@ def test_estimates_of_other_folds_are_refused() -> None:
 # -------------------------------------------------------------------------- the bands
 
 
-def test_a_band_with_the_term_takes_sidak_s_critical_value() -> None:
-    result = stratified("fold_evaluated")
+def test_a_band_with_the_term_takes_sidak_s_critical_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cleverly.estimators import TMLE
+
+    current = stratified("fold_evaluated")
+    assert current[f"{NAME}[S=0]"].inference == "constant_arm_cell_plugin"
+    with pytest.raises(CapabilityError):
+        simultaneous_bands(
+            {f"{NAME}[S={i}]": current[f"{NAME}[S={i}]"] for i in (0, 1)},
+            n_replicates=1000,
+            random_state=0,
+        )
+    # Isolate the covariance rule without changing the cached production fit.
+    monkeypatch.setattr(TMLE, "_check_levels", False)
+    result = stratified.__wrapped__("fold_evaluated")
     family = {name: result[name] for name in (f"{NAME}[S=0]", f"{NAME}[S=1]")}
     expected = float(stats.norm.ppf((1.0 + 0.95**0.5) / 2.0))
     assert sidak_critical_value(2, 0.05) == pytest.approx(expected)
@@ -726,7 +738,7 @@ def test_a_band_over_splits_takes_it_too() -> None:
     band = median_bands(
         [
             {f"v{k}": replace(repeat.estimates[name], name=f"v{k}") for k, name in enumerate(names)}
-            for repeat in result.repeats
+            for repeat in result._repeats
         ],
         {f"v{k}": replace(result[name], name=f"v{k}") for k, name in enumerate(names)},
         n_replicates=1000,

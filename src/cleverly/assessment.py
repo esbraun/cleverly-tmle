@@ -838,8 +838,8 @@ ASSESSMENT_CAPABILITIES: tuple[AssessmentCapability, ...] = (
             "the node-t treatment, whose reference is zero for every coefficient, is not "
             "built for this result.",
             alternative=(
-                "Run result.node_fit(t).refute(...) on the stage-A fit, which refutes the "
-                "regimen cells, not the projection."
+                "For a full node use result.node_fit(t).diagnostics.refute(...) on the regimen "
+                "cells. At 2 to 4 folds use the overlap, weights, calibration or learners plot."
             ),
             roadmap="X82",
         ),
@@ -2695,7 +2695,7 @@ def replayability(result: Any) -> Replayability:
 
         # Every draw of a repeated fit is replayed, so a reason any draw carries applies.
         missing = list(
-            dict.fromkeys(item for draw in result.repeats for item in draw.replay_recipe.omissions)
+            dict.fromkeys(item for draw in result._repeats for item in draw.replay_recipe.omissions)
         )
         # These are the same guards the replay runs. A modified result may retain every
         # learner template and evaluated array yet lack the declarations needed to use
@@ -5257,7 +5257,7 @@ def _score_item(
     if not passed:
         bounds = [
             fit.hazard.coding_bound
-            for draw in (result.repeats if hasattr(result, "msm_fits") else ())
+            for draw in (result._repeats if hasattr(result, "msm_fits") else ())
             for fit in draw.msm_fits
             if fit.hazard is not None
             and fit.hazard.coding_bound is not None
@@ -6499,7 +6499,7 @@ def _blip_item(
     if operation in ("support", "nuisance_models"):
         items: dict[str, AssessmentItem] = {}
         floor = float(result.config.g_bounds[0])
-        for (label, entry), fit in zip(report.items(), result.node_fits, strict=True):
+        for (label, entry), fit in zip(report.items(), result._node_fits, strict=True):
             if operation == "support":
                 items[label] = interpret(entry["diagnostics"], fit, arguments)
                 if "smallest_retention" in entry:
@@ -6821,7 +6821,7 @@ def _reduction_conditioning_warning(result: Any) -> str | None:
     ill_conditioned = 0
     rounds = 0
     affected = 0
-    repeats = tuple(getattr(result, "repeats", ()))
+    repeats = tuple(getattr(result, "_repeats", ()))
     for repeat in repeats:
         fluctuation = getattr(repeat, "fluctuations", {}).get("mean")
         reduction = getattr(fluctuation, "reduction", None)

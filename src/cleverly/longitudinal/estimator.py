@@ -315,6 +315,7 @@ from ..inference.replicate import POLICY_WEIGHTED_REFUSAL as REPLICATE_POLICY_WE
 from ..inference.results import (
     _DEFAULT_DIFFERENCE,
     RatioKind,
+    SplitPoint,
     _named_draw,
     as_reported,
     attach_bootstrap,
@@ -335,6 +336,7 @@ from ..inference.results import (
     select_estimates,
     smooth_contrast,
     sole_estimate,
+    split_points,
     with_derived_bootstrap,
 )
 from ..inference.sparse import (
@@ -563,12 +565,15 @@ from .sequential import (
     StitchedInitial,
     SuppliedFactors,
     _filled_matrix,
+    _level_rows,
     at_risk_lower,
     at_risk_positivity,
     at_risk_threshold,
     boundary_cells,
+    boundary_coefficient,
     boundary_loadings,
     constant_last_outcome,
+    constant_levels,
     constant_nodes,
     fit_mechanism,
     fit_regimen,
@@ -2256,7 +2261,9 @@ class LongitudinalConfig:
 class LongitudinalRepeat:
     """One draw of the cross-fitting split of a longitudinal fit, and what it produced.
 
-    A fit with ``repeats=R`` holds ``R`` of these in :attr:`LongitudinalResult.repeats`.
+    A fit of one split holds it in :attr:`LongitudinalResult.repeats`. A fit with ``repeats=R``
+    above 1 keeps ``R`` of these for its own calculations, and the attribute gives each split's
+    points and fitted objects without an interval, test or evidence label.
     Each is the complete single-draw fit at its own fold assignment and seed, so draw ``r``
     equals the single split that ``repeats=1`` draws at ``random_state=seed`` in every number and
     status, also at two to four folds, where a fit of one split is refused. On a refit with
@@ -2331,6 +2338,26 @@ class LongitudinalRepeat:
     at_risk_mechanism: Mechanism | None = None
     replaced_support: dict[str, Support] = field(default_factory=dict)
     replaced_components: dict[tuple[str, int], Support] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class LongitudinalSplit:
+    """Descriptive results and fitted objects from one split."""
+
+    folds: Folds
+    seed: int | None
+    fits: dict[str, RegimenFit]
+    mechanism: Mechanism
+    estimates: dict[str, SplitPoint]
+    msm_fits: tuple[MSMRegimenFit, ...] = ()
+    fold_mechanisms: tuple[FoldMechanism, ...] = ()
+    isotonic_moves: tuple[tuple[str, str | None, int, float, float], ...] = ()
+    initial_hazards: InitialHazards | None = None
+    learned_regimen: LearnedRegimenRecord | None = None
+    joint: JointFit | None = None
+    fitted_learners: FittedLearners | None = field(default=None, repr=False, compare=False)
+    at_risk_mechanism: Mechanism | None = None
+    context: str = field(default="one split", init=False)
 
 
 def _component_support(
@@ -2572,7 +2599,7 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         Method identity stamped by the estimator.
     bootstrap : BootstrapResult or None
         The full-refit bootstrap draws, when ``n_bootstrap > 0`` was requested.
-    repeats : tuple of LongitudinalRepeat
+    _repeats : tuple of LongitudinalRepeat
         One complete fit per draw of the cross-fitting split, in fit order.  One draw on
         an ordinary fit.  With two or more, :attr:`estimates` holds their median, and
         :meth:`contrast`, :meth:`ratio`, :meth:`rmst`, :meth:`rmtl`,
@@ -2729,7 +2756,7 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
     _node_inference: InferenceStatus | None = field(
         default=None, init=False, repr=False, compare=False
     )
-    repeats: tuple[LongitudinalRepeat, ...] = field(kw_only=True)
+    _repeats: tuple[LongitudinalRepeat, ...] = field(kw_only=True, repr=False)
     #: The studentized bootstrap sup-t band over the estimates that supply inference, when
     #: ``n_bootstrap > 0`` and ``simultaneous=True`` and two or more estimates supply it.
     #: Its ``support`` says whether a registered row lists the ``bootstrap_band`` kind.
@@ -2740,6 +2767,30 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
     assessment_family: ClassVar[str] = "longitudinal"
 
     # --------------------------------------------------------------- repeats
+
+    @property
+    def repeats(self) -> tuple[LongitudinalRepeat, ...] | tuple[LongitudinalSplit, ...]:
+        """One raw draw for a solo fit, otherwise diagnostics without split intervals."""
+        if len(self._repeats) < 2:
+            return self._repeats
+        return tuple(
+            LongitudinalSplit(
+                folds=draw.folds,
+                seed=draw.seed,
+                fits=draw.fits,
+                mechanism=draw.mechanism,
+                estimates=split_points(draw.estimates),
+                msm_fits=draw.msm_fits,
+                fold_mechanisms=draw.fold_mechanisms,
+                isotonic_moves=draw.isotonic_moves,
+                initial_hazards=draw.initial_hazards,
+                learned_regimen=draw.learned_regimen,
+                joint=draw.joint,
+                fitted_learners=draw.fitted_learners,
+                at_risk_mechanism=draw.at_risk_mechanism,
+            )
+            for draw in self._repeats
+        )
 
     @property
     def estimand_floors(self) -> dict[str, int]:
@@ -2766,7 +2817,7 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         Each draw's are on :attr:`repeats` (``result.repeats[r].fitted_learners``); see
         :mod:`cleverly.learners.kept`.
         """
-        return self.repeats[0].fitted_learners
+        return self._repeats[0].fitted_learners
 
     @property
     def fits(self) -> dict[str, RegimenFit]:
@@ -2776,52 +2827,52 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         recursion, and no reported number is computed from it alone.  :attr:`repeats`
         holds every draw.
         """
-        return self.repeats[0].fits
+        return self._repeats[0].fits
 
     @property
     def mechanism(self) -> Mechanism:
         """The first draw's fitted treatment and observation mechanisms."""
-        return self.repeats[0].mechanism
+        return self._repeats[0].mechanism
 
     @property
     def folds(self) -> Folds:
         """The first draw's realized outer-fold assignment."""
-        return self.repeats[0].folds
+        return self._repeats[0].folds
 
     @property
     def msm_fits(self) -> tuple[MSMRegimenFit, ...]:
         """The first draw's projection fits by cause, empty without a working model."""
-        return self.repeats[0].msm_fits
+        return self._repeats[0].msm_fits
 
     @property
     def fold_mechanisms(self) -> tuple[FoldMechanism, ...]:
         """The first draw's per-fold mechanisms on a cross-fitted SDR or IPSI fit."""
-        return self.repeats[0].fold_mechanisms
+        return self._repeats[0].fold_mechanisms
 
     @property
     def replay_recipe(self) -> _LongitudinalReplayRecipe:
         """The first draw's unfitted templates and resolved plans."""
-        return self.repeats[0].replay_recipe
+        return self._repeats[0].replay_recipe
 
     @property
     def isotonic_moves(self) -> tuple[tuple[str, str | None, int, float, float], ...]:
         """The levels the isotonic projection moved, empty when it moved none."""
-        return self.repeats[0].isotonic_moves
+        return self._repeats[0].isotonic_moves
 
     @property
     def initial_hazards(self) -> InitialHazards | None:
         """The initial hazards of a ``survival_model="hazard"`` fit, else ``None``."""
-        return self.repeats[0].initial_hazards
+        return self._repeats[0].initial_hazards
 
     @property
     def learned_regimen(self) -> LearnedRegimenRecord | None:
         """The fold rules of a :class:`~cleverly.longitudinal.LearnedRegimen` fit, or ``None``."""
-        return self.repeats[0].learned_regimen
+        return self._repeats[0].learned_regimen
 
     @property
     def n_repeats(self) -> int:
         """How many draws of the cross-fitting split this fit combined."""
-        return len(self.repeats)
+        return len(self._repeats)
 
     @property
     def split_plan(self) -> SplitPlan:
@@ -2832,7 +2883,7 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         none back.
         """
         return SplitPlan.from_folds(
-            (repeat.folds for repeat in self.repeats),
+            (repeat.folds for repeat in self._repeats),
             source_fingerprint=self.provenance.data_fingerprint,
         )
 
@@ -2858,7 +2909,7 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
             self.estimates,
             [
                 {name: estimate.psi for name, estimate in repeat.estimates.items()}
-                for repeat in self.repeats
+                for repeat in self._repeats
             ],
         )
 
@@ -2871,7 +2922,7 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         """
         return [
             {name: as_reported(repeat.estimates[name], self.estimates[name]) for name in self}
-            for repeat in self.repeats
+            for repeat in self._repeats
         ]
 
     # ------------------------------------------------------------- mapping API
@@ -3228,7 +3279,7 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         if self.config.estimator in _RANGE_CAUSE:
             # Each draw's level on a repeated fit, because the ratio is formed per draw:
             # a positive median says nothing about the draw whose level is not.
-            for index, repeat in enumerate(self.repeats, start=1):
+            for index, repeat in enumerate(self._repeats, start=1):
                 for level in (numerator, denominator):
                     value = (self if self.n_repeats == 1 else repeat.estimates)[level].psi
                     refuse_sdr_scale(
@@ -3295,7 +3346,7 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
             declares_targets(estimate.support._ordinary) for estimate in self.estimates.values()
         ):
             return {}
-        plans = self.repeats[0].replay_recipe.plans
+        plans = self._repeats[0].replay_recipe.plans
         return reported_targets(self.estimates, self.parameter_index, plans, self.config, self.data)
 
     def _ratio_target(
@@ -3464,6 +3515,8 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
             wide layout or a unit grid, a grid time from the second to the last otherwise.
         versus : str or None, default=None
             A second regimen. The result is then the difference of the two RMSTs.
+            With one risk per regimen, an eligible difference uses the risk interval
+            for the second risk minus the first, scaled by the grid spacing.
         name : str or None, default=None
             The name of the derived estimate. ``None`` gives
             ``rmst_regimen[a @ t=tau]`` or ``rmst_regimen[a vs b @ t=tau]``.
@@ -3755,6 +3808,8 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
         with the curve :math:`\sum_{t=1}^{\tau-1} IC_{F_j(t)}`. On a one-event fit it
         is :math:`\tau - \mathrm{RMST}(\tau)`. The unit is the node index, or the time
         of a grid. A stored restricted mean is returned as :meth:`rmst` returns one.
+        With one spacing, an eligible difference uses the interval for the first
+        cause-specific risk minus the second, multiplied by that spacing.
 
         Parameters
         ----------
@@ -3846,7 +3901,7 @@ class LongitudinalResult(IntervalCheckMixin, Mapping[str, ParameterEstimate]):
     @property
     def converged(self) -> bool:
         """Whether every node's targeting step reached its tolerance, in every draw."""
-        return all(fit.converged for repeat in self.repeats for fit in repeat.fits.values())
+        return all(fit.converged for repeat in self._repeats for fit in repeat.fits.values())
 
     @property
     def diagnostics(self) -> Any:
@@ -5195,6 +5250,10 @@ def _project_fits(
                 for key, after in zip(keys, projected, strict=True)
                 if after == level and not fits[key].hazard_limit_excluded
             ]
+            hits = tuple(hit for key in block for hit in fits[key]._level_hits)
+            if hits:
+                for key in block:
+                    out[key] = replace(out[key], _level_hits=hits)
             records = [fits[key].unseen_history for key in block]
             shift = float(np.mean([0.0 if item is None else item.shift for item in records]))
             for key, record in zip(block, records, strict=True):
@@ -6060,6 +6119,8 @@ class _Reported:
     estimates: dict[str, ParameterEstimate]
     index: dict[str, tuple[str, str | None, int]] | None
     contributors: dict[str, tuple[RegimenFit, ...]]
+    level_details: tuple[str, ...] = ()
+    refit_columns: dict[str, ParameterEstimate] | None = None
 
 
 def _incidence_path(
@@ -6874,6 +6935,37 @@ def _omission(
     )
 
 
+def _covered_levels(data: LongitudinalData, fit: RegimenFit, mean: ParameterEstimate) -> bool:
+    """Check every hit against this risk's final zero-event cells and loadings."""
+    node = mean.node
+    h = fit.horizon
+    if (
+        fit.hazard_clever is None
+        or not mean.supplies_inference
+        or node is None
+        or mean.name not in node.loadings.levels
+        or h not in node.loadings.times
+    ):
+        return False
+    loads = node.loadings
+    column = loads.levels.index(mean.name)
+    if node.gradient[column] != 1 or np.count_nonzero(node.gradient) != 1:
+        return False
+    paid = np.zeros(data.n, dtype=bool)
+    for cell in boundary_cells(fit):
+        if cell.time == h and cell.value == 0 and cell.order is not None and cell.mass is not None:
+            paid |= cell.rows
+    # At a fixed visit the received prefixes partition the rows. An earlier
+    # contribution or another plan's loading cannot pay for this residual.
+    own = loads.loadings[:, column, loads.times.index(h)]
+    paid &= (own > 0) & np.isfinite(own)
+    carries = boundary_coefficient(fit, h) != 0
+    hits = _level_rows(data, fit)
+    return bool(hits) and all(
+        value == 0 and np.all(paid[rows & carries]) for _, _, value, rows in hits
+    )
+
+
 def _estimates(
     data: LongitudinalData,
     fits: Mapping[str, RegimenFit],
@@ -6890,6 +6982,8 @@ def _estimates(
     bounds: tuple[float, float] | None = None,
     scope: FloorScope = FloorScope(),
     truncation: str = "off",
+    screen_levels: bool = False,
+    unpooled_hazard: bool = False,
 ) -> _Reported:
     """Compose every reported name, its estimate, its index and its fits, in one pass.
 
@@ -6933,6 +7027,10 @@ def _estimates(
         bound binds takes :data:`~cleverly._inference_status.TRUNCATED_CUMULATIVE_STATUS`
         (:func:`_truncation_status`).  LTMLE and SDR pass ``"auto"`` under
         ``g_bounds="auto"`` and ``"fixed"`` otherwise; every other estimator passes ``"off"``.
+    screen_levels : bool, default False
+        Whether to assess a direct binary difference with the level hits removed.
+    unpooled_hazard : bool, default False
+        Check whether the boundary supplement covers a constant level at this horizon.
 
     Returns
     -------
@@ -7187,7 +7285,7 @@ def _estimates(
         minimum=cluster_interval_floor(family, longitudinal=True),
         floors={name: floor for name, (floor, _) in floor_records.items()},
     )
-    return _Reported(
+    reported = _Reported(
         estimates=_judge_unseen_means(
             data,
             _with_floors(estimates, family, data, floor_records, effective_of),
@@ -7198,6 +7296,116 @@ def _estimates(
         index=index,
         contributors=contributors,
     )
+
+    if (
+        screen_levels
+        and data.family == "binomial"
+        and not data.is_competing
+        and not data.is_repeated
+        and cluster is None
+        and data.replicates is None
+        and any(f._level_hits for f in fits.values())
+    ):
+        from ..inference.influence import _level_difference
+
+        # Run exactly the ordinary assembly, including truncation and unseen histories.
+        # A refusal hidden by the level's precedence must still veto the exception.
+        before = _estimates(
+            data,
+            {k: replace(f, _level_hits=()) for k, f in fits.items()},
+            scaler,
+            reference,
+            alpha_sig=alpha_sig,
+            inference=inference,
+            classification=classification,
+            plans=plans,
+            mechanism=mechanism,
+            bounds=mechanism_bounds,
+            boundary_reach=boundary_reach,
+            scope=scope,
+            truncation=truncation,
+        ).estimates
+        public = reported.estimates
+        for name, read in contributors.items():
+            if len(read) == 1:
+                from .sequential import boundary_coefficient, scored_rows
+
+                fit = read[0]
+                hits = fit._level_hits
+                rec = before[name]._record
+                if rec is not None and (fit.steps or fit.hazard_clever is not None):
+                    plan = next((p for p in plans if p.label == fit.regimen.label), None)
+                    route = ""
+                    if (
+                        plan is not None
+                        and not plan.has_policy
+                        and not plan.has_mtp
+                        and not plan.has_tilt
+                        and not plan.fold_average
+                        and fit.hazard_clever is None
+                        and fit.horizon in (1, 2)
+                        and np.all(data.weights == 1)
+                        and all(
+                            not node.held and node.bounded.shape[1] == 2
+                            for node in rec.population.nodes
+                        )
+                    ):
+                        route = "long"
+                    score = boundary_coefficient(fit, fit.horizon)
+                    if rec.fold_scale is not None:
+                        score = score * rec.fold_scale
+                    rec = replace(
+                        rec,
+                        final_score=np.where(scored_rows(data, fit), score, 0.0),
+                        natural=plan is None or _observed_course(data, plan, fit.horizon),
+                        ratio_route=route,
+                    )
+                    before[name] = replace(before[name], _record=rec)
+                public[name] = replace(
+                    public[name],
+                    _record=before[name]._record,
+                    _level_records=(before[name]._record,),
+                    _before_level=before[name] if hits else None,
+                    _level_hits=hits,
+                )
+                ordinary = before[name]
+                if (
+                    hits
+                    and unpooled_hazard
+                    and supplemented
+                    and public[name].inference == CONSTANT_NODE_STATUS
+                    and _covered_levels(data, read[0], ordinary)
+                ):
+                    support = replace(
+                        ordinary.support,
+                        reason=(
+                            f"{ordinary.support.reason} A treatment level had 0 events. "
+                            "The interval accounts for that level, but sparse events can make "
+                            "it too narrow. Check the follower counts at this visit."
+                        ),
+                    )
+                    public[name] = replace(
+                        ordinary,
+                        support=support,
+                        _level_hits=hits,
+                        _before_level=ordinary,
+                        _level_records=(ordinary._record,),
+                    )
+        for name, item in before.items():
+            if (
+                item.components
+                and public[name].inference == CONSTANT_NODE_STATUS
+                and item.supplies_inference
+            ):
+                left, right = item.components
+                arms = (public[left.name], public[right.name])
+                if any(a._level_hits and a.supplies_inference for a in arms):
+                    public[name] = replace(public[name], components=arms)
+                if any(a._level_hits for a in arms):
+                    candidate = _level_difference(item, arms, CONSTANT_NODE_STATUS)
+                    if candidate.supplies_inference:
+                        public[name] = candidate
+    return reported
 
 
 def _judge_unseen(
@@ -7773,6 +7981,76 @@ def _policy_matrix(
     return _PolicyMatrix(matrix, natural_levels(data, list(fits.values()), by_label))
 
 
+def _observed_course(data: LongitudinalData, plan: Plan, horizon: int) -> bool:
+    """Test the plan up to this horizon, including histories missing a later outcome."""
+    from functools import partial
+
+    from ..interventions.policy import _identity_joint, _identity_maps, policy_moves_dose
+
+    for t in range(1, horizon + 1):
+        if data.is_held_node(t):
+            continue
+        if plan.is_tilt_node(t):
+            if np.ptp(plan.tilt_factors(t)) != 0:
+                return False
+        elif plan.is_mtp_node(t):
+            rows = (
+                (data.weights > 0) & data.uncensored_through(t - 1) & data.event_free_through(t - 1)
+            )
+            if data.node_kind(t) == "categorical":
+                maps = plan.mtp_assignments[t - 1]
+                if maps is None or not _identity_maps(maps, rows):
+                    return False
+            else:
+                # A fitted policy is resolved on each fold, so the fold plans hold the policies.
+                for k, part in enumerate(plan.fold_plans or (plan,)):
+                    policy = cast(Any, part.regimen).plan[t - 1]
+                    if data.node_kind(t) == "mixed":
+                        active = rows
+                        if plan.fold_average and plan.folds is not None:
+                            active = rows & (np.asarray(plan.folds.assignment) == k)
+                        if not _identity_joint(
+                            policy,
+                            data.node_components(t),
+                            np.nan_to_num(data.node_values(t)),
+                            partial(data.policy_frame, t),
+                            active,
+                        ):
+                            return False
+                    elif policy_moves_dose(policy):
+                        return False
+        else:
+            return False
+    return True
+
+
+def _level_details(
+    data: LongitudinalData, fit: RegimenFit, support: BoolArray | None = None
+) -> tuple[str, ...]:
+    return tuple(
+        f"{fit.regimen.label} at horizon {fit.horizon}, visit {visit}, level {level}, "
+        f"value {value:g} ({units} units)"
+        for visit, level, value, units in constant_levels(data, fit, support=support)
+    )
+
+
+def _with_levels(
+    data: LongitudinalData, fits: Mapping[str, RegimenFit], plans: Sequence[Plan]
+) -> dict[str, RegimenFit]:
+    by_label = {plan.label: plan for plan in plans}
+    out = dict(fits)
+    for key, fit in fits.items():
+        if fit.simulation is not None or fit.at_risk_levels is not None:
+            continue
+        plan = by_label.get(fit.regimen.label)
+        if plan is not None and _observed_course(data, plan, fit.horizon):
+            continue
+        hits = _level_details(data, fit)
+        if hits:
+            out[key] = replace(fit, _level_hits=hits)
+    return out
+
+
 def _parameter_status(
     data: LongitudinalData,
     inference: InferenceStatus,
@@ -7795,7 +8073,7 @@ def _parameter_status(
     """
     if any(constant_nodes(fit) for fit in read) and not supplemented:
         return precedent_status((inference, CONSTANT_NODE_STATUS))
-    if any(constant_last_outcome(data, fit) for fit in read):
+    if any(fit._level_hits or constant_last_outcome(data, fit) for fit in read):
         inference = precedent_status((inference, CONSTANT_NODE_STATUS))
     if any(_separated(fit) for fit in read):
         return precedent_status((inference, SEPARATED_SCORE_STATUS))
@@ -7894,7 +8172,7 @@ def _longitudinal_centring_warning(result: LongitudinalResult) -> str | None:
     levels = result._levels()
     gradients: dict[str, Mapping[int, float]] = {}
     thresholds: list[float] = []
-    for fit in result.repeats[0].fits.values():
+    for fit in result._repeats[0].fits.values():
         steps = fit.steps
         if (
             fit.hazard is not None
@@ -7989,6 +8267,7 @@ def _warn_parameter_statuses(
     boundary_reach: str | None = None,
     *,
     fits: Iterable[RegimenFit] = (),
+    level_details: Sequence[str] = (),
     data: LongitudinalData | None = None,
 ) -> None:
     r"""Warn once per parameter status of the fit, with a count and the first names.
@@ -8056,6 +8335,20 @@ def _warn_parameter_statuses(
             if labels:
                 advice = " Regimens with a constant outcome: " + ", ".join(labels) + "."
         kind = ""
+        details = list(
+            dict.fromkeys([*level_details, *(hit for fit in fits for hit in fit._level_hits)])
+        )
+        if details:
+            advice = (
+                " "
+                + ". ".join(details[:_WARNED_NAMES])
+                + (
+                    ". Treat a value fixed by design as known. Otherwise check whether outcomes "
+                    "vary within levels under another regimen or at a longer horizon."
+                )
+            )
+            if any(" at horizon " in detail for detail in details):
+                boundary_reach = "level"
         if boundary_reach is not None and boundary_reach in BOUNDARY_NODE_OUT_OF_REACH:
             what, why = BOUNDARY_NODE_OUT_OF_REACH[boundary_reach]
             kind = f" This fit is {what}: {why}."
@@ -8127,7 +8420,8 @@ def constant_node_parameters(result: LongitudinalResult) -> tuple[str, ...]:
     """The reported parameters that take the constant-node status.
 
     The status is :data:`~cleverly._inference_status.CONSTANT_NODE_STATUS`: the parameter's
-    recursion read a constant node or a single final outcome value, so it reports no interval.
+    recursion read a constant node or treatment level, or a coefficient had unresolved
+    row support. It reports no interval.
 
     Parameters
     ----------
@@ -8222,6 +8516,7 @@ def _msm_estimates(
     classification: Classification | None = None,
     scope: FloorScope = FloorScope(),
     corrected: bool = True,
+    level_plans: Sequence[Plan] = (),
     diagnostic: tuple[
         OutcomeScaler,
         Sequence[Plan],
@@ -8293,6 +8588,8 @@ def _msm_estimates(
     floor_records: dict[str, tuple[int | None, str | None]] = {}
     decides = data.replicates is not None or supplies_inference(fit_status)
     kept: dict[int, Corrected] = {}
+    details: list[str] = []
+    by_label = {plan.label: plan for plan in level_plans}
     for msm_fit in msm_fits:
         terms = len(msm_fit.model.terms)
         measured_terms = KIND_RANGES[
@@ -8313,6 +8610,23 @@ def _msm_estimates(
         kinds = [outside] * terms
         if terms == measured_terms:
             kinds = scope.read_model(f"msm_{msm_fit.model.link}", msm_fit.model, msm_fit.fits, data)
+        checked = [
+            (i, f)
+            for i, f in enumerate(msm_fit.fits)
+            if level_plans
+            and f.at_risk_levels is None
+            and not _observed_course(data, by_label[f.regimen.label], f.horizon)
+            and any(data.node_kind(t) == "categorical" for t in range(1, f.horizon + 1))
+        ]
+        if checked:
+            from .._model_scope import _row_support
+            from ..msm import link_for
+
+            x = np.asarray(msm_fit.model.design)
+            link = link_for(msm_fit.model.link)
+            eta = np.einsum("ijp,p->ij", x, msm_fit.projection.beta)
+            slope = np.broadcast_to(link.slope(link.inverse(eta)), x.shape[:2])
+            groups, loaded, failed = _row_support(x, data.weights, msm_fit.model.weights, slope)
         constant = [constant_last_outcome(data, fit) for fit in msm_fit.fits]
         if terms == measured_terms or any(constant):
             reads = cells_read(msm_fit.model, data)
@@ -8372,6 +8686,27 @@ def _msm_estimates(
             )
             if any(constant) and np.any(reads[:, column] & constant):
                 inference = precedent_status((inference, CONSTANT_NODE_STATUS))
+            if checked:
+                if failed[column]:
+                    details.append(
+                        f"{term}. Could not determine which rows this coefficient reads."
+                    )
+                    inference = precedent_status((inference, CONSTANT_NODE_STATUS))
+                else:
+                    for cell, fit in checked:
+                        rows = loaded[:, cell, column]
+                        blocks = groups[:, cell]
+                        for block in [None, *np.unique(blocks[rows])]:
+                            mask = rows if block is None else rows & (blocks == block)
+                            hits = _level_details(data, fit, mask)
+                            if hits:
+                                group = (
+                                    "pooled" if block is None else "one separate part of the model"
+                                )
+                                details.extend(f"{term} ({group}), {hit}" for hit in hits)
+                                inference = precedent_status((inference, CONSTANT_NODE_STATUS))
+                                if block is None:
+                                    break
             # Composed forward, as every other name here is: a term may contain a
             # bracket, and a cause may contain the separator.
             inside = term if msm_fit.cause is None else f"{term}{CAUSE_INFIX}{msm_fit.cause}"
@@ -8449,6 +8784,7 @@ def _msm_estimates(
         ),
         index=None,
         contributors=contributors,
+        level_details=tuple(details),
     )
 
 
@@ -8477,7 +8813,7 @@ def _bound_refit_witness(result: LongitudinalResult) -> str | None:
         """The horizon as ``horizons=`` declares it, a grid time on a fit with a grid."""
         return node if grid is None else float(grid[node - 1])
 
-    for draw in result.repeats:
+    for draw in result._repeats:
         bounds = draw.replay_recipe.node_bounds
         if not bounds:
             continue
@@ -8564,6 +8900,7 @@ class _SequentialEstimator:
     survival_model: str = "iterated_mean"
     targeting: str = "iterative"
     step_size: float = 1e-3
+    _check_levels = True
     isotonic: bool = False
     #: The declared node bounds.  Only :class:`LTMLE` takes them.
     node_bounds: Mapping[Any, Any] | None = None
@@ -9040,6 +9377,7 @@ class _SequentialEstimator:
         draw: tuple[Folds, int | None],
         classification: Classification | None,
         fits: Mapping[str, RegimenFit] | None = None,
+        columns: dict[str, ParameterEstimate] | None = None,
     ) -> dict[str, ParameterEstimate]:
         """The estimates with the refitted replicate variance (``replicate_variance="refit"``).
 
@@ -9063,6 +9401,8 @@ class _SequentialEstimator:
             The fit's support classification.
         fits : Mapping of str to RegimenFit or None, default=None
             The full fit's regimen fits, whose node followers each refit must weight.
+        columns : dict or None
+            Extra columns to retain only in the joint covariance calculation.
 
         Returns
         -------
@@ -9074,6 +9414,7 @@ class _SequentialEstimator:
         folds, seed = draw
         refitter = copy.copy(self)
         refitter.keep_learners = False
+        refitter._check_levels = False
         refitter.replicate_variance = "linearized"
         refitter._exempt_fold_floor = True  # one split of a fit that passed the floor
         refitter.simultaneous = False
@@ -9112,17 +9453,25 @@ class _SequentialEstimator:
             return (r, dict(result.estimates), ""), witness
 
         tasks = map_parallel(one, list(range(rw.n_replicates)), n_jobs=self.n_jobs)
-        out = refit_estimates(
-            estimates,
-            [refit for refit, _ in tasks],
-            rw,
-            support_of=lambda name, status, df: _support_of(
-                classification, cast(InferenceStatus, status), df, name=name
-            ),
-            floor=None,
-            weights=np.asarray(data.weights, dtype=float),
-            psu_floor=DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
-        )
+        refits = [refit for refit, _ in tasks]
+
+        def stamp(items: dict[str, ParameterEstimate]) -> dict[str, ParameterEstimate]:
+            return refit_estimates(
+                items,
+                refits,
+                rw,
+                support_of=lambda name, status, df: _support_of(
+                    classification, cast(InferenceStatus, status), df, name=name
+                ),
+                floor=None,
+                weights=np.asarray(data.weights, dtype=float),
+                psu_floor=DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
+            )
+
+        out = stamp(estimates if not columns else estimates | columns)
+        if columns:
+            # A withheld parameter itself keeps the linearized variance.
+            out.update(stamp({key: estimates[key] for key in columns}))
         failed = sorted(
             {
                 code
@@ -9213,6 +9562,7 @@ class _SequentialEstimator:
         folds, seed = draw
         refitter = copy.copy(self)
         refitter.keep_learners = False
+        refitter._check_levels = False
         refitter.cluster_variance = "influence_curve"
         # The nodes alone: a plan's arrays have the full fit's rows.
         refitter._held_policies = tuple(
@@ -10354,7 +10704,12 @@ class _SequentialEstimator:
         )
         if rw is not None and self.replicate_variance == "refit":
             estimates = self._replicate_refit(
-                prepared, dict(estimates), draws[0], classification, repeats[0].fits
+                prepared,
+                dict(estimates),
+                draws[0],
+                classification,
+                repeats[0].fits,
+                outcomes[0].reported.refit_columns,
             )
         # After the replicate variance, so no warning reads a status the PSU groups gave the
         # cluster rule (X2).
@@ -10363,9 +10718,15 @@ class _SequentialEstimator:
             repeats[0].replay_recipe.boundary_reach,
             data=prepared,
             fits=[fit for repeat in repeats for fit in repeat.fits.values()],
+            level_details=[item for outcome in outcomes for item in outcome.reported.level_details],
         )
         if self.cluster_variance == "jackknife" and prepared.cluster is not None:
-            estimates = self._jackknife(prepared, dict(estimates), draws[0], classification, plans)
+            columns = outcomes[0].reported.refit_columns or {}
+            withheld = {key: estimates[key] for key in columns}
+            estimates = self._jackknife(
+                prepared, dict(estimates) | columns, draws[0], classification, plans
+            )
+            estimates.update(withheld)
         if self._estimator in _SPARSE_HISTORY_ENGINES:
             # The arm leverage correction is not derived for a sequential fluctuation, so a
             # sparse history is labelled, not corrected.
@@ -10462,8 +10823,8 @@ class _SequentialEstimator:
                 # The band is built at the unprojected levels, and each curve's limits are
                 # then projected (Westling et al. 2020, Theorem 1 (iv)).  The critical value
                 # reads the influence curves only, so it is the same either way.  An estimate
-                # that the report withholds stays out: a level can be withheld only once it is
-                # averaged with a horizon whose policy uses unseen treatment histories.
+                # that the report withholds stays out: a level can be withheld once pooled
+                # with a horizon with a constant level or an unseen treatment history.
                 bands = _project_bands(
                     self._bands(
                         {
@@ -10492,7 +10853,7 @@ class _SequentialEstimator:
             parameter_index=parameter_index,
             msm=model,
             fitted_method=self._estimator,
-            repeats=repeats,
+            _repeats=repeats,
             estimator=self._frozen_template(bounds),
         )
         if self._prefix_pair is not None:
@@ -10501,7 +10862,7 @@ class _SequentialEstimator:
             incoming = _node_status(result)
             estimates = _finish_inner(estimates, prepared)
             updated = replace(repeats[0], estimates=_finish_inner(repeats[0].estimates, prepared))
-            result = replace(result, estimates=estimates, repeats=(updated,))
+            result = replace(result, estimates=estimates, _repeats=(updated,))
             object.__setattr__(result, "_node_inference", incoming)
             if not self._defer_inner_warning:
                 _warn_parameter_statuses(
@@ -12376,6 +12737,8 @@ class _SequentialEstimator:
         truncation = self._truncation_mode()
         if model is None and truncation != "off":
             fits = with_omission_errors(prepared, fits, plans, mechanism, bounds)
+        if self._check_levels and model is None:
+            fits = _with_levels(prepared, fits, plans)
         unprojected_fits = fits
         moves: tuple[tuple[str, str | None, int, float, float], ...] = ()
         if self.isotonic:
@@ -12387,38 +12750,64 @@ class _SequentialEstimator:
             else None
         )
         with phase("influence_curve"):
-            reported = (
-                _estimates(
-                    prepared,
-                    fits,
-                    scaler,
-                    reference,
-                    alpha_sig=self.alpha_sig,
-                    inference=status,
-                    classification=classification,
-                    policy=policy,
-                    plans=plans,
-                    mechanism=mechanism,
-                    bounds=bounds,
-                    boundary_reach=boundary_reach,
-                    scope=scope,
-                    truncation=truncation,
+
+            def report(columns: Mapping[str, RegimenFit], levels: bool) -> _Reported:
+                return (
+                    _estimates(
+                        prepared,
+                        columns,
+                        scaler,
+                        reference,
+                        alpha_sig=self.alpha_sig,
+                        inference=status,
+                        classification=classification,
+                        policy=policy,
+                        unpooled_hazard=self.hazard_pooling == "node",
+                        screen_levels=(
+                            type(self) is LTMLE
+                            and replay_recipe.estimator == "tmle"
+                            and not self.isotonic
+                            and learned_record is None
+                            and getattr(self, "repeats", 1) == 1
+                        ),
+                        plans=plans,
+                        mechanism=mechanism,
+                        bounds=bounds,
+                        boundary_reach=boundary_reach,
+                        scope=scope,
+                        truncation=truncation,
+                    )
+                    if model is None
+                    else _msm_estimates(
+                        prepared,
+                        msm_fits,
+                        level_plans=plans if levels else (),
+                        diagnostic=None
+                        if truncation == "off"
+                        else (scaler, plans, mechanism, bounds, self._prefix_pair),
+                        alpha_sig=self.alpha_sig,
+                        inference=status,
+                        classification=classification,
+                        scope=scope,
+                        corrected=self.cluster_variance != "jackknife"
+                        and self.replicate_variance != "refit",
+                    )
                 )
-                if model is None
-                else _msm_estimates(
-                    prepared,
-                    msm_fits,
-                    diagnostic=None
-                    if truncation == "off"
-                    else (scaler, plans, mechanism, bounds, self._prefix_pair),
-                    alpha_sig=self.alpha_sig,
-                    inference=status,
-                    classification=classification,
-                    scope=scope,
-                    corrected=self.cluster_variance != "jackknife"
-                    and self.replicate_variance != "refit",
-                )
-            )
+
+            reported = report(fits, self._check_levels)
+            if self._refit_route() and (
+                reported.level_details or any(f._level_hits for f in fits.values())
+            ):
+                # Keep the original columns of the refit cross-product. Even dropping
+                # a single column can change BLAS rounding on another diagonal.
+                before = report({key: replace(f, _level_hits=()) for key, f in fits.items()}, False)
+                columns = {
+                    key: item
+                    for key, item in before.estimates.items()
+                    if reads_refits(item) and not reads_refits(reported.estimates[key])
+                }
+                if columns:
+                    reported = replace(reported, refit_columns=columns)
             # The band is built at the unprojected levels, and each curve's limits are then
             # projected (Westling et al. 2020, Theorem 1 (iv)).
             unprojected = (
@@ -12555,6 +12944,7 @@ class _SequentialEstimator:
             name: estimate
             for name, estimate in result.estimates.items()
             if estimate.supplies_inference
+            and not estimate._restored
             and estimate.node is None
             and name in bootstrap.std_errors
             and (bootstrap._first_success is None or name in bootstrap._first_success)
@@ -12944,7 +13334,7 @@ class _SequentialEstimator:
                 replaced_components=components,
             )
 
-        repeats = tuple(with_restricted(draw) for draw in result.repeats)
+        repeats = tuple(with_restricted(draw) for draw in result._repeats)
         bootstrap = result.bootstrap
         if bootstrap is not None:
             draws = dict(bootstrap.draws)
@@ -12956,7 +13346,7 @@ class _SequentialEstimator:
             bootstrap = replace(bootstrap, draws=draws)._with_marks(
                 {name: estimate.bootstrap for name, estimate in built.items()}
             )
-        return replace(stored, estimates=estimates, repeats=repeats, bootstrap=bootstrap)
+        return replace(stored, estimates=estimates, _repeats=repeats, bootstrap=bootstrap)
 
     def _refit_template(self) -> _SequentialEstimator:
         """The configuration a result keeps, so that a refutation can refit it.
@@ -16840,6 +17230,8 @@ def _refit_bound(
             else None,
         )
     # The fit reports the projected levels, so the replay projects them too.
+    if result.msm is None:
+        fits = _with_levels(result.data, fits, recipe.plans)
     moves: tuple[tuple[str, str | None, int, float, float], ...] = ()
     if recipe.isotonic:
         fits, moves = _project_fits(fits)
@@ -16889,6 +17281,11 @@ def _refit_bound(
             mechanism=draw.mechanism,
             bounds=bounds,
             scope=replay_scope,
+            unpooled_hazard=result.estimator.hazard_pooling == "node",
+            screen_levels=type(result.estimator) is LTMLE
+            and recipe.estimator == "tmle"
+            and not recipe.isotonic
+            and result.n_repeats == 1,
             truncation=truncation,
             policy=(
                 _policy_matrix(
@@ -16906,6 +17303,7 @@ def _refit_bound(
         reported = _msm_estimates(
             result.data,
             msm_fits,
+            level_plans=recipe.plans,
             diagnostic=None
             if truncation == "off"
             else (result.scaler, recipe.plans, draw.mechanism, bounds, recipe.prefix_pair),
@@ -16990,7 +17388,7 @@ def _refit_bound(
     )
     if result.n_repeats == 1:
         labelled = _replayed_history_labels(estimates, [contributors], recipe.estimator)
-        if bounds == result.config.g_bounds and any(draw is kept for kept in result.repeats):
+        if bounds == result.config.g_bounds and any(draw is kept for kept in result._repeats):
             # The fit wrote its label's reason from its classification, which the result does
             # not keep, so the fitted bound takes the fit's text. ``_fitted_replay_matches``
             # compares the status and the counts behind it.
@@ -17075,7 +17473,7 @@ def _curve_estimates(
     return _replayed_history_labels(
         median_estimates(with_precedent_status([replay.estimates for replay in replays])),
         [replay.contributors for replay in replays],
-        result.repeats[0].replay_recipe.estimator,
+        result._repeats[0].replay_recipe.estimator,
     )
 
 
@@ -17375,7 +17773,7 @@ def hazard_replay(result: LongitudinalResult) -> Refusal | None:
         draw's design has covariates after baseline; otherwise the record of the first
         modified treatment policy regimen of a hazard draw; ``None`` when neither holds.
     """
-    for draw in result.repeats:
+    for draw in result._repeats:
         refusal = _hazard_replay_check(draw.replay_recipe, result.data)
         if refusal is not None:
             return refusal
@@ -17384,7 +17782,7 @@ def hazard_replay(result: LongitudinalResult) -> Refusal | None:
 
 def _fitted_ratio_trim(result: LongitudinalResult) -> float | None:
     """The ``ratio_trim=`` quantile a fit used, or ``None`` when it trimmed nothing."""
-    for trim in result.repeats[0].mechanism.ratio_trims.values():
+    for trim in result._repeats[0].mechanism.ratio_trims.values():
         return float(trim.quantile)
     return None
 
@@ -17429,7 +17827,7 @@ def _ratio_trim_curve(
     if estimator == "ipsi":
         raise CapabilityError.from_refusal(IPSI_RATIO_TRIM_REFUSAL)
     omissions = tuple(
-        dict.fromkeys(item for draw in result.repeats for item in draw.replay_recipe.omissions)
+        dict.fromkeys(item for draw in result._repeats for item in draw.replay_recipe.omissions)
     )
     if omissions:
         _refuse_replay(*omissions, reason=RefusalReason.INVALID_DECLARATION)
@@ -17463,7 +17861,7 @@ def _ratio_trim_curve(
     fitted_quantile = _fitted_ratio_trim(result)
     fitted_bounds = result.config.g_bounds
     fitted_replays = []
-    for draw in result.repeats:
+    for draw in result._repeats:
         replay = _refit_bound(result, draw, fitted_bounds)
         if not _fitted_replay_matches(result, draw, replay):
             _refuse_replay(
@@ -17474,11 +17872,11 @@ def _ratio_trim_curve(
     rows: list[dict[str, Any]] = []
     for quantile in quantiles:
         if quantile == fitted_quantile:
-            draws = list(result.repeats)
+            draws = list(result._repeats)
             replays = fitted_replays
         else:
             draws = []
-            for draw in result.repeats:
+            for draw in result._repeats:
                 untrimmed = replace(draw.mechanism, ratio_trims={})
                 trims = (
                     {} if quantile is None else _quantile_trims(result, draw, untrimmed, quantile)
@@ -17594,13 +17992,13 @@ def longitudinal_truncation_curve(
         # After the method's own refusal, as the capability row reads them (H31, H25).
         raise CapabilityError.from_refusal(refusal)
     if any(
-        plan.has_mtp for draw in result.repeats for plan in draw.replay_recipe.plans
+        plan.has_mtp for draw in result._repeats for plan in draw.replay_recipe.plans
     ) and not _bound_reaches_a_factor(result):
         # A cumulative bound acts on no continuous node's ratio, so a curve of a modified
         # treatment policy sweeps the one ratio truncation the engines have, ratio_trim=.
         return _ratio_trim_curve(result, bounds, estimands)
     omissions = tuple(
-        dict.fromkeys(item for draw in result.repeats for item in draw.replay_recipe.omissions)
+        dict.fromkeys(item for draw in result._repeats for item in draw.replay_recipe.omissions)
     )
     if omissions:
         _refuse_replay(*omissions, reason=RefusalReason.INVALID_DECLARATION)
@@ -17649,7 +18047,7 @@ def longitudinal_truncation_curve(
     # Such a pair truncates a known product, so its row would report a movement that no
     # admitted fit can show and that reflects no variance trade.
     for pair in grid:
-        refusal = known_product_refusal(result.data, result.repeats[0].replay_recipe.plans, pair)
+        refusal = known_product_refusal(result.data, result._repeats[0].replay_recipe.plans, pair)
         if refusal is not None:
             raise CapabilityError.from_refusal(
                 replace(
@@ -17683,7 +18081,7 @@ def longitudinal_truncation_curve(
     # bound, including grids that deliberately omit the fitted pair.  On a repeated fit
     # every draw is replayed and checked, and each bound reports the median of the draws.
     fitted_replays = []
-    for draw in result.repeats:
+    for draw in result._repeats:
         replay = _refit_bound(result, draw, fitted_bounds)
         if not _fitted_replay_matches(result, draw, replay):
             _refuse_replay(
@@ -17696,11 +18094,11 @@ def longitudinal_truncation_curve(
         replays = (
             fitted_replays
             if (lower, upper) == fitted_bounds
-            else [_refit_bound(result, draw, (lower, upper)) for draw in result.repeats]
+            else [_refit_bound(result, draw, (lower, upper)) for draw in result._repeats]
         )
         estimates = _curve_estimates(result, replays)
         counts: dict[str, tuple[int, int]] = dict.fromkeys(reported, (0, 0))
-        for draw, replay in zip(result.repeats, replays, strict=True):
+        for draw, replay in zip(result._repeats, replays, strict=True):
             # Once per bound and draw rather than once per estimand: the masks are a
             # property of the draw's mechanism and the bound, and every estimand at this
             # bound reads the same ones.

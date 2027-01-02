@@ -9,6 +9,7 @@ throwaway seed, and no test asserts a bias, a coverage or an SE ratio.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from functools import cache
 from typing import Any
 
@@ -18,12 +19,14 @@ import pytest
 
 from cleverly._support import learner_family
 from cleverly.estimators._nuisance import fit_on_rows
-from cleverly.exceptions import DataError
+from cleverly.exceptions import CapabilityError, DataError
 from cleverly.inference import influence_variance
 from tests.studies import _learned_rule_in_sample_law as law
 from tests.studies import learned_rule_in_sample as study
 from tests.studies import learned_rule_in_sample_properties as properties
 from tests.studies.evidence import property_failures, replication
+from tests.studies.evidence.properties import replicate_row
+from tests.studies.evidence.schema import reported_inference, reported_pvalue
 
 base = law.base
 
@@ -421,3 +424,102 @@ class TestThePropertyPath:
         assert len(hit) == cost
         assert {cell for cell, count in stamped.items() if count} == hit
         assert (rows.loc[rows["cell"].isin(hit)].groupby("cell").size() == CAP - 1).all()
+
+
+def test_withheld_tree_draws_are_misses_without_failed_fits() -> None:
+    rows = _property_rows()
+    tree = rows.loc[rows["cell"] == f"non_exceptional__{study.INTERPOLATING}"]
+    assert len(tree) == CAP
+    assert tree["withheld"].eq(1).all()
+    assert tree[["failed_replicates", "covered", "rejected"]].eq(0).all().all()
+    assert replication.invalid_rows(tree) is None
+    assert np.isfinite(tree[["estimate", "std_error"]]).all().all()
+
+
+def test_interpolating_gate_uses_retained_spreads() -> None:
+    rows = pd.read_parquet(study.STUDY.artifact("property-replicates.parquet"))
+    tree = rows["cell"].eq(f"non_exceptional__{study.INTERPOLATING}")
+    rows["withheld"] = tree.astype(int)
+    rows.loc[tree, ["covered", "rejected"]] = 0
+    for factor, expected in ((1, True), (4, False)):
+        rows.loc[tree, "std_error"] *= factor
+        summary = properties.summarize_properties(rows).set_index("cell")
+        result = summary.loc[f"non_exceptional__{study.INTERPOLATING}"]
+        assert result["withheld_replicates"] == tree.sum()
+        assert bool(result["passed"]) == expected
+
+
+def test_withheld_value_keeps_its_point_and_diagnostic_only() -> None:
+    result, _, _ = _measured("interpolating")
+    estimate = result.estimates[law.ESTIMAND]
+    for status in ("constant_node_plugin", "constant_arm_cell_plugin"):
+        held = replace(estimate, inference=status)
+        row = replicate_row(
+            strict=True,
+            estimate=held,
+            alpha=0.05,
+            property_name="interval_calibration",
+            cell="test",
+            role="positive",
+            n=N,
+            replicate=0,
+            requested=1,
+            truth=estimate.psi,
+        )
+        assert row["estimate"] == estimate.psi and row["std_error"] == estimate.plugin_std_error
+        assert row["withheld"] == 1 and row["covered"] == row["failed_replicates"] == 0
+        assert np.isnan(reported_inference(held)[1:]).all()
+        assert np.isnan(reported_pvalue(held))
+        assert row["rejected"] == 0
+        np.testing.assert_equal(reported_inference(held, diagnostic=True)[1:], held.plugin_interval)
+        np.testing.assert_equal(reported_pvalue(held, diagnostic=True), held._plugin_pvalue())
+
+
+@pytest.mark.parametrize("status", ["constant_node_plugin", "constant_arm_cell_plugin"])
+def test_only_declared_diagnostics_read_retained_tests(status: str) -> None:
+    class Estimate:
+        inference = status
+        psi = 1.0
+        plugin_std_error = 0.1
+        plugin_interval = (0.8, 1.2)
+
+        def _plugin_pvalue(self) -> float:
+            return 0.001
+
+    for diagnostic in (False, True):
+        row = replicate_row(
+            estimate=Estimate(),
+            truth=1.0,
+            alpha=0.05,
+            diagnostic=diagnostic,
+            property_name="calibration",
+            cell="value",
+            role="diagnostic",
+            n=N,
+            replicate=0,
+            requested=1,
+        )
+        assert row["covered"] == row["rejected"] == int(diagnostic)
+        assert row["std_error"] == 0.1 and row["failed_replicates"] == 0
+
+
+def test_withheld_guard_refuses_other_status_and_nonfinite_inputs() -> None:
+    result, _, _ = _measured("interpolating")
+    estimate = result.estimates[law.ESTIMAND]
+    with pytest.raises(CapabilityError):
+        reported_inference(replace(estimate, inference="out_of_range_plugin"), strict=True)
+    for broken in (replace(estimate, psi=np.nan), replace(estimate, variance=np.inf)):
+        with pytest.raises(RuntimeError):
+            reported_inference(broken, strict=True)
+
+
+def test_committed_in_sample_verdicts_survive_the_withheld_reader() -> None:
+    rows = pd.read_parquet(study.STUDY.artifact("property-replicates.parquet"))
+    published = pd.read_csv(study.STUDY.artifact("properties.csv"))
+    keys = ["property", "cell"]
+    verdicts = ["passed", "property_passed"]
+    summary = properties.summarize_properties(rows)
+    pd.testing.assert_frame_equal(
+        summary.set_index(keys)[verdicts].sort_index(),
+        published.set_index(keys)[verdicts].sort_index(),
+    )

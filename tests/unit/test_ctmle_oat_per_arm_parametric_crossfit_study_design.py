@@ -342,7 +342,7 @@ def test_the_repeated_shipped_control_reads_the_reported_rule_on_stored_standard
     result = runner.fit_cleverly(frame, group.fits[0])
     assert len(result.repeats) == 3
     points = np.array([draw.psi["ate"] for draw in result.repeats])
-    reported = np.array([draw.inference["ate"].se for draw in result.repeats])
+    reported = np.array([draw.inference["ate"].se for draw in result._repeats])
     rule = np.sqrt(np.median(reported**2 + (points - np.median(points)) ** 2))
     # The draws keep their curve's SE, so the rule gives the SE before the arm leverage
     # multiplier (X151-F5).

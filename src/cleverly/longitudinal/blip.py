@@ -134,15 +134,17 @@ from ..inference.multiplier import (
 from ..inference.replicate import replicate_estimates
 from ..inference.results import (
     _DEFAULT_DIFFERENCE,
+    SplitPoint,
     estimate_covariance,
     estimate_curves,
     reported_status,
     smooth_contrast,
     sole_estimate,
+    split_points,
 )
 from ..learners._settled import fits_a_copy
 from ..learners._threads import carries_threads, check_threads_per_fit
-from ..learners.crossfit import Folds, _fresh_seed, check_integrity, random_partition
+from ..learners.crossfit import Folds, _fresh_seed, check_integrity, few_folds, random_partition
 from ..learners.library import _validate_learner
 from ..learners.super_learner import resolve_learner
 from ..msm import (
@@ -700,7 +702,7 @@ def _blip_omissions(
     retention: PrefixRetention | None,
 ) -> tuple[tuple[FloatArray | None, float], ...]:
     """Read both arms of each fitted slot on the original panel's measure."""
-    draw = fit.repeats[0]
+    draw = fit._repeats[0]
     plans = {plan.label: plan for plan in draw.replay_recipe.plans}
     w = data.weights[rows] * kappa
     ratio = np.ones_like(w)
@@ -1695,7 +1697,7 @@ class BlipProjection:
             data=prepared,
             config=config,
             folds=folds,
-            node_fits=NodeFits(prepared, tuple(node.time for node in nodes), tuple(node_fits)),
+            _node_fits=NodeFits(prepared, tuple(node.time for node in nodes), tuple(node_fits)),
             coefficients=tuple(piece.beta for piece in pieces),
             reference_projection=tuple(piece.alpha for piece in pieces),
             prefix_fits=tuple(piece.prefix for piece in pieces),
@@ -2732,6 +2734,41 @@ class NodeFits(Sequence["LongitudinalResult"]):
         object.__setattr__(self, "_rebuilt", weakref.WeakValueDictionary())
 
 
+@dataclass(frozen=True, slots=True)
+class NodeSplit:
+    """One low-fold node, with a private fit for the four diagnostic plots."""
+
+    data: LongitudinalData
+    folds: Folds
+    estimates: dict[str, SplitPoint]
+    _fit: LongitudinalResult = field(repr=False)
+    context: str = field(default="one split", init=False)
+
+
+@dataclass(frozen=True, slots=True)
+class _NodeViews(Sequence[LongitudinalResult | NodeSplit]):
+    """Rebuild only requested panels through the shared weak cache."""
+
+    _nodes: NodeFits = field(repr=False)
+
+    def __len__(self) -> int:
+        return len(self._nodes)
+
+    @overload
+    def __getitem__(self, index: int) -> LongitudinalResult | NodeSplit: ...
+
+    @overload
+    def __getitem__(self, index: slice) -> tuple[LongitudinalResult | NodeSplit, ...]: ...
+
+    def __getitem__(self, index: int | slice) -> Any:
+        if isinstance(index, slice):
+            return tuple(self[k] for k in range(len(self))[index])
+        fit = self._nodes[index]
+        if few_folds(fit.folds):
+            return NodeSplit(fit.data, fit.folds, split_points(fit.estimates), fit)
+        return fit
+
+
 @dataclass(frozen=True)
 class BlipProjectionResult(IntervalCheckMixin):
     """The projection coefficients of each declared node's blip, with their joint covariance.
@@ -2751,7 +2788,7 @@ class BlipProjectionResult(IntervalCheckMixin):
         The settings of the fit.
     folds : Folds
         The realized outer split, shared by every node.
-    node_fits : NodeFits
+    _node_fits : NodeFits
         Each declared node's working-model fit on its sub-panel, in node order.  A sequence
         that rebuilds a fit's sub-panel when the fit is read, so the result never holds
         every node's panel at once.
@@ -2798,7 +2835,7 @@ class BlipProjectionResult(IntervalCheckMixin):
     data: LongitudinalData
     config: BlipConfig
     folds: Folds
-    node_fits: NodeFits
+    _node_fits: NodeFits = field(repr=False)
     coefficients: tuple[FloatArray, ...]
     reference_projection: tuple[FloatArray, ...]
     provenance: Provenance
@@ -3029,7 +3066,12 @@ class BlipProjectionResult(IntervalCheckMixin):
                     rows["ci_upper"].append(float(high))
         return self.data.frame_like(rows)
 
-    def node_fit(self, node: int | str) -> LongitudinalResult:
+    @property
+    def node_fits(self) -> Sequence[LongitudinalResult | NodeSplit]:
+        """Lazy node fits, with descriptive points at two to four folds."""
+        return _NodeViews(self._node_fits)
+
+    def node_fit(self, node: int | str) -> LongitudinalResult | NodeSplit:
         """One declared node's working-model fit on its sub-panel.
 
         Its regimens are the node's cells, each a level at the node and the reference after.
@@ -3042,8 +3084,8 @@ class BlipProjectionResult(IntervalCheckMixin):
 
         Returns
         -------
-        LongitudinalResult
-            The fit.
+        LongitudinalResult or NodeSplit
+            Diagnostics only at two to four realized folds, otherwise the fit.
         """
         return self.node_fits[self._node(node)]
 
@@ -3135,7 +3177,7 @@ class BlipProjectionResult(IntervalCheckMixin):
             :math:`\\hat{\\bar\\pi}_{t-1}` over the units observed at the node.
         """
         report: dict[str, Any] = {}
-        for declared, fit in zip(self.config.nodes, self.node_fits, strict=True):
+        for declared, fit in zip(self.config.nodes, self._node_fits, strict=True):
             entry: dict[str, Any] = {
                 "diagnostics": fit.diagnostics.support(),
                 "smallest_cumulative": {
@@ -3175,9 +3217,9 @@ class BlipProjectionResult(IntervalCheckMixin):
             ``"pre_node"`` is empty for a node that ran no pre-node stage.
         """
         report: dict[str, Any] = {}
-        prefixes = self.prefix_fits or (None,) * len(self.node_fits)
+        prefixes = self.prefix_fits or (None,) * len(self._node_fits)
         # The nuisance rows read each node's sub-panel, so it is rebuilt one node at a time.
-        for declared, fit, stage in zip(self.config.nodes, self.node_fits, prefixes, strict=True):
+        for declared, fit, stage in zip(self.config.nodes, self._node_fits, prefixes, strict=True):
             record: dict[str, Any] = {}
             if stage is not None:
                 record = {
@@ -3272,10 +3314,10 @@ class BlipProjectionResult(IntervalCheckMixin):
             rows["converged"].append(done)
             rows["passed"].append(done and abs(score) <= tolerance)
 
-        prefixes = self.prefix_fits or (None,) * len(self.node_fits)
+        prefixes = self.prefix_fits or (None,) * len(self._node_fits)
         # The slim fits: the report reads no sub-panel, so none is rebuilt.
         for declared, fit, prefix in zip(
-            self.config.nodes, self.node_fits.slim, prefixes, strict=True
+            self.config.nodes, self._node_fits.slim, prefixes, strict=True
         ):
             for msm_fit in fit.msm_fits:
                 depth = len(msm_fit.nodes)

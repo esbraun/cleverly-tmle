@@ -201,11 +201,11 @@ def _first(fit: Any, change: Callable[[RieszStageFit], RieszStageFit]) -> tuple[
 
 
 def _with_fit(result: Any, change: Callable[[Any], Any]) -> Any:
-    repeat = result.repeats[0]
+    repeat = result._repeats[0]
     regimen, fit = next(iter(repeat.fits.items()))
     fits = {**repeat.fits, regimen: change(fit)}
-    repeats = (dataclasses.replace(repeat, fits=fits), *result.repeats[1:])
-    return dataclasses.replace(result, repeats=repeats)
+    repeats = (dataclasses.replace(repeat, fits=fits), *result._repeats[1:])
+    return dataclasses.replace(result, _repeats=repeats)
 
 
 def _refused(result: Any, match: str) -> None:
@@ -287,10 +287,10 @@ def _with_estimate(result: Any, name: str, **changes: Any) -> Any:
 
 
 def _with_draw_psi(result: Any, name: str, shift: float) -> Any:
-    repeat = result.repeats[0]
+    repeat = result._repeats[0]
     psi = {**repeat.psi, name: repeat.psi[name] + shift}
     return dataclasses.replace(
-        result, repeats=(dataclasses.replace(repeat, psi=psi), *result.repeats[1:])
+        result, _repeats=(dataclasses.replace(repeat, psi=psi), *result._repeats[1:])
     )
 
 
@@ -728,3 +728,11 @@ def test_zero_mass_saved_support() -> None:
     train[0] = 0
     with pytest.raises(ValueError, match="training data changed"):
         _ = dataclasses.replace(rep.dictionaries[0].knots, rows=train)[0]
+
+
+def test_split_riesz() -> None:
+    from tests.unit.test_few_folds import _check_split
+
+    result = _point("repeats")
+    for view, raw in zip(result.repeats, result._repeats, strict=True):
+        _check_split(view, raw)

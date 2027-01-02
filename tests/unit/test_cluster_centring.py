@@ -644,7 +644,7 @@ class TestTheBandsReadTheSameTerms:
         gap = result.contrast(_difference, ["att", "ate"], gradient=lambda _: MINUS)
         central = [
             repeat
-            for repeat in result.repeats
+            for repeat in result._repeats
             if repeat.estimates["att"].psi - repeat.estimates["ate"].psi == gap.psi
         ]
         assert len(central) == 1

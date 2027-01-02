@@ -1339,7 +1339,7 @@ class RieszLTMLE(LTMLE):
             result = super()._fit_preflighted(state)
         regimen_fits = [
             fit
-            for repeat in result.repeats
+            for repeat in result._repeats
             for fit in repeat.fits.values()
             if isinstance(fit, RieszRegimenFit)
         ]
@@ -1351,7 +1351,7 @@ class RieszLTMLE(LTMLE):
                     if isinstance(fit, RieszRegimenFit)
                     for stage in fit.stages
                 ]
-                for repeat in result.repeats
+                for repeat in result._repeats
             ],
             stacklevel=3,
         )

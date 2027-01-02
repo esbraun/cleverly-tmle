@@ -124,6 +124,36 @@ PR_ONE_TABLES: dict[str, Any] = {
 }
 
 
+_CURRENT_POINT = dict(_inference_status.POINT_ESTIMAND_FLOORS)
+_CURRENT_LOOKUPS = {
+    (f, k): _inference_status.estimand_interval_floor(f, k, longitudinal=False)
+    for f, k in _CURRENT_POINT
+}
+
+
+def test_unverified_point_floors() -> None:
+    changes = {
+        ("tmle_fold_evaluated", "learned_rule_contrast_static"): 30,
+        ("tmle_fold_evaluated", "learned_rule_mean"): 39,
+        ("tmle_fold_evaluated", "regime_contrast"): 8,
+        ("tmle_fold_evaluated", "regime_mean"): 20,
+        ("tmle_in_sample", "regime_contrast"): 15,
+        ("tmle_in_sample", "regime_mean"): 30,
+        ("tmle_stacked", "learned_rule_contrast_static"): 39,
+        ("tmle_stacked", "regime_contrast"): 9,
+        ("tmle_stacked", "regime_mean"): 30,
+    }
+    measured = _inference_status._MEASURED_POINT_FLOORS
+    assert {key: measured[key] for key in changes} == changes
+    assert dict(measured) | dict.fromkeys(changes, 40) == _CURRENT_POINT
+    for family, kind in changes:
+        assert _CURRENT_LOOKUPS[family, kind] == (
+            40,
+            UNMEASURED_ESTIMAND_STATUS,
+            "floor not verified for this version",
+        )
+
+
 @pytest.fixture(autouse=True)
 def pr_one_tables(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every configuration reads PR 1's tables, wherever a module holds them."""
@@ -322,7 +352,26 @@ def test_no_floor_falls(configuration: str) -> None:
                 now = entry(clusters)
             except Exception as error:  # a refusal is the reading
                 now = {"REFUSED": type(error).__name__}
-        _check(configuration, clusters, before, now, readings)
+        if "constant_node_plugin" in now.values() and "constant_node_plugin" not in before.values():
+            # Test the original floor decision as well as the independent, stronger
+            # outcome check. No unrelated parameter may change when it is removed.
+            from cleverly.longitudinal import LTMLE
+
+            with (
+                pytest.MonkeyPatch.context() as patch,
+                _readings() as raw_readings,
+                warnings.catch_warnings(),
+            ):
+                warnings.simplefilter("ignore")
+                patch.setattr(LTMLE, "_check_levels", False)
+                raw = entry(clusters)
+            _check(configuration, clusters, before, raw, raw_readings)
+            assert now.keys() == raw.keys()
+            for key, status in now.items():
+                if status != raw[key]:
+                    assert "treat then continue" in key and status == "constant_node_plugin"
+        else:
+            _check(configuration, clusters, before, now, readings)
 
 
 class TestTheCountAdmitsOnlyWhatItExplains:

@@ -9,7 +9,7 @@ method-specific reporting and diagnostics separate.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from itertools import chain
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, Protocol, TypeVar, cast
 
@@ -19,6 +19,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
 
 from .._inference_status import (
+    CONSTANT_ARM_CELL_STATUS,
     CONSTANT_NODE_STATUS,
     ESTIMAND_FLOOR_STATUSES,
     FEW_CLUSTER_THRESHOLD,
@@ -38,6 +39,7 @@ from .._support import (
     Kind,
     Support,
     TargetInterval,
+    _with_condition,
     before_target_check,
     combine_support,
     experimental_for,
@@ -286,7 +288,7 @@ def inference_status(
     takes it, through :func:`~cleverly._inference_status.precedent_status`, so a contrast of
     a constant-node risk and an ordinary one is a constant-node diagnostic.
     """
-    statuses = {estimates[name].inference for name in names}
+    statuses = {estimates[name]._derived_inference for name in names}
     fit_level = {status for status in statuses if status not in PARAMETER_STATUSES}
     if len(fit_level) > 1:
         raise ValueError(
@@ -875,7 +877,8 @@ def estimate_covariance(
         covariance = covariance + fold_covariance_matrix(records)
     covariance = leverage_scaled(covariance, estimates, chosen)
     for index, name in enumerate(chosen):
-        covariance[index, index] += estimates[name]._added
+        if estimates[name].supplies_inference:
+            covariance[index, index] += estimates[name]._added
     return covariance
 
 
@@ -1151,6 +1154,7 @@ def attributable(
     observed: float,
     *,
     fold: bool = False,
+    surfaces: tuple[FloatArray, FloatArray] | None = None,
 ) -> ParameterEstimate:
     """Read both solves at the reported means, including a tilt when present."""
     from ._hidden import observed_variance
@@ -1165,13 +1169,22 @@ def attributable(
     slopes = (
         (-1.0 / observed, reference / observed**2) if estimate.scale == "fraction" else (-1.0, 1.0)
     )
+    component = None
+    if estimate.scale == "fraction" and natural.tilt is None:
+        if surfaces is None:
+            raise RuntimeError("An untilted fraction needs both fitted surfaces")
+        component = (len(surfaces[0]), reference, observed, *surfaces)
     if fold:
         return replace(
             estimate,
             skew_interval=True,
-            _contrast=_PolicyInterval(0.0, 1, estimate.variance, fold=(arm, natural, slopes)),
+            _contrast=_PolicyInterval(
+                0.0, 1, estimate.variance, fold=(arm, natural, slopes, component)
+            ),
         )
-    bound, exact = observed_variance(arm, natural, estimate.alpha, slopes)
+    bound, exact = observed_variance(
+        arm, natural, estimate.alpha, slopes, ratio=(component,) if component else None
+    )
     return replace(
         estimate,
         skew_interval=True,
@@ -1236,6 +1249,8 @@ def smooth_contrast(
     support_kind: Kind = "derived",
     own_target: bool | None = None,
     reference_of: DerivedReference | None = None,
+    _pair_weight: float | None = None,
+    _unit_variance: float | None = None,
 ) -> ParameterEstimate:
     """Apply the delta method to a smooth function of jointly estimated parameters.
 
@@ -1330,12 +1345,17 @@ def smooth_contrast(
             _reported_stack(estimates[key], policy, node, jackknife, refit, own)
             for key, own in zip(chosen, terms, strict=True)
         ]
-    value, curve = delta_method(
-        function,
-        [estimates[key].psi for key in chosen],
-        curves,
-        gradient=gradient,
-    )
+    if _pair_weight is None or abs(_pair_weight) == 1.0:
+        value, curve = delta_method(
+            function,
+            [estimates[key].psi for key in chosen],
+            curves,
+            gradient=gradient,
+        )
+    else:
+        # Cancel equal rows exactly, including every gradient in the stack.
+        value = function(np.array([estimates[key].psi for key in chosen]))
+        curve = _pair_weight * (curves[0] - curves[1])
     inputs = [estimates[key] for key in chosen]
     slopes = _delta_gradient(function, [item.psi for item in inputs], gradient=gradient)
     if reference_of is not None and not stacked:
@@ -1465,10 +1485,187 @@ def smooth_contrast(
         [outer * float(s) for s in slopes],
         active=transform is not None or scale == "ratio",
     )
+
+    if (
+        estimate.inference == CONSTANT_ARM_CELL_STATUS
+        and estimate._inherited_flag == _DROPPED_REASON
+        and any(item._adaptive_checked and item._restored for item in inputs)
+    ):
+        # This remains a refusal. Retain the explanation when the median
+        # rebuilds its support from the draw's ordinary record.
+        estimate = replace(
+            estimate,
+            support=_with_condition(estimate.support, _DROPPED_REASON),
+        )
+
+    def level_difference(result: ParameterEstimate) -> ParameterEstimate:
+        if (
+            result._adaptive_pair is not None
+            and result.inference == CONSTANT_ARM_CELL_STATUS
+            and cluster is None
+            and any(p._level_hits for p in inputs)
+            and all(
+                p.supplies_inference
+                or (p.inference == CONSTANT_ARM_CELL_STATUS and p._before_level is not None)
+                for p in inputs
+            )
+        ):
+            private = {}
+            for key, part in zip(chosen, inputs, strict=True):
+                before = part._before_level
+                private[key] = (
+                    part
+                    if before is None
+                    else replace(
+                        part, inference=before.inference, _before_level=None, _level_hits=()
+                    )
+                )
+            candidate = smooth_contrast(
+                private,
+                function,
+                chosen,
+                n=n,
+                alpha=alpha,
+                name=result.name,
+                scale=scale,
+                gradient=gradient,
+                own_target=own_target,
+                support_kind=support_kind,
+                reference_of=reference_of,
+                _pair_weight=_pair_weight,
+                _unit_variance=_unit_variance,
+            )
+            if candidate.supplies_inference and candidate._adaptive_pair == result._adaptive_pair:
+                return replace(
+                    candidate,
+                    _level_records=result._adaptive_pair,
+                    _level_loss=result.inference,
+                    _level_hits=tuple(h for p in inputs for h in p._level_hits),
+                )
+            return result
+        if (
+            result.components
+            and any(p._before_level for p in inputs)
+            and cluster is None
+            and np.allclose(np.asarray(slopes) / result._unit, [1.0, -1.0], atol=1e-9, rtol=0)
+        ):
+            from .influence import _level_difference, _matches_difference
+
+            a, b = inputs
+            if not _matches_difference(result, a, b):
+                return result
+            # Hazard means can now both supply inference. The direct difference
+            # still needs its own decision, including when the stored pair failed.
+            if result.supplies_inference:
+                result = replace(
+                    result, inference=CONSTANT_NODE_STATUS, support=support_at(CONSTANT_NODE_STATUS)
+                )
+            constant = (CONSTANT_NODE_STATUS, CONSTANT_ARM_CELL_STATUS)
+            if result.inference not in constant or a._record is None or b._record is None:
+                return result
+            # Every stored pair of these two risks is read, so their order does not matter. One that
+            # is withheld for a reason of its own, or that is not the difference of these risks as
+            # they are now, leaves this one withheld.
+            found: list[tuple[bool, ParameterEstimate]] = []
+            refused = False
+            for stored in estimates.values():
+                if stored.components is None:
+                    continue
+                if stored._level_loss is None:
+                    # The components of a stored pair can have other names than its risks.
+                    if {p.name for p in stored.components} == set(chosen) or {
+                        id(p._record) for p in stored.components
+                    } == {id(a._record), id(b._record)}:
+                        if not stored.supplies_inference and stored.inference not in constant:
+                            return result
+                        refused = True
+                    continue
+                for pair in ((a, b), (b, a)):
+                    if all(
+                        p._record is q._record for p, q in zip(pair, stored.components, strict=True)
+                    ):
+                        if (
+                            not stored._restored
+                            or not _matches_difference(stored, *pair)
+                            or any(
+                                p.folds is not q.folds
+                                or p.regret != q.regret
+                                or p.rule_widened != q.rule_widened
+                                or p.score_offset != q.score_offset
+                                for p, q in zip(pair, stored.components, strict=True)
+                            )
+                        ):
+                            return result
+                        same = pair[0] is a and stored._unit == result._unit
+                        found.append((same, stored))
+            exact = [stored for same, stored in found if same]
+            pairs = exact or [stored for _, stored in found]
+            if pairs:
+                stored = pairs[0]
+                rate = stored.variance / stored._unit**2
+                if any(
+                    (other.leverage is None) != (stored.leverage is None)
+                    or not np.isclose(other.variance / other._unit**2, rate, rtol=1e-9, atol=0)
+                    for other in pairs
+                ):
+                    return result
+                if exact:
+                    return replace(
+                        stored,
+                        name=result.name,
+                        alpha=alpha,
+                        components=(a, b),
+                        _level_records=(a._record, b._record),
+                        _unspecified_contrast=implicit,
+                    )
+                if stored.leverage is None:
+                    # The other order or spacing. Everything is the contrast just computed but
+                    # the variance, which a fold average or a stratified fit has of its own.
+                    return _level_difference(
+                        replace(
+                            result,
+                            inference=stored.inference,
+                            support=stored.support,
+                            variance=rate * result._unit**2,
+                        ),
+                        (a, b),
+                        cast("InferenceStatus", stored._level_loss),
+                    )
+            elif refused:
+                return result
+            if (
+                a._record
+                and b._record
+                and a._record.population is b._record.population
+                and all(p._level_records == (p._record,) for p in inputs)
+                and a._record.fold_scale is None
+                and b._record.fold_scale is None
+            ):
+                private = {key: p._before_level or p for key, p in zip(chosen, inputs, strict=True)}
+                candidate = smooth_contrast(
+                    private,
+                    function,
+                    chosen,
+                    gradient=gradient,
+                    n=n,
+                    alpha=alpha,
+                    name=result.name,
+                    scale=scale,
+                    own_target=own_target,
+                    support_kind=support_kind,
+                    _pair_weight=_pair_weight,
+                    _unit_variance=_unit_variance,
+                )
+                if candidate.supplies_inference:
+                    return _level_difference(candidate, (a, b), result.inference)
+        return result
+
     if transform is not None:
         estimate = replace(estimate, transform=transform)
     else:
-        estimate = _difference_of_means(estimate, inputs, slopes)
+        estimate = level_difference(
+            _difference_of_means(estimate, inputs, slopes, _pair_weight, _unit_variance)
+        )
     if any(item._incidence for item in inputs):
         leaves = _incidence.combine(inputs, slopes)
         estimate = replace(estimate, _incidence=leaves)
@@ -1603,13 +1800,15 @@ def _difference_of_means(
     estimate: ParameterEstimate,
     inputs: Sequence[ParameterEstimate],
     slopes: Sequence[float] | FloatArray,
+    pair_weight: float | None,
+    unit_variance: float | None,
 ) -> ParameterEstimate:
     """A contrast that is the difference of two bounded means of one fit, with its components.
 
-    Such a contrast lies in ``(-1, 1)`` and gets those bounds and the two means as
+    For spacing ``d`` (ordinarily 1) the contrast gets bounds ``(-d, d)`` and unscaled risks as
     :attr:`~cleverly.inference.ParameterEstimate.components`, so the interval can use MOVER or the
     skew-widened t of the difference. :func:`~cleverly.inference.with_components` checks
-    that the contrast is the difference of the two in its estimate and its curve. Any other
+    that the point and curve divided by ``d`` are the corresponding differences. Any other
     contrast, and every clustered one, is returned unchanged.
     """
     if (
@@ -1620,27 +1819,35 @@ def _difference_of_means(
         or any(part.scale != "level" for part in inputs)
     ):
         return estimate
+    unit = 1.0 if pair_weight is None else abs(pair_weight)
     for j in (0, 1):
         left, right = inputs[j], inputs[1 - j]
         if (
             left._adaptive is not None
             and right._adaptive is not None
             and left._adaptive.population is right._adaptive.population
-            and abs(slopes[j] - 1) <= 1e-9
-            and abs(slopes[1 - j] + 1) <= 1e-9
-            and abs(estimate.psi - (left.psi - right.psi)) <= 1e-9
+            and abs(slopes[j] / unit - 1) <= 1e-9
+            and abs(slopes[1 - j] / unit + 1) <= 1e-9
+            and abs(estimate.psi / unit - (left.psi - right.psi)) <= 1e-9
         ):
             a, b = left.influence_curve, right.influence_curve
-            curve = estimate.influence_curve
+            curve = estimate.influence_curve / unit
             if (
                 curve.shape == a.shape == b.shape
                 and curve.size
                 and np.max(abs(curve - (a - b)))
                 <= 1e-9 * max(1.0, float(np.max(abs(a))), float(np.max(abs(b))))
             ):
-                return replace(estimate, _adaptive_pair=(left._adaptive, right._adaptive))
+                return replace(
+                    estimate, _unit=unit, _adaptive_pair=(left._adaptive, right._adaptive)
+                )
     if any(part.bounds != (0.0, 1.0) for part in inputs):
         return estimate
+    if pair_weight is not None:
+        first, second = inputs if pair_weight > 0 else reversed(inputs)
+        bounded = replace(estimate, bounds=(-unit, unit), _unit=unit, _unit_variance=unit_variance)
+        recorded = with_components(bounded, first, second)
+        return recorded if recorded.components is not None else estimate
     bounded = replace(estimate, bounds=(-1.0, 1.0))
     first, second = inputs
     for minuend, subtrahend in ((first, second), (second, first)):
@@ -1703,10 +1910,10 @@ def transform_estimate(
     The arithmetic of :func:`smooth_contrast` with ``transform=``: the curve is multiplied
     by the transform's slope at the value, and the variance is read off that curve under the
     estimate's covariance rule; a switched estimate's predictable variation is multiplied by
-    the slope squared, and the switch is read on the mapped curve.  So
-    ``transform_estimate(smooth_contrast(...), T)`` equals ``smooth_contrast(..., transform=T)``
-    bit for bit, support record included: a change of inference scale does not change where
-    the estimate came from.
+    the slope squared, and the switch is read on the mapped curve. A difference that
+    regained its interval by accounting for a constant treatment level loses that
+    exception under a transform, just as in ``smooth_contrast(..., transform=T)``.
+    The support record comes from the input estimate.
 
     Parameters
     ----------
@@ -1781,7 +1988,7 @@ def transform_estimate(
         cluster_terms=None
         if estimate.cluster_terms is None
         else estimate.cluster_terms.scaled(slope),
-        inference=estimate.inference,
+        inference=estimate._derived_inference,
         reference_df=estimate.reference_df,
         support=estimate.support._ordinary,
         outcome_family=estimate.outcome_family,
@@ -1975,7 +2182,10 @@ def median_derived(
                     reason=RefusalReason.INVALID_DECLARATION,
                     alternative=(
                         "Use a transform defined there, drop transform= for the natural "
-                        "scale, or read each draw in result.repeats."
+                        "scale, or fit separately. For inference on a drawn split with at least "
+                        "five realized folds, fit separately with repeats=1 and "
+                        "random_state=result.repeats[r].seed, subject to the fit's own checks. "
+                        "Supply matching folds for supplied or frozen splits."
                     ),
                 ) from error
         results = mapped
@@ -2199,6 +2409,34 @@ class RepeatSpread(dict[str, float]):
 
     def _repr_html_(self) -> str:
         return self.summary().as_html()
+
+
+@dataclass(frozen=True, slots=True)
+class SplitPoint:
+    """A reported point and its descriptive spread within one split."""
+
+    psi: float
+    scale: str
+    plugin_spread: float
+    spread_scale: str
+    context: str = field(default="one split", init=False)
+
+
+def split_points(estimates: Mapping[str, ParameterEstimate]) -> dict[str, SplitPoint]:
+    """Keep points in reported units and spreads in inference units."""
+    return {
+        name: SplitPoint(
+            float(e.psi),
+            e.scale,
+            e.plugin_std_error,
+            "transform:" + e.transform.name
+            if e.transform is not None
+            else "log ratio"
+            if e.scale == "ratio"
+            else e.scale,
+        )
+        for name, e in estimates.items()
+    }
 
 
 def repeat_spread(
@@ -2593,7 +2831,41 @@ def ratio_contrast(
     ):
         reason = "Missing policy records prevent checking whether these means share rows."
         return replace(estimate, support=experimental_for(estimate.support, reason))
-    return policy_contrast(estimate, [top, bottom], slopes)
+    result = policy_contrast(estimate, [top, bottom], slopes)
+    if (
+        not complement
+        and cluster is None
+        and (top._level_hits or bottom._level_hits)
+        and result.inference in ("constant_node_plugin", "constant_arm_cell_plugin")
+        and all(not arm._level_hits or arm._before_level is not None for arm in (top, bottom))
+        and 0 < top.psi < 1
+        and 0 < bottom.psi < 1
+    ):
+        private = {
+            key: arm._before_level or arm for key, arm in ((numerator, top), (denominator, bottom))
+        }
+        if all(arm.supplies_inference and not arm._level_hits for arm in private.values()):
+            candidate = ratio_contrast(
+                private,
+                numerator,
+                denominator,
+                kind=kind,
+                n=n,
+                alpha=alpha,
+                name=name,
+                own_target=own_target,
+                arm_ratio=arm_ratio,
+            )
+            if candidate.supplies_inference and candidate._contrast is not None:
+                paid = replace(
+                    candidate,
+                    _ratio_pair=(top, bottom, kind),
+                    _level_loss=result.inference,
+                    _level_records=(top._record, bottom._record),
+                )
+                if paid.supplies_inference:
+                    return paid
+    return result
 
 
 # These cells scored the difference alone, even when a fit also reports arm means.
@@ -2854,9 +3126,9 @@ def derived_bootstrap(
     withheld = (
         any(item.withheld for item in kept) if derived is None else not derived.supplies_inference
     )
-    hidden = bool(derived is not None and (derived._added or derived._split_added)) or any(
-        item.hidden_variance for item in kept
-    )
+    hidden = bool(
+        derived is not None and (derived._added or derived._restored or derived._split_added)
+    ) or any(item.hidden_variance for item in kept)
     return replace(
         summary,
         hidden_variance=hidden,
@@ -2927,13 +3199,25 @@ def ratio_function(kind: RatioKind, complement: bool) -> Callable[[FloatArray], 
     return value
 
 
+def _pair_weight(vector: FloatArray, constant: float) -> float | None:
+    """Signed first weight of an exact nonzero multiple of a difference."""
+    if vector.size == 2 and constant == 0.0:
+        first, second = vector
+        if np.isfinite(first) and first == -second != 0.0:
+            return float(first)
+    return None
+
+
 def linear_function(
     weights: Sequence[float], constant: float = 0.0
 ) -> Callable[[FloatArray], float]:
     """``constant + weights . values``, for replicate draws."""
     vector = np.asarray(weights, dtype=float)
+    pair = _pair_weight(vector, constant)
 
     def value(values: FloatArray) -> float:
+        if pair is not None and abs(pair) != 1.0:
+            return float(pair * (values[0] - values[1]))
         return float(constant + vector @ np.asarray(values, dtype=float))
 
     return value
@@ -2994,7 +3278,26 @@ def linear_functional(
     chosen = tuple(weights)
     vector = np.array([float(weights[key]) for key in chosen], dtype=float)
 
+    pair = _pair_weight(vector, constant) if scale == "difference" else None
+    unit_variance = None
+    if pair is not None and abs(pair) != 1.0:
+        # Use the same covariance and leverage rules at unit spacing. At one the
+        # calculation stops here without building another contrast.
+        unit_variance = linear_functional(
+            estimates,
+            {key: float(np.sign(weights[key])) for key in chosen},
+            n=n,
+            cluster=cluster,
+            alpha=alpha,
+            name=name,
+            scale=scale,
+            support_kind=support_kind,
+            own_target=own_target,
+        )._default_variance()
+
     def value(psi: FloatArray) -> float:
+        if pair is not None and abs(pair) != 1.0:
+            return float(pair * (psi[0] - psi[1]))
         return float(constant + vector @ np.asarray(psi, dtype=float))
 
     def gradient(psi: FloatArray) -> FloatArray:
@@ -3009,6 +3312,8 @@ def linear_functional(
         alpha=alpha,
         name=name,
         scale=scale,
+        _pair_weight=pair,
+        _unit_variance=unit_variance,
         gradient=gradient,
         support_kind=support_kind,
         own_target=own_target,
@@ -3185,15 +3490,14 @@ def attach_bootstrap(
             if RATE_CONDITION_SENTENCE in support.reason:
                 reasons.append(RATE_CONDITION_SENTENCE)
             support = replace(support, label="experimental", reason=" ".join(reasons), evidence=())
-        unavailable = (
-            bool(estimate._added or estimate._split_added) or not estimate.supplies_inference
-        )
+        added = estimate._restored or bool(estimate._added or estimate._split_added)
+        unavailable = added or not estimate.supplies_inference
         return replace(
             _finalize_bootstrap(support, interval, alpha, bootstrap, drawn, name),
             diagnostic=diagnostic or estimate.node is not None or unavailable,
             withheld=not estimate.supplies_inference,
             boundary_node=estimate.node is not None,
-            hidden_variance=bool(estimate._added or estimate._split_added),
+            hidden_variance=added,
             below_floor=below_floor or unmeasured,
             cluster_floor=(
                 (estimate.estimand_floor or default_floor) if unmeasured else cluster_floor

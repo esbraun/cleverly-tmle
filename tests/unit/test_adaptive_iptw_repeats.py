@@ -865,8 +865,8 @@ def test_shared_follower_difference(rep: int) -> None:
         assert b._split_added and not b._added
         for prefix, item in [("ate", a), ("ey", b)]:
             parts = [
-                difference(dataclasses.replace(f, repeats=(), estimates=draw.estimates), prefix)
-                for draw in f.repeats
+                difference(dataclasses.replace(f, _repeats=(), estimates=draw.estimates), prefix)
+                for draw in f._repeats
             ]
             base = np.median([p.variance + (p.psi - item.psi) ** 2 for p in parts])
             complete = np.median([p.variance + p._added + (p.psi - item.psi) ** 2 for p in parts])
@@ -885,7 +885,7 @@ def test_shared_follower_difference(rep: int) -> None:
             difference(f, "ey")
         levels = [k for k in f.estimates if k.startswith("ey")][-2:]
         pooled = pool.call_args.args[0]
-        for draw, report in zip(f.repeats, pooled, strict=True):
+        for draw, report in zip(f._repeats, pooled, strict=True):
             pair = next(iter(report.values()))._adaptive_pair
             for key, record in zip(levels, pair, strict=True):
                 assert record is draw.estimates[key]._adaptive

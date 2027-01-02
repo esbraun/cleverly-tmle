@@ -14,6 +14,8 @@ The run also predates the interval for attributable risk or fraction that accoun
 The PD calibration cells for d and s against never, both targeted and one-step,
 predate the shared-follower variance check. The first three declared draws per
 cell kept all coverage indicators. The recorded SE ratios were .988 to .993.
+This run also predates the [binary PAF correction](../policy-ratio-interval.md) in X424.
+The change leaves bias fixed. No evidence suggests a shift as large as the acceptance margin.
 
 This study validates `AdaptiveIPTW`, the Horvitz-Thompson mean whose propensity is targeted along
 $H = Q_r / g$. The reduced regression $Q_r$ is the regression of the outcome on the propensity.

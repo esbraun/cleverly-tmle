@@ -203,7 +203,7 @@ def selected_probability(result: Any, label: str) -> Any:
 def _regimen_fits(result: Any, horizon: int | None, cause: str | None) -> list[Any]:
     from ..longitudinal.weights import _select
 
-    fits = result.repeats[0].fits
+    fits = result._repeats[0].fits
     labels = [
         label
         for label in dict.fromkeys(fit.regimen.label for fit in fits.values())
@@ -315,7 +315,7 @@ def baseline(
         heading = "Predicted probability of treatment, by group"
         subtitle = f"{predictions} at baseline, before any limit"
     _core.header(axes[0], heading, subtitle, key_sources=axes)
-    found = _repeats_note(len(result.repeats))
+    found = _repeats_note(len(result._repeats))
     if selection is not None:
         found.append(
             "The collaborative search selects a treatment model for each arm at each horizon; "
@@ -438,7 +438,7 @@ def per_node(
     data = result.data
     if censoring and not data.has_censoring:
         raise ValueError("censoring=True draws retention, and this fit declares no censoring")
-    fits = result.repeats[0].fits
+    fits = result._repeats[0].fits
     drawn_regimens, held = _regimens(fits, regimen)
     times = _chosen_nodes(nodes, data.n_times)
     chosen = [_select(fits, label, None, None) for label in drawn_regimens]
@@ -500,7 +500,7 @@ def per_node(
         f"Regimen {', '.join(shown)}: units still on it at each {point}; {predictions.lower()}",
         key_sources=drawn,
     )
-    found = _repeats_note(len(result.repeats))
+    found = _repeats_note(len(result._repeats))
     if several:
         found.append(
             "Each block of panels is one regimen, named in its panel titles; regimen= draws one."

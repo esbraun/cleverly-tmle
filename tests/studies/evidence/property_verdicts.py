@@ -1202,6 +1202,8 @@ def _recompute_interval_columns(rows: pd.DataFrame, critical: float) -> pd.DataF
         (rows["estimate"] - half <= rows["truth"]) & (rows["truth"] <= rows["estimate"] + half)
     ).astype(int)
     rows["rejected"] = (np.abs(rows["estimate"] / rows["std_error"]) > critical).astype(int)
+    if "withheld" in rows:
+        rows.loc[rows["withheld"] == 1, ["covered", "rejected"]] = 0
     return rows
 
 

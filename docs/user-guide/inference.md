@@ -59,6 +59,59 @@ zero, use the treated mean's interval for the average effect if that interval is
 For a known fixed cost of 5, subtract 5 from each limit. Seeing only fives in the sample
 does not establish a fixed cost.
 
+### When one treatment group has just one outcome value
+
+The estimate stays, but its standard error, interval and p-value can disappear.
+For example, everyone who followed a rule and received treatment might report zero cost,
+even though some untreated followers had costs. The data cannot tell you how much costs
+vary among those treated followers. The [check](../technical-reference/longitudinal-tmle.md#a-node-with-no-event)
+can also remove intervals that would have covered the true value.
+
+For a single event, a hazard fit can still show the risk interval. If a group has
+zero events, the fit checks that its extra variance covers every follower who
+contributes to that group's score at the visit. Check how many people still
+follow the plan. With few events, even the wider interval can be too narrow.
+
+For a yes/no outcome, you may still see an interval for a difference, risk ratio or odds ratio
+when one mean has none. For example, if the plans agree for some people, the
+uncertainty for those people can cancel when you subtract. Check the numbers of
+events and non-events among followers at that visit. With few events, even an interval
+that [accounts for the missing variation](../technical-reference/inference.md#a-difference-with-a-constant-treatment-level)
+can be too narrow.
+
+If the plans first differ at an earlier visit, the interval can also be
+wider than needed. The fit can count the same followers twice because
+they can represent different people at the two visits. Keeping only the
+larger of the two allowances can miss some of that uncertainty.
+
+For a ratio, even shared followers can contribute uncertainty.
+The exception does not cover costs, comparisons with the observed course or later
+transformations of the reported pair. With `AdaptiveIPTW`, this check covers
+a direct difference between two policies with shared followers. The two fits
+can give the same person different weights even when the policies agree.
+
+If the value is fixed by design, treat it as known. Otherwise consider a plan or a longer
+follow-up with more variation. A later visit can still have no events. With many distinct
+doses, check the counts before treating each dose as a category. A single observation
+is enough to lose an interval.
+
+A shown interval does not rule out a problem. The check can miss a treatment history
+or a group defined by other variables, a level with one or two exceptions, or an earlier
+visit with no events. It skips continuous doses, treatments that mix categories and
+continuous doses at one visit, and plans that leave the observed course unchanged.
+
+Separate fitted lines for two groups are checked separately. With columns 1, V and Z,
+the groups share the Z slope. A constant outcome within V = 1 at one treatment level can
+then go undetected. In a cost example the interval for V covered the true value in 0 of
+29 such samples. Count followers with observed outcomes at the horizon and list the
+smallest and largest outcome by V and treatment received at each visit. For events,
+include only followers still at risk and use the event of interest at that horizon.
+Equal limits in a nonempty group deserve attention even when the fit shows an interval.
+
+In 60 samples of 600 people, an indicator for a group of 8 lost its interval 19 times.
+For groups of 12, 20 and 40 the counts were 15, 3 and 0. With effect coding the intercept
+also depends on that group and loses its interval too.
+
 ## When every patient has had an event
 
 An interval for readmission and one for death can both look reasonable even when their
@@ -291,6 +344,9 @@ variance. So does a ratio or a transformed contrast of two such means. A contras
 of more than two means skips it, and so does one built from another difference.
 Clustered fits skip it too. Those intervals can be too short.
 
+If the check was needed to show a difference, a further calculation using that
+difference loses its interval. A bootstrap cannot recover the missing variation either.
+
 #### When a policy difference gets a flag
 
 When the people who matter most to the difference all have the same outcome, the
@@ -299,7 +355,8 @@ t interval, `cleverly` checks how much larger the standard error could be if ano
 outcome were possible. With one treatment decision it adds that variance without
 changing the label. A treatment chosen once and held throughout counts as one decision.
 
-With several decisions up to the outcome, the fit adds the variance only if it would
+When a treatment level has only one outcome, an eligible comparison takes
+the full allowance. Otherwise, with several decisions, the fit adds it only if it would
 multiply the standard error by **more than 1.3**. It then marks that difference
 `experimental`. The two means keep their own labels. Changing the confidence level
 after fitting leaves that decision in place.
@@ -606,7 +663,9 @@ bounded means can use their component intervals. A transformed contrast builds t
 on the chosen scale and maps the limits back. With clusters, a contrast takes the smallest
 available degrees of freedom from its inputs and any applicable
 [cap](../technical-reference/inference.md#arm-leverage-correction). A contrast has no band of
-its own. If an input withholds inference, the contrast also refuses `ci`.
+its own. If an input has no interval, the contrast also refuses `ci` except for the
+[direct difference of two risks](#when-one-treatment-group-has-just-one-outcome-value)
+when the fit can account for the missing variation.
 
 Use `risk_ratio.wald_test(null=1.5)` to test a risk ratio of 1.5. In the formula for a
 transformed interval, $q$ is the critical value from the normal or t distribution.

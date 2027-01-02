@@ -107,8 +107,8 @@ def _paf(missing=False, repeats=1):
 
 @pytest.mark.parametrize(
     "missing,repeats",
-    [(False, 1), (False, 3), (True, 1)],
-    ids=["paf_hidden", "paf_median", "paf_missing"],
+    [(False, 1), (False, 3), (False, 2), (True, 1)],
+    ids=["paf_hidden", "paf_median", "paf_even", "paf_missing"],
 )
 def test_attributable(missing, repeats):
     fit = _paf(missing, repeats)
@@ -122,12 +122,12 @@ def test_attributable(missing, repeats):
         if name.startswith(("par", "paf")):
             assert e.interval_scale == "skew_t"
             if repeats > 1:
-                parts = [d.estimates[name] for d in fit.repeats]
+                parts = [d.estimates[name] for d in fit._repeats]
                 v = np.median([p.variance + p._added + (p.psi - e.psi) ** 2 for p in parts])
                 assert e.variance == pytest.approx(
                     v * (e.leverage.multiplier if e.leverage else 1.0)
                 )
-                assert median_covariance([d.estimates for d in fit.repeats], [name])[
+                assert median_covariance([d.estimates for d in fit._repeats], [name])[
                     0, 0
                 ] == pytest.approx(v)
             else:
@@ -1052,13 +1052,17 @@ def test_multi_decision_median():
 
 
 def test_attributable_scale_and_direction():
+    from unittest.mock import patch
+
+    from cleverly.inference import results
     from tests.unit.test_missingness_tilt_targeted import CONSTRUCTIONS, _fit
 
-    fit = _fit(**CONSTRUCTIONS["natural course"])
+    with patch.object(results, "attributable", wraps=results.attributable) as calls:
+        fit = _fit(**CONSTRUCTIONS["natural course"])
     ratio = fit.ratio("ey0", "ey_obs")
     fraction = fit["paf"]
     assert ratio.acceleration == pytest.approx(-fraction.acceleration)
-    assert fraction._added == pytest.approx(ratio.psi**2 * ratio._added)
+    _check_fraction(calls, fraction)
     assert ratio.ci == pytest.approx((0.725323592892592, 1.003614095599405))
     assert fraction.ci == pytest.approx((0.00816993861030546, 0.2854366482555612))
     for e in (fraction, fit["par"]):
@@ -1175,6 +1179,7 @@ def test_fold_attributable(empty):
                     mu,
                     mu,
                     fold=True,
+                    surfaces=(np.full(100, mu), y) if name == "paf" else None,
                 )
                 for name in ("par", "paf")
             }
@@ -1190,3 +1195,674 @@ def test_fold_attributable(empty):
     for name, slope in (("par", 1.0), ("paf", 3.0)):
         expected = (0.5 * slope / norm.isf(0.025)) ** 2 if empty else 0.0
         assert estimates[name]._contrast.bound == pytest.approx(expected)
+
+
+def _sparse_fraction(law, **options):
+    # Fixed review examples, independent of the study streams.
+    extra = law in ("empty", "extrap5")
+    ref = law == "reference"
+    rng = np.random.default_rng(
+        [424, 80317, 3, 150, 51]
+        if law == "shrink"
+        else [399, 77003, 1, 12]
+        if law == "extrap5"
+        else [424, 5501, 3, 6]
+        if extra
+        else [399, 77002, 8, 8]
+        if ref
+        else [399, 77002, 0, 5]
+    )
+    w = rng.choice(
+        2, 2000, p=[0.5, 0.5] if extra else [0.6, 0.4] if law == "shrink" else [0.75, 0.25]
+    )
+    a = rng.binomial(1, np.full(2000, 0.5 if extra else 0.35 if law == "shrink" else 0.4))
+    r = rng.binomial(
+        1,
+        np.where(
+            (w == 1) & (a != int(ref)),
+            0.002 if extra else 0.007 if ref else 0.006 if law == "shrink" else 0.01,
+            0.9,
+        ),
+    )
+    risks = (
+        [[0.01, 0.30], [0.05, 0.01]]
+        if extra
+        else [[0.05, 0.22], [0.10, 0.10]]
+        if ref
+        else [[0.025, 0.25], [0.06, 0.015]]
+        if law == "shrink"
+        else [[0.05, 0.05], [0.05, 0.22]]
+    )
+    y = rng.binomial(1, np.array(risks)[a, w])
+    d = pd.DataFrame({"A": a, "R": r, "Y": np.where(r, y, np.nan), "W": w})
+
+    def learner(c=1e6):
+        return make_pipeline(
+            PolynomialFeatures(2, interaction_only=True), LogisticRegression(C=c, max_iter=500)
+        )
+
+    return (
+        TMLE(
+            outcome_learner=learner(0.015 if law == "shrink" else 1e6),
+            treatment_learner=LogisticRegression(C=1e6, max_iter=500),
+            missingness_learner=learner(),
+            cross_fit=law == "extrap5",
+            n_folds=5,
+            simultaneous=False,
+            random_state=12 if law == "extrap5" else 150 if law == "shrink" else 1,
+            estimands=("par", "paf"),
+            **options,
+        )
+        .fit(d, delta="R", outcome="Y", treatment="A", covariates=["W"])
+        .single()
+    )
+
+
+@pytest.mark.parametrize(
+    "law,truth",
+    [
+        ("extrap5", 1 - 0.155 / 0.0925),
+        ("empty", 1 - 0.155 / 0.0925),
+        ("few", 1 - 0.05 / 0.067),
+        ("reference", 1 - 0.0925 / 0.0955),
+    ],
+)
+def test_sparse_fraction(law, truth):
+    e = _sparse_fraction(law)["paf"]
+    assert e.ci[0] <= truth <= e.ci[1]
+    if law == "extrap5":
+        assert e.ci[1] - e.ci[0] == pytest.approx(2.229943, abs=5e-7)
+    if law == "empty":
+        assert e.psi == pytest.approx(0.271734, abs=5e-7)
+        assert e.ci == pytest.approx((-0.797267, 1.303413), abs=5e-7)
+
+
+def test_fraction_opposing_folds():
+    from cleverly.inference import _hidden as h
+
+    cuts = h._qualifying_cuts(np.ones(2), np.zeros(2), 0.05, None)
+    b = np.array([0.05, 0.12])
+    o = np.array([0.15, 0.20])
+    g = np.array([0.25, 0.4])
+    u = np.array([0.95, 0.2])
+    d = b / o - b / (o + g * (1 - np.sqrt(0.025) - u))
+    assert d[0] < 0 < d[1]
+    assert h._ratio_reach(
+        cuts,
+        np.arange(2),
+        np.ones(2),
+        np.zeros(2),
+        g,
+        1 - u,
+        u,
+        np.ones(2),
+        np.ones(2),
+        0.0,
+        b,
+        o,
+        0.05,
+    ) == pytest.approx(abs(d.mean()), abs=1e-10, rel=1e-9)
+
+
+def _enumerated_fraction(arm, natural, B, O, alpha, F, D):
+    """Enumerate whole prefixes from scratch. No production cut or movement code."""
+    from math import fsum, ulp
+
+    pop = arm.population
+    node = pop.nodes[0]
+    w = pop.weights
+    b, c = -1 / O, B / O**2
+    variance = 0.0
+    for a, G in enumerate(natural.chances[0].T):
+        K = node.taken == a
+        H = arm.chances[0][:, a]
+        U = arm.predictions[0][:, a]
+        kappa = 1 if natural.kappa is None else natural.kappa[:, a]
+        mass = w * kappa * abs(b * H + c * G)
+        left = w * kappa * b * H / node.bounded[:, a]
+        right = w * kappa * c / natural.response[:, a]
+        seen = (node.taken == a) & np.isfinite(pop.outcome)
+        credit = (
+            np.sum((left * arm.residuals[0] + right * natural.residuals[0])[seen] ** 2)
+            / w.sum() ** 2
+        )
+        with np.errstate(divide="ignore", invalid="ignore"):
+            raw = mass / np.where(G > 0, node.raw[:, a], 1.0)
+        reach = 0.0
+        for order, only in [(abs(left + right), None), (raw, None), (-U, 0), (U, 1)]:
+            rows = sorted(np.flatnonzero(mass > 0), key=lambda i: -order[i])
+            for k, i in enumerate(rows, 1):
+                if k < len(rows) and np.isclose(order[i], order[rows[k]], atol=0, rtol=1e-9):
+                    continue
+                cut = np.array(rows[:k])
+                y = pop.outcome[cut[seen[cut]]]
+                if y.size and (
+                    y[0] not in (0, 1) or (y != y[0]).any() or (only is not None and only != y[0])
+                ):
+                    break
+                q = 1 - (alpha / 2) ** (1 / len(y)) if len(y) else 1
+                reach = max(reach, q * mass[cut].sum() / w.sum())
+                for target in [q if y[0] == 0 else 1 - q] if len(y) else [0.0, 1.0]:
+                    v = w[cut] / fsum(w)
+                    den = fsum([O, *(-v * K[cut] * D[cut]), *(v * K[cut] * target)])
+                    if den > 8 * ulp(max(O, v @ (K[cut] * D[cut]), v @ K[cut] * target)):
+                        num = np.clip(B + v @ (H[cut] * (target - F[cut])), 0, 1)
+                        reach = max(reach, abs(B / O - num / den))
+        variance += max(0, (reach / norm.isf(alpha / 2)) ** 2 - credit)
+    return variance
+
+
+def _check_fraction(calls, e):
+    call = next(c for c in reversed(calls.call_args_list) if c.args[0].scale == "fraction")
+    _, arm, natural, B, O = call.args
+    F, D = call.kwargs["surfaces"]
+    np.testing.assert_allclose(
+        np.average([F, D], axis=1, weights=arm.population.weights), [B, O], atol=1e-10, rtol=1e-9
+    )
+    bound = _enumerated_fraction(arm, natural, B, O, e.alpha, F, D)
+    assert e._contrast.bound == pytest.approx(bound, abs=1e-10, rel=1e-9)
+
+
+@pytest.mark.parametrize("law", ["empty", "reference", "few", "shrink"])
+def test_fraction_readers(law):
+    from unittest.mock import patch
+
+    from cleverly.estimators.serialize import dumps, loads
+    from cleverly.inference import results
+
+    with patch.object(results, "attributable", wraps=results.attributable) as calls:
+        fit = _sparse_fraction(law)
+    _, arm, natural, _, O = next(
+        c.args for c in reversed(calls.call_args_list) if c.args[0].scale == "fraction"
+    )
+    e = fit["paf"]
+    _check_fraction(calls, e)
+
+    if law == "shrink":
+        assert e.ci[1] - e.ci[0] == pytest.approx(1.434621, abs=5e-7)
+        assert (arm.predictions[0] * natural.chances[0]).sum(axis=1).mean() != pytest.approx(O)
+    assert results.estimate_covariance({"paf": e}, None)[0, 0] == pytest.approx(e.std_error**2)
+    frame = fit.to_frame().set_index("estimand").loc["paf"]
+    assert [frame.ci_lower, frame.ci_upper, frame.p_value, frame.std_err] == pytest.approx(
+        [*e.ci, e.pvalue, e.std_error]
+    )
+    assert e.wald_test(0.0).pvalue == pytest.approx(e.pvalue)
+    for other in (loads(dumps(fit))["paf"], _sparse_fraction(law)["paf"]):
+        assert other.ci == e.ci and other.pvalue == e.pvalue
+
+
+@pytest.mark.parametrize("alpha", [0.05, 0.1])
+def test_fraction_weighted_credit(alpha):
+    from cleverly.inference._hidden import observed_variance
+
+    # Three levels, reference 1. Only the first two followers tie at infinite raw order.
+    y = np.array([1.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, np.nan])
+    a = np.array([2, 2, 2, 1, 1, 0, 0, 2])
+    w = np.array([3.0, 1.0, 1.0, 2.0, 1.0, 1.0, 0.0, 2.0])
+    arm = _record(a, y, 1.0, q=np.full(8, 0.9), w=w, residual=np.full(8, 0.03))
+    raw = np.tile([0.25, 0.4, 0.35], (8, 1))
+    raw[:2, 2] = 0.0
+    node = replace(arm.population.nodes[0], bounded=np.tile([0.2, 0.5, 0.3], (8, 1)), raw=raw)
+    arm = replace(
+        arm,
+        population=replace(arm.population, nodes=(node,)),
+        chances=(np.tile([0.0, 1.0, 0.0], (8, 1)),),
+        predictions=(np.full((8, 3), 0.9),),
+    )
+    natural = replace(
+        arm,
+        chances=(np.tile([0.13, 0.27, 0.60], (8, 1)),),
+        response=np.full((8, 3), 0.8),
+        residuals=(np.full(8, 0.08),),
+        kappa=np.full((8, 3), 2.0),
+    )
+    B, O = 0.2, 0.25
+    F, D = np.linspace(0.1, 0.3, 8), np.linspace(0.4, 0.1, 8)
+    expected = _enumerated_fraction(arm, natural, B, O, alpha, F, D)
+    assert expected > 0
+    from cleverly.inference._hidden import _ratio_inputs
+
+    for level in range(3):
+        j, k, f, d, *_ = _ratio_inputs(arm, natural, ((8, B, O, F, D),), level)
+        np.testing.assert_array_equal(j, arm.chances[0][:, level])
+        np.testing.assert_array_equal(k, a == level)
+        np.testing.assert_array_equal(f, F)
+        np.testing.assert_array_equal(d, D)
+    actual = observed_variance(arm, natural, alpha, (-1 / O, B / O**2), ratio=((8, B, O, F, D),))
+    assert actual == pytest.approx((expected, expected), abs=1e-10, rel=1e-9)
+
+
+def test_fraction_poles():
+    from cleverly.inference import _hidden as h
+
+    a = np.ones(1)
+
+    def empty(o):
+        cuts = h._qualifying_cuts(a, np.array([np.nan]), 0.05, None)
+        return h._ratio_reach(
+            cuts,
+            np.array([0]),
+            a,
+            0 * a,
+            0.5 * a,
+            0.5 * a,
+            0.5 * a,
+            a,
+            a,
+            0.0,
+            0.05 * a,
+            o * a,
+            0.05,
+        )
+
+    for o in (0.25, np.nextafter(0.25, 0.0), np.nextafter(0.25, 1.0), 0.2):
+        assert empty(o) == pytest.approx(0.05 / o - 0.05 / (o + 0.25), abs=1e-10, rel=1e-9)
+    assert empty(0.25 + 2**-40) == pytest.approx(0.05 * 2**40 - 0.05 / (0.25 + 2**-40))
+    for i in (0, 8, 9):
+        b, o, ok = h._moved_means(
+            np.array([0.1, 0.8]),
+            np.full(2, 0.25),
+            np.array([0.4, 0]),
+            np.full(2, 0.25),
+            np.array([0, 0.5]),
+            np.full(2, i * np.spacing(0.25)),
+        )
+        assert b.tolist() == [0.0, 1.0] and ok.tolist() == [i == 9] * 2
+        assert np.all(o == i * np.spacing(0.25))
+    assert empty(1e-200) == 0
+    for u in (1.0, np.nextafter(1.0, 0.0)):
+        cuts = h._qualifying_cuts(a, a, 0.05, None)
+        assert h._ratio_reach(
+            cuts,
+            np.array([0]),
+            a,
+            0 * a,
+            0.25 * a,
+            u * a,
+            u * a,
+            a,
+            a,
+            0.0,
+            0.05 * a,
+            0.25 * a,
+            0.05,
+        ) == pytest.approx(7.8, abs=1e-10, rel=1e-9)
+
+
+@pytest.mark.parametrize("t", [-2.0, 0.0, 2.0])
+def test_fraction_moves(t):
+    from cleverly.inference import _hidden as h
+
+    order = np.array([np.inf, 2.0, 2.0 - 1e-10, 1.0])
+    cuts = h._qualifying_cuts(order, np.array([np.nan, 0.0, 0.0, 1.0]), 0.1, None)
+    w = np.array([0.2, 0.8, 0.25, 0.75])
+    g = np.array([0.8, 0.1, 0.3, 0.4])
+    u = np.array([0.0, 1.0, 0.3, 0.8])
+    p = np.array([0.2, 0.3, 0.4, 0.5])
+    group = np.array([0, 0, 1, 1])
+    moves = list(zip(*h._risk_moves(cuts, group, w, 1 - g, g, u, 1 - u, p, 1 - p, t), strict=True))
+    assert [m[:2] for m in moves] == [(0, 0), (0, 1), (2, pytest.approx(1 - np.sqrt(0.05)))]
+    for end, direction, *values in moves:
+        target = direction
+        for actual, j, x in zip(
+            values, [1 - g, g, 1 - g, g], [u, 1 - u, target, target], strict=True
+        ):
+            pi = p if j is not g else 1 - p
+            m = (
+                x
+                if isinstance(x, np.ndarray)
+                else pi * x + (1 - pi) * x * np.exp(t) / (1 - x + x * np.exp(t))
+            )
+            expected = [sum((w * j * m)[(group == f) & (np.arange(4) <= end)]) for f in range(2)]
+            np.testing.assert_allclose(actual, expected, atol=1e-10, rtol=1e-9)
+
+
+def test_fraction_running_totals():
+    """Long prefixes are correctly rounded, so the eight-step guard sees a true zero."""
+    from math import fsum
+
+    from cleverly.inference import _hidden as h
+
+    x = np.random.default_rng([424, 11]).random((20000, 2)) * [1.0, 1e-9]
+    run = h._running_totals(x)
+    for i in (0, 1, 777, 19999):
+        for k in range(2):
+            assert abs(run[i, k] - fsum(x[: i + 1, k])) <= np.spacing(run[i, k])
+    assert abs(np.cumsum(x[:, 0])[-1] - fsum(x[:, 0])) > 8 * np.spacing(run[-1, 0])
+
+
+def test_fraction_rounding():
+    from cleverly.inference import _hidden as h
+
+    x = np.nextafter(np.array([0.5]), 1.0)
+    removed, added = np.array([2.0**-110]), np.array([2.0**-54])
+    b, o, _ = h._moved_means(x, x, removed, removed, added, added)
+    np.testing.assert_array_equal([b, o], [x, x])
+
+
+def test_fraction_signed_sum():
+    from cleverly.inference import _hidden as h
+
+    one = np.ones(4)
+    cuts = h._qualifying_cuts(one, np.array([np.nan, np.nan, np.nan, 1.0]), 0.05, None)
+    q = 1 - cuts[3][0]
+    b = q + np.array([1 / 64, 0.375, -1 / 64, 0.0])
+    o = np.array([2.0**-60, 0.5, 2.0**-60, q])
+    k = np.array([0.0, 0.0, 0.0, 1.0])
+    # The signed changes are 2**54, 0.75, -2**54 and zero.
+    assert (
+        h._ratio_reach(cuts, np.arange(4), one, one, k, b, o, one, one, 0.0, b, o, 0.05) == 0.1875
+    )
+
+
+def test_fraction_nonfinite_change(monkeypatch):
+    from cleverly.inference import _hidden as h
+
+    original = h._running_totals
+
+    def checked(x, carry=None):
+        assert np.isfinite(x).all()
+        return original(x, carry)
+
+    monkeypatch.setattr(h, "_running_totals", checked)
+    one = np.ones(2)
+    cuts = h._qualifying_cuts(one, np.zeros(2), 0.05, None)
+    o = np.array([0.0, 0.5])
+    # A finite contribution in the other fold must not rescue this candidate.
+    assert (
+        h._ratio_reach(cuts, np.arange(2), one, 0 * one, one, o, o, one, one, 0.0, one, o, 0.05)
+        == 0
+    )
+
+
+def test_fraction_blocks(monkeypatch):
+    from cleverly.inference import _hidden as h
+
+    one = np.ones(3)
+    cuts = h._qualifying_cuts(np.arange(3.0, 0, -1), np.array([np.nan, 0, 0]), 0.05, None)
+    w = np.array([0.5, 0.25, 0.25])
+    f = np.array([0.5, 0.5, 1.0])
+    args = (
+        cuts,
+        np.array([0, 1, 0]),
+        w,
+        one,
+        0 * one,
+        f,
+        f,
+        one,
+        one,
+        0.0,
+        one[:2] / 2,
+        one[:2],
+        0.05,
+    )
+    # The middle cut wins and needs the first cut's contribution from the other fold.
+    expected = h._ratio_reach(*args)
+    monkeypatch.setattr(h, "_CUT_BLOCK", 1)
+    assert h._ratio_reach(*args) == expected
+
+
+def test_fraction_cancellation():
+    from cleverly.inference._hidden import observed_variance
+
+    # The first arm has no net gradient. Its empty followers cannot move the bound.
+    arm = _record(np.ones(2, int), np.array([1.0, 0.0]), 0.0, q=np.ones(2))
+    natural = replace(arm, chances=(np.full((2, 2), 0.5),), response=np.ones((2, 2)))
+    assert observed_variance(
+        arm, natural, 0.05, (-4.0, 8.0), ratio=((2, 0.5, 0.25, np.ones(2), np.zeros(2)),)
+    ) == (0.0, 0.0)
+
+
+def test_fraction_unequal_folds():
+    from cleverly.inference import _hidden as h
+
+    g = np.array([0.25, 0.4, 0.4])
+    u = np.array([0.95, 0.2, 0.2])
+    w = np.array([1.0, 0.3, 0.7])
+    cuts = h._qualifying_cuts(np.ones(3), np.array([0.0, 0.0, np.nan]), 0.05, None)
+    b = np.array([0.05, 0.12, 0.3])
+    o = np.array([0.15, 0.2, 0.2])
+    d = b[:2] / o[:2] - b[:2] / (o[:2] + g[:2] * (1 - np.sqrt(0.025) - u[:2]))
+    r = h._ratio_reach(cuts, np.array([0, 1, 1]), w, 0 * w, g, 1 - u, u, w, w, 0.0, b, o, 0.05)
+    assert r == pytest.approx(abs(sum(d)) / 3, abs=1e-10, rel=1e-9)
+
+
+def test_fraction_invalid_fold():
+    from cleverly.inference import _hidden as h
+
+    # Risk 0 leaves four rounding steps in the second fold, so only risk 1 counts.
+    one = np.ones(2)
+    cuts = h._qualifying_cuts(one, np.full(2, np.nan), 0.05, None)
+    b, o, share = np.array([0.2, 0.1]), np.array([0.25, 0.5]), np.array([0.1, 1.0])
+    d = o - [0.0, 4 * np.spacing(0.5)]
+    kept = b / o - b / (o + share * (1 - d))
+    reach = h._ratio_reach(cuts, np.arange(2), one, 0 * one, share, o, d, one, one, 0.0, b, o, 0.05)
+    assert reach == pytest.approx(kept.mean(), abs=1e-10, rel=1e-9)
+
+
+def test_fraction_exits():
+    from types import SimpleNamespace
+
+    from cleverly.inference.results import attributable
+
+    attrs = {
+        "n": 8,
+        "n_clusters": 8,
+        "replicate": None,
+        "curve_t_reference": False,
+        "stamped_df": None,
+    }
+    for kw in [
+        {"n_clusters": 2},
+        {"replicate": object()},
+        {"stamped_df": 7.0},
+        {"curve_t_reference": True},
+    ]:
+        estimate = SimpleNamespace(**(attrs | kw))
+        assert attributable(estimate, None, None, 0.2, 0.25) is estimate
+
+
+def test_fraction_complete_surface():
+    from unittest.mock import patch
+
+    from cleverly.inference import results
+
+    with patch.object(results, "attributable", wraps=results.attributable) as calls:
+        fit = _paf()
+    _check_fraction(calls, fit["paf"])
+    call = next(c for c in calls.call_args_list if c.args[0].scale == "fraction")
+    np.testing.assert_array_equal(call.kwargs["surfaces"][1], call.args[1].population.outcome)
+
+
+def test_fraction_continuous_covariates():
+    from unittest.mock import patch
+
+    from scipy.special import expit
+
+    from cleverly.inference import _hidden
+
+    ratios = []
+    for i in range(7):
+        rng = np.random.default_rng([424, 87065, i])
+        x, z, v = rng.normal(size=(3, 500))
+        a = rng.binomial(1, expit(0.3 * x - 0.2 * z))
+        r = rng.binomial(1, expit(2 - 0.4 * v + 0.1 * a))
+        y = rng.binomial(1, expit(-2.3 + 0.3 * x + 0.2 * v + 0.2 * a))
+        data = pd.DataFrame({"x": x, "z": z, "v": v, "A": a, "R": r, "Y": np.where(r, y, np.nan)})
+
+        def width(i=i, data=data):
+            e = (
+                TMLE(
+                    outcome_learner=_lr(),
+                    treatment_learner=_lr(),
+                    missingness_learner=_lr(),
+                    cross_fit=False,
+                    random_state=i,
+                    simultaneous=False,
+                    estimands=("par", "paf"),
+                )
+                .fit(data, outcome="Y", treatment="A", delta="R", covariates=["x", "z", "v"])
+                .single()["paf"]
+            )
+            return e.ci[1] - e.ci[0]
+
+        now = width()
+        with patch.object(_hidden, "_ratio_reach", return_value=0.0) as disabled:
+            before = width()
+            assert disabled.called
+        ratios.append(now / before)
+    assert np.median(ratios) == pytest.approx(1.0, abs=1e-10, rel=1e-9)
+
+
+@pytest.mark.parametrize("form", ["one_step", "targeted"])
+def test_fraction_ht(form):
+    from unittest.mock import patch
+
+    from cleverly.estimators import AdaptiveIPTW
+    from cleverly.inference import results
+    from tests.unit.test_attributable_mar_stack import _frame
+
+    model = AdaptiveIPTW(
+        form=form,
+        outcome_learner=_ix(),
+        treatment_learner=_lr(),
+        missingness_learner=_ix(),
+        cross_fit=False,
+        random_state=9,
+        simultaneous=False,
+        estimands=("par", "paf"),
+    )
+    with (
+        patch.object(
+            AdaptiveIPTW, "_assemble", autospec=True, side_effect=AdaptiveIPTW._assemble
+        ) as builds,
+        patch.object(results, "attributable", wraps=results.attributable) as calls,
+    ):
+        model.fit(_frame(n=800), outcome="Y", treatment="A", delta="Delta", covariates=["W1", "W2"])
+    solved = builds.call_args.args[3]
+    call = next(c for c in calls.call_args_list if c.args[0].scale == "fraction")
+    for owner, mean, surface in zip((0, None), call.args[3:], call.kwargs["surfaces"], strict=True):
+        key = next(k for k in solved if k.spec.owner == owner)
+        one = form == "one_step"
+        g = key.mechanism_initial if one else key.mechanism
+        q = key.regression_initial if one else key.regression
+        np.testing.assert_array_equal(surface, q)
+        x = key.spec.indicator * key.spec.target / g
+        d = q * (key.spec.indicator - g) / g
+        np.testing.assert_allclose(
+            x - d, q + key.spec.indicator * (key.spec.target - q) / g, atol=1e-10, rtol=1e-9
+        )
+        assert mean == pytest.approx(np.mean(x - d if one else x), abs=1e-10, rel=1e-9)
+
+
+def test_fraction_count_override():
+    from cleverly.inference import _hidden as h
+
+    _, end, v, q = h._qualifying_cuts(
+        np.ones(3), np.zeros(3), 0.05, None, count_at_end=np.array([2])
+    )
+    assert end.tolist() == [2] and v.tolist() == [0]
+    assert q[0] == pytest.approx(1 - np.sqrt(0.025))
+
+
+def test_fraction_fold_units():
+    from unittest.mock import patch
+
+    from cleverly.inference import _hidden as h
+
+    w = np.array([0.0, 1.0, 3.0, 37.0, 37.0])
+    arm = _record(np.zeros(5, int), np.zeros(5), 0.0, w=w)
+    natural = replace(arm, chances=(np.full((5, 2), 0.5),), response=np.ones((5, 2)))
+    ratio = tuple((n, 0.2, 0.4, np.full(n, 0.2), np.full(n, 0.4)) for n in (3, 2))
+    with patch.object(h, "_ratio_reach", wraps=h._ratio_reach) as calls:
+        h.observed_variance(arm, natural, 0.05, (-2.5, 1.25), ratio=ratio)
+    assert calls.called
+    for call in calls.call_args_list:
+        group, u = call.args[1:3]
+        np.testing.assert_allclose(np.bincount(group, weights=u), [1.0, 1.0], atol=1e-10, rtol=1e-9)
+        assert sorted(u) == [0.25, 0.5, 0.5, 0.75]
+
+
+@pytest.mark.parametrize("route", ["strata", "fold", "stack", "repeat", "ctmle", "drtmle", "oat"])
+def test_fraction_solve_totals(route):
+    from unittest.mock import patch
+
+    from cleverly.estimators import CTMLE, DRTMLE
+    from cleverly.inference import results
+    from tests.unit.test_attributable_mar_stack import _frame
+
+    d = _frame(n=800)
+    missing = route not in ("ctmle", "drtmle", "fold")
+    if not missing:
+        d = d.dropna().reset_index(drop=True)
+    if route == "strata":
+        d = d[(d.W2 == 0) | d.Y.notna()].reset_index(drop=True)
+    opts = {}
+    if route == "drtmle":
+        opts = {
+            "reduced_outcome_learner": LinearRegression(),
+            "reduced_mechanism_residual_learner": LinearRegression(),
+        }
+    if route == "oat":
+        opts = {"strategy": "oat", "oat_design": "per_arm"}
+    cls = {"ctmle": CTMLE, "drtmle": DRTMLE, "oat": CTMLE}.get(route, TMLE)
+    model = cls(
+        outcome_learner=_lr(),
+        treatment_learner=_lr(),
+        missingness_learner=_lr(),
+        simultaneous=False,
+        cross_fit=route in ("stack", "repeat", "fold"),
+        n_folds=3,
+        cv_evaluation=route == "fold",
+        repeats=3 if route == "repeat" else 1,
+        random_state=9,
+        estimands=("ate", "par", "paf"),
+        **opts,
+    )
+    with patch.object(results, "attributable", wraps=results.attributable) as calls:
+        model.fit(
+            d,
+            outcome="Y",
+            treatment="A",
+            delta="Delta" if missing else None,
+            covariates=["W1", "W2"],
+            strata="W2" if route == "strata" else None,
+        )
+    parts = [c for c in calls.call_args_list if c.args[0].scale == "fraction"]
+    assert len(parts) >= (3 if route in ("fold", "repeat", "strata") else 1)
+    for call in parts:
+        _, arm, _, B, O = call.args
+        F, D = call.kwargs["surfaces"]
+        np.testing.assert_allclose(
+            np.average([F, D], axis=1, weights=arm.population.weights),
+            [B, O],
+            rtol=1e-9,
+            atol=1e-10,
+        )
+        if np.isfinite(arm.population.outcome).all():
+            np.testing.assert_array_equal(D, arm.population.outcome)
+
+
+@pytest.mark.parametrize(
+    "law,size,truth,limit",
+    [("few", 523, 1 - 0.05 / 0.067, 0.140592), ("reference", 532, 1 - 0.0925 / 0.0955, 0.157487)],
+)
+def test_fraction_oracle(law, size, truth, limit):
+    from unittest.mock import patch
+
+    from cleverly.inference import _hidden as h
+
+    original = h._ratio_reach
+    seen = []
+
+    def oracle(cuts, *args):
+        idx, end, v, q = cuts
+        seen.extend(end[v == 1] + 1)
+        return original((idx, end, v, np.where(v == 1, 0.78, q)), *args)
+
+    with patch.object(h, "_ratio_reach", oracle):
+        e = _sparse_fraction(law)["paf"]
+    assert set(seen) == {size}
+    assert e.ci[0] <= truth <= e.ci[1]
+    assert e.ci[int(law == "reference")] == pytest.approx(limit, abs=5e-7)

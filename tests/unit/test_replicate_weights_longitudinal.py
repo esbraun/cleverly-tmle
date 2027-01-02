@@ -255,7 +255,7 @@ def test_t23_psu_balanced_folds_and_the_median_record() -> None:
     for estimate in result.values():
         assert estimate.replicate is not None
         assert estimate.variance_source == "replicate"
-    for repeat in result.repeats:
+    for repeat in result._repeats:
         folds = repeat.folds
         parts = repeat.estimates["ate_regimen[never vs always]"].components
         assert [x.name for x in parts] == ["ey_regimen[never]", "ey_regimen[always]"]
@@ -278,7 +278,7 @@ def test_t23_psu_balanced_folds_and_the_median_record() -> None:
     contrast = result.contrast(lambda psi: psi[0] - psi[1], means)
     assert contrast.variance_source == "replicate"
     assert np.all(np.isfinite(result.covariance(means)))
-    for repeat in result.repeats:
+    for repeat in result._repeats:
         assert all(item.replicate is not None for item in repeat.estimates.values())
     plain = LongitudinalData.from_frame(frame, replicates=design, **KW)
     key = _fit(_ltmle(n_folds=2, simultaneous=False), plain).config.support_key
@@ -651,9 +651,9 @@ def test_t23_mutation_stamp_only_the_median() -> None:
                 name: replace(item, replicate=None) for name, item in repeat.estimates.items()
             },
         )
-        for repeat in result.repeats
+        for repeat in result._repeats
     )
-    mutated = replace(result, repeats=bare)
+    mutated = replace(result, _repeats=bare)
     means = [name for name in result if name.startswith("ey")]
     contrast = mutated.contrast(lambda psi: psi[0] - psi[1], means)
     assert contrast.variance_source != "replicate"

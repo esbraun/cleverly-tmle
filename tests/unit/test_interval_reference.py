@@ -33,6 +33,7 @@ from cleverly.inference import (
     wald_ci,
     with_components,
 )
+from cleverly.inference.results import linear_functional
 from cleverly.sensitivity import _limits as limits_module
 from cleverly.sensitivity import marginal_sensitivity_bounds, omitted_variable_bounds
 
@@ -444,3 +445,47 @@ def test_omitted_variable_limits_move_continuously_off_no_confounding(binary_fit
         for c in (0.0, 1e-8)
     ]
     assert lows[1] == pytest.approx(lows[0], abs=1e-5)
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_spacing_moved_endpoint(explicit: bool) -> None:
+    one, zero = _mover().components
+    shifted = replace(one, psi=0.55)
+
+    def read(d: float) -> IntervalReference:
+        estimate = linear_functional(
+            {"a": one, "b": zero}, {"a": d, "b": -d}, n=4, name="gain", scale="difference"
+        )
+        return interval_reference(
+            estimate,
+            level=0.9,
+            psi=0.45 * d,
+            std_error=0.3 * d,
+            components=(shifted, zero) if explicit else None,
+        )
+
+    unit, days = read(1.0), read(7.0)
+    assert days.interval_scale == unit.interval_scale
+    np.testing.assert_allclose(
+        np.array([days.lower, days.upper]) / 7, [unit.lower, unit.upper], rtol=2e-11, atol=2e-13
+    )
+
+
+def test_spacing_shared_rows_add_hidden_variance_once() -> None:
+    from tests.unit.test_correlated_contrast_interval import _pair
+
+    one, zero = _pair(seed=40491988).components
+
+    def contrast(d: float) -> Any:
+        return linear_functional(
+            {"a": one, "b": zero}, {"a": d, "b": -d}, n=100, name="gain", scale="difference"
+        )
+
+    unit, days = contrast(1.0), contrast(7.0)
+    assert unit._added > 0
+    assert days.interval_scale == unit.interval_scale == "skew_t"
+    np.testing.assert_allclose(days._added / 49, unit._added, rtol=2e-11, atol=2e-13)
+    moved = interval_reference(days, level=0.9, psi=0.33 * 7, std_error=0.08 * 7)
+    np.testing.assert_allclose(
+        (moved.std_error / 7) ** 2, 0.08**2 + unit._added, rtol=2e-11, atol=2e-13
+    )

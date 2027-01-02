@@ -167,8 +167,10 @@ also join the adjustment step and move the reported risks slightly.
 The RMST is read off the grid: an event counts at the next check time, so this average is never
 below the one from exact event times, and exceeds it by less than the longest gap between check
 times, counting from time 0. The name keeps the cut-off's position on the grid, as for a risk,
-and the `time` column of `to_frame()` gives `tau` itself. Its interval is the plain symmetric
-interval of a sum of risks, unlike the exact-time one below, which stays inside 0 to `tau`.
+and the `time` column of `to_frame()` gives `tau` itself. A plan's RMST has the plain symmetric
+interval of a sum of risks, unlike the exact-time one below, which stays inside 0 to `tau`. A
+difference that adds up just one gap between check times is that gap times a risk difference, so
+its interval is the risk difference's interval times the gap and need not be symmetric.
 
 The interval for the difference up to visit 4 reads `experimental`. The cut-off matters even
 when you fit the same data once. In the [point-treatment survival study](../technical-reference/method-evidence/point-treatment-survival.md),
@@ -220,6 +222,14 @@ still followed. The paler band around each interval, drawn as brackets at the la
 simultaneous band, which covers every risk at once; no study has measured it yet, so it reads
 `experimental`. On a `RegimeContrast` fit, which keeps no single plan's risk, the figure draws
 only the differences.
+
+To change units, multiply the difference and both confidence limits by the same number.
+For example, multiply weeks by seven to report days. For percentage points, first ask for
+the risk difference and then multiply all three numbers by 100. If you supply your own
+function `100 * (p1 - p0)`, the software cannot tell from its value and slope that it
+always scales a difference. It can give a different interval. In one two-visit example,
+the function gave [−16.79, 13.00] percentage points, while scaling the risk difference's
+limits gave [−18.44, 12.58].
 
 :::{dropdown} Details: what `rmst` needs and its units
 For unit-spaced times the RMST is $\tau - \sum_{t<\tau} F_d(t)$, with $F_d(t)$ the risk by `t`

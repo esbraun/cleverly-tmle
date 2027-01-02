@@ -280,7 +280,7 @@ mechanism builds no band and runs.
 The treatment and missingness learners take each draw's seed, so their inner folds and any
 random fit vary with the draw. The reduced regression takes the estimator's `random_state`, as
 in `DRTMLE`, so that `retarget` and a refit reproduce each draw. `result.repeats` keeps each
-draw's result. `result.extra["adaptive_iptw"]` describes draw 0, and its `describe()` names the
+draw's points and descriptive spreads on repeated fits. `result.extra["adaptive_iptw"]` describes draw 0, and its `describe()` names the
 number of draws. `tests/unit/test_adaptive_iptw_repeats.py` pins each draw against its
 single-draw fit at the draw's seed, the median rule with nonzero displacement, the ratio scale,
 the refusals and the seeds. The [repeated-splits study](method-evidence/adaptive-iptw-repeats.md)
@@ -353,8 +353,14 @@ tilt.
 
 ## When an interval is reported
 
+For a known regime with declared probabilities, [the constant-arm check](inference.md#small-sample-scale) uses only the observed positive-weight rows with nonzero regime density in the requested stratum, in both forms.
+
 For attributable risk and fraction, the interval uses the outcome predictions
 and treatment probabilities from the fit to check for unseen outcomes.
+For a binary fraction, the risk replacement uses the updated regression for the
+targeted form and the initial regression for the one-step form. It keeps the
+correction to the regression mean fixed. With complete data the natural mean
+uses the observed outcome.
 See [small-sample inference](inference.md).
 
 A fit reports `std_error`, `ci` and `pvalue` when the whole treatment mechanism of every reported
@@ -530,7 +536,7 @@ A binary regime difference stays `experimental` when the policies share observed
 followers. On independent rows with known treatment probabilities, complete
 outcomes and weights held fixed, the fit checks the variance of a difference between
 distinct policies. A cluster, replicate design, transform, separate reference or
-withheld interval precludes this calculation. With no observed policy gap the
+separate refusal precludes this calculation. With no observed policy gap the
 interval provides no evidence of equality. Disjoint policies keep their previous
 intervals and labels.
 
@@ -549,6 +555,17 @@ uses only relative tolerance. From the squared [reach](inference.md#small-sample
 divided by the squared normal critical value, subtract
 $\sum_i [w_i I_i(L_{1i}-L_{0i})]^2/W^2$ in the group, with observed loads
 $L=(T-R)/G$ and zero for unused keys. Add the positive parts across groups.
+
+If a level has a single outcome among a policy's scored followers, also
+check its [full group](inference.md#a-difference-with-a-constant-treatment-level).
+Weight each observed row by $w|p_1/G_1-p_0/G_0|$. Equal policy probabilities
+can leave a nonzero coefficient because the two targeted mechanisms can differ.
+Use the same cuts with no residual credit, even if the probability gap gave
+no group there.
+
+Keep the larger of this variance and the sum already assigned
+to the level. The affected policy mean keeps its refusal. Recompute the
+difference within each split, stratum and replay before combining repeats.
 
 At true indicator chance $g_0$ and conditional key mean $m$, the conditional
 remainder is $(g_0-G)(m-R)/G$. Targeting also requires a negligible empirical

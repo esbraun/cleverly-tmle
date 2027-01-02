@@ -54,6 +54,11 @@ no longer determine when DR-TMLE stops or switches to a bounded tilt, or how
 their dictionary and penalty. Estimates, intervals and diagnostics can change.
 A direct fit now reports which fold and stage lack positive training weight.
 
+On a repeated fit, `result.repeats[r].estimates[name]` now gives a point and a descriptive
+spread. Read the interval, test and evidence label from `result[name]`. A blip node with
+two to four realized folds also gives points only. The four node plots still work.
+See [repeated splits](../user-guide/longitudinal-estimators.md#repeat-the-fold-draws).
+
 `TMLE.retarget` now applies the [arm leverage correction](../technical-reference/inference.md#arm-leverage-correction)
 to one split. Its interval and support label can change. The point estimate stays the same.
 If you applied the correction yourself, remove that step.
@@ -68,6 +73,11 @@ records or dose support counts. Weighted estimates, intervals and warnings can c
 A [dose-response curve](../technical-reference/dose-response.md#the-estimator) now requires
 at least 20 distinct doses and an interval inside the range among rows with positive weight.
 
+Changing a time grid from weeks to days now scales both limits of a
+[restricted mean difference](../technical-reference/longitudinal-tmle.md#restricted-means-declared-on-the-estimand)
+by seven even when only one risk per plan enters the difference. Previously the change
+of units could switch the interval method.
+
 Point-treatment fits now warn when the treatment model assigns an arm zero probability
 for every row used in a group. The [warning names the arm](../technical-reference/point-treatment-tmle.md#conditional-population-effects)
 so you can check the predictions and refit. Estimates and intervals stay the same.
@@ -77,6 +87,12 @@ Attributable risks and fractions, indirect mediation effects and incremental
 mediation effects also account for outcomes that few rows decide. A sensitivity
 analysis can keep a tilted point but withhold its limits at a shift where too few
 responders show both outcomes. See [inference](../technical-reference/inference.md#small-sample-scale).
+
+The fast longitudinal bootstrap now works when a panel has fewer than ten distinct
+rows, as can happen with a binary covariate, treatment and outcome. The panel still
+needs at least ten observations. With a continuous outcome it no longer drops a draw only
+because the draw has fewer than ten distinct rows, which could change the bootstrap
+interval of a small panel.
 
 Estimates that use a treatment arm with a single observed outcome now lose their interval
 for costs as well as yes/no outcomes. This includes a constant final outcome among a

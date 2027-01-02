@@ -874,7 +874,7 @@ def test_a_repeated_point_ate_reports_the_median_rule(strategy: str) -> None:
     assert len(set(seeds)) == 3
     estimate = result.estimates["ate"]
     points = [repeat.psi["ate"] for repeat in result.repeats]
-    variances = [repeat.inference["ate"].se ** 2 for repeat in result.repeats]
+    variances = [repeat.inference["ate"].se ** 2 for repeat in result._repeats]
     # The contrast is the median of the draws' contrasts (``points``), each formed in its draw.
     _assert_median(estimate, points, variances)
     # The joint matrix is the rule of equation 3.14 over the draws, whose one-name selection is
@@ -902,7 +902,7 @@ def test_a_repeated_regimen_contrast_reports_the_median_rule(strategy: str) -> N
         assert all(isinstance(fit, RieszRegimenFit) for fit in repeat.fits.values())
     for name, estimate in result.estimates.items():
         points = [repeat.estimates[name].psi for repeat in result.repeats]
-        variances = [repeat.estimates[name].std_error ** 2 for repeat in result.repeats]
+        variances = [repeat.estimates[name].std_error ** 2 for repeat in result._repeats]
         _assert_median(estimate, points, variances)
     # The shipped longitudinal result reports the matrix median rule over draws rather than
     # refusing; a Riesz regimen fit keeps that rule, one name at a time equal to the variance.

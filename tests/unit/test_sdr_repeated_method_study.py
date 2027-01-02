@@ -31,6 +31,7 @@ from tests.studies import sdr_repeated_properties as properties
 from tests.studies.canonical_ltmle_repeated import DUPLICATES, RULE_LABEL
 from tests.studies.evidence import property_failures, property_verdicts, replication
 from tests.studies.evidence.registry import registered
+from tests.studies.evidence.schema import reported_inference
 from tests.unit.test_method_evidence import UNCOMMITTED_MODULES
 
 pytestmark = pytest.mark.filterwarnings("ignore")
@@ -331,7 +332,7 @@ def test_the_control_fits_report_the_declared_estimand_names(horizon: int) -> No
                 continue
             fitted = result[properties._end_of_study_name(name)]
             assert np.isfinite(fitted.psi)
-            assert fitted.std_error > 0.0
+            assert reported_inference(fitted, strict=True)[0] > 0.0
 
 
 def test_the_booster_arm_is_gated_one_sided_and_the_other_arms_are_two_sided() -> None:
@@ -1366,3 +1367,15 @@ def test_the_failure_differential_reads_the_committed_rows() -> None:
     assert study.STUDY.slug in property_differential.SUBJECTS
     assert properties.__name__ not in property_differential.SYNTHETIC_MODULES
     assert properties.__name__ not in UNCOMMITTED_MODULES
+
+
+def test_withheld_sdr_control_cannot_cover_even_its_own_point() -> None:
+    frame = properties.sample("in_sample", seed=5, n=SMALL_N)
+    fit = properties.absorbing_fit(frame, 2)
+    held = next(e for e in fit.estimates.values() if e.inference == "constant_node_plugin")
+    row = properties._row(
+        "repeated_outcome_necessity", "control", "control", 0, 1, held.psi, held, SMALL_N
+    )
+    assert row["estimate"] == held.psi and row["std_error"] == held.plugin_std_error
+    assert row["withheld"] == 1 and row["covered"] == row["failed_replicates"] == 0
+    assert replication.invalid_rows([row]) is None

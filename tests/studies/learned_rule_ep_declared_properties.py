@@ -40,7 +40,7 @@ from tests.parallel import STUDY_JOBS
 from tests.studies import _learned_rule_law as base
 from tests.studies import learned_rule_ep_declared as study
 from tests.studies.evidence import property_verdicts
-from tests.studies.evidence.properties import REPLICATE_COLUMNS, ratio_intervals
+from tests.studies.evidence.properties import REPLICATE_COLUMNS, count_withheld, ratio_intervals
 from tests.studies.evidence.property_verdicts import (
     DIAGNOSTIC_ROLE,
     apply_shared_verdicts,
@@ -48,7 +48,7 @@ from tests.studies.evidence.property_verdicts import (
     finish,
 )
 from tests.studies.evidence.replication import fit_properties, splat_draw, splat_drawn
-from tests.studies.evidence.schema import reported_inference
+from tests.studies.evidence.schema import study_inference
 from tests.studies.evidence.seeds import stream_seed
 
 STUDY = study.STUDY
@@ -102,7 +102,7 @@ def _draw(cell: str, replicate: int, stream: str) -> pd.DataFrame:
 def _base_row(
     cell: str, role: str, replicate: int, requested: int, n: int, truth: float, estimate: Any
 ) -> dict[str, Any]:
-    std_error, low, high = reported_inference(estimate)
+    std_error, low, high = study_inference(estimate)
     return {
         "property": "interval_calibration",
         "cell": cell,
@@ -115,7 +115,8 @@ def _base_row(
         "estimate": float(estimate.psi),
         "std_error": std_error,
         "covered": int(low <= truth <= high),
-        "rejected": int(not low <= 0.0 <= high),
+        "withheld": int(np.isnan(low)),
+        "rejected": int(low > 0.0 or high < 0.0),
     }
 
 
@@ -125,7 +126,6 @@ def _replicate(cell: str, replicate: int, stream: str, frame: pd.DataFrame) -> l
     requested = replicates_of(cell)
     if cell == study.LEAK_CONTROL:
         result, harness, warnings = study.control(frame, seed)
-        study.require_interval(result.estimates[study.ESTIMAND])
         row = _base_row(
             cell,
             "control",
@@ -189,8 +189,8 @@ def _replicate(cell: str, replicate: int, stream: str, frame: pd.DataFrame) -> l
                 "cell": study.SHRUNKEN_CONTROL,
                 "role": "control",
                 "std_error": std_error,
-                "covered": int(abs(row["estimate"] - row["truth"]) <= half),
-                "rejected": int(abs(row["estimate"]) > half),
+                "covered": int(not row["withheld"] and abs(row["estimate"] - row["truth"]) <= half),
+                "rejected": int(not row["withheld"] and abs(row["estimate"]) > half),
             }
         )
     return rows
@@ -247,7 +247,7 @@ def generate_property_rows(
     found = set(rows["cell"])
     if found - declared or (cells is None and found != declared):
         raise RuntimeError(f"cells {sorted(found ^ declared)} differ from the declaration")
-    return rows.loc[:, [*REPLICATE_COLUMNS, *ROW_COLUMNS]]
+    return rows.loc[:, [*REPLICATE_COLUMNS, *ROW_COLUMNS, "withheld"]]
 
 
 def _ratio(rows: pd.DataFrame, se: str, estimate: str, truth: str) -> float:
@@ -297,6 +297,7 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     # ``optimal__L`` carries the diagnostic role: it publishes its intervals and no verdict.
     calibration_verdicts(summary, margins=STUDY.margins, positive_suffix=study.CURVES)
     readings(summary, rows)
+    count_withheld(summary, rows)
     return finish(summary, rates)
 
 
