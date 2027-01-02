@@ -469,6 +469,8 @@ def test_w3b_a_sample_that_loses_a_stratum_refuses() -> None:
 
 def test_w3b_a_panel_column_is_screened_in_its_own_block() -> None:
     """A time-varying column equal to a baseline one is kept by a fresh preparation."""
+    from types import SimpleNamespace
+
     from cleverly.longitudinal import LongitudinalData
     from cleverly.validation._sampled_refute import check_sample
 
@@ -486,10 +488,10 @@ def test_w3b_a_panel_column_is_screened_in_its_own_block() -> None:
     rows = np.setdiff1d(np.arange(len(frame)), [0, 1])[:400]
     fresh = LongitudinalData.from_frame(frame.iloc[rows].reset_index(drop=True), **roles)
     assert fresh.time_varying_names == data.time_varying_names
-    assert check_sample(data, rows) == ()
+    assert check_sample(SimpleNamespace(data=data), rows) == ()
     frame.loc[rows, "LB"] = 0.0
     data = LongitudinalData.from_frame(frame, **roles)
-    assert check_sample(data, rows) == ("LB constant",)
+    assert check_sample(SimpleNamespace(data=data), rows) == ("LB constant",)
 
 
 def _count_refits(monkeypatch: pytest.MonkeyPatch) -> list[int]:

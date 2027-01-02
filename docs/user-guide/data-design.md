@@ -434,6 +434,14 @@ Pass a list to `treatment=` when the treatment has several parts, such as a coup
 and a discount amount. When every part takes a few values, cleverly treats each combination as one
 option (up to 20), and the questions about options, such as `ATE` and `CounterfactualMean`,
 report one estimate per combination. When a part is an amount, name it in `continuous_treatment=`.
+
+For example, suppose a policy offers both a coupon and free delivery, and changes the
+discount amount. If nobody with positive weight received both offers together, the fit
+stops even if each offer was common on its own. At a later visit only people still
+eligible at that visit count. This check covers only the categories and says nothing
+about the dose within a combination. Check the range of discounts for people like
+those the policy would reach.
+
 Such a treatment has no fixed options. It answers policy questions that change one or more parts
 (`JointPolicy` inside `ModifiedTreatmentPolicy` or `ModifiedTreatmentPolicyEffect`), and the
 questions about options, such as `ATE`, refuse
@@ -653,6 +661,10 @@ within which one person's treatment can change another's outcome, such as a hous
 Sampling weights change the population represented by the empirical distribution. MSM projection
 weights change the definition of the projection. Clever covariates weight observations inside an
 estimating equation. These three roles are deliberately separate.
+
+The standard error counts only rows with positive weight for its small-sample correction.
+If zero weights mark people outside a survey subgroup, check whether your analysis needs
+[replicate weights](../technical-reference/replicate-weights.md) for the full survey design.
 
 For a point treatment, check that each treatment group you want to compare has at least
 one row with positive weight. Include the reference group. If you request separate results

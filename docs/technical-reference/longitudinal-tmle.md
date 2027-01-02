@@ -1539,6 +1539,12 @@ They publish these limits.
 
 ### Vector nodes with a continuous component
 
+Each visit applies the [categorical combination check](point-treatment-tmle.md#vector-treatments)
+to rows still under observation and event-free entering that visit. A policy requests
+a combination only on histories that follow its earlier rules and have positive weight.
+A fitted policy requests it on the rows held out for that policy. The comparison uses
+all eligible observations at that visit, including those in other folds.
+
 A node can hold several treatment columns. A list of columns is one entry of `treatment=`, and
 `continuous_treatment=` names the columns that hold a dose. A node with a dose and a categorical
 column is a *mixed node*. Díaz, Williams, Hoffman and Schenck (2023), Section 2, let the
@@ -1819,8 +1825,12 @@ Each outer fold checks its own training rows. The pooled check reads the regress
 stitched across held-out rows, so one constant training fold need not make the node constant.
 An intercept fluctuation skips the solve only if the initial predictions also equal the
 endpoint on the positive-weight rows of that solve. A replicate refit uses its own weights.
-Rows of weight zero stay in the panel, so deleting them can change the split and the
-finite-sample variance correction.
+Rows of weight zero stay in the panel, so deleting them can change the split.
+The [variance correction](inference.md#influence-curve-variance), follower counts,
+overlap shares, SDR target ranges and bounds check on declared chances use positive
+observation weights. A mixed policy that declares an identity on every active branch
+has treatment ratio exactly one where supported, before bounding the categorical
+factor and accounting for censoring. A computed ratio close to one can still be trimmed.
 
 | case | result |
 | --- | --- |

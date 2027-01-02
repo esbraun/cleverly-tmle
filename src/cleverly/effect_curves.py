@@ -2839,6 +2839,7 @@ def score_assessment(
             float(psi),
             curve,
             n=n,
+            positive_count=int(np.count_nonzero(data.weights)),
             cluster=data.cluster,
             alpha=alpha,
             inference=inference,  # type: ignore[arg-type]
@@ -3083,6 +3084,7 @@ def _pair_lost(
             0.0,
             values,
             n=weights.size,
+            positive_count=int(np.count_nonzero(data.weights)),
             cluster=data.cluster,
             centring=data.weights if data.is_weighted else None,
             inference=inference,  # type: ignore[arg-type]

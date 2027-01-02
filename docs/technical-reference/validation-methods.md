@@ -5496,7 +5496,10 @@ the distribution of the full-data verdict at `n = m`, whatever `m / N`. The verd
 therefore reads the sampled baseline's configuration, and a verdict prints only where a
 registered rule covers a fit of `m` units; the `N`-unit verdict is never inherited. The
 statement needs the sampled data to equal a fresh preparation of the sampled rows. The call
-refuses with `DataError` a sample that loses a treatment level at any node or a stratum, and a
+compares positive-weight rows on both sides. It raises `DataError` for a missing scalar
+treatment level or stratum. At a mixed node it checks categorical combinations among
+eligible histories. A lost combination matters only if a policy assigns it with positive
+probability on a sampled history. The preview checks the same draw when seeded. A
 covariate that is constant or duplicates another only on `S` withholds every verdict, named in
 `RefutationSample.departures`. Conditional on the data the verdict is random (another seed
 draws another `S`), and its power is the power at `m`, so a defect whose signal grows with `n`

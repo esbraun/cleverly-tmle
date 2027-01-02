@@ -292,8 +292,7 @@ class TestTheStatistic:
     def test_a_fold_with_zero_weight_keeps_the_active_slope_and_full_sandwich(
         self, clustered: bool, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """An inactive fold adds no intercept. Its rows keep their count, and its clusters do not:
-        a clustered variance counts the clusters that carry weight."""
+        """An inactive fold adds no intercept. Only rows or clusters carrying weight count."""
         monkeypatch.setattr(cluster_module, "_equal_shares", lambda shares: True)  # as in W3
         sample = _sample()
         weights = sample["weights"] * (sample["folds"] != 2)
@@ -310,7 +309,7 @@ class TestTheStatistic:
             sample["folds"][active],
             None if cluster is None else cluster[active],
         )
-        read, other = (subset_se, every_unit_se) if clustered else (every_unit_se, subset_se)
+        read, other = subset_se, every_unit_se
         assert report.calibration_omission is None
         assert report.metrics["calibration_slope"] == pytest.approx(slope, rel=1e-10)
         assert report.metrics["calibration_slope_se"] == pytest.approx(read, rel=1e-10)
@@ -333,11 +332,12 @@ class TestTheStatistic:
         )
         report = result.diagnostics.nuisance_models()
         predicted = np.clip(result.nuisance.propensity.arm(1.0), 1e-12, 1.0 - 1e-12)
+        active = result.data.weights > 0
         slope, se = _reference(
-            predicted,
-            result.data.treatment,
-            result.data.weights,
-            np.asarray(result.nuisance.folds.assignment),
+            predicted[active],
+            result.data.treatment[active],
+            result.data.weights[active],
+            np.asarray(result.nuisance.folds.assignment)[active],
         )
 
         assert slope == pytest.approx(1.9781358, abs=1e-6)

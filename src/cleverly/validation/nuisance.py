@@ -1839,7 +1839,9 @@ def _recalibration(
         return float("nan"), float("nan"), CALIBRATION_SINGULAR
     curve = predictor.shape[0] * ((x * (weights * (actual - mu))[:, None]) @ row)
     try:
-        variance = influence_variance(curve, cluster, centring=weights)
+        variance = influence_variance(
+            curve, cluster, centring=weights, positive_count=int(np.count_nonzero(positive))
+        )
     except ValueError as error:
         return float("nan"), float("nan"), CALIBRATION_NO_STANDARD_ERROR + str(error)
     if not np.isfinite(variance):
@@ -1888,7 +1890,9 @@ def _linear_recalibration(
     row = np.linalg.solve(information, unit)
     curve = predicted.shape[0] * ((x * (weights * (actual - x @ coefficients))[:, None]) @ row)
     try:
-        variance = influence_variance(curve, cluster, centring=weights)
+        variance = influence_variance(
+            curve, cluster, centring=weights, positive_count=int(np.count_nonzero(positive))
+        )
     except ValueError as error:
         return float("nan"), float("nan"), CALIBRATION_NO_STANDARD_ERROR + str(error)
     if not np.isfinite(variance):

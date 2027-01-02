@@ -862,7 +862,7 @@ def _sampled_baseline_test(
     if known:
         # The rows are the call's own, so a sample that loses an arm or stratum refuses here
         # as it does in ``refute`` before any refit.
-        check_sample(result.data, rows)
+        check_sample(result, rows)
     sampled = module._sampled_data(result, rows)
     test = _Test("sampled_baseline", 1)
     if is_continuous_survival(result):

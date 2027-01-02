@@ -279,6 +279,10 @@ A vector treatment whose columns are all categorical is one treatment over its o
 Its keys are the tuples. In a longitudinal fit, one `Incremental` applies to every node, and its
 keys are read against the levels of each node in turn.
 
+A joint policy that also moves a dose stops with an error if it needs a combination of categories
+that no person with positive weight received. See
+[treatment groups and weights](data-design.md#observation-weights-are-not-estimand-weights).
+
 Compare a fit with three or more levels with the study of
 [categorical incremental policies](../technical-reference/method-evidence/categorical-incremental.md)
 to see which settings it checked.

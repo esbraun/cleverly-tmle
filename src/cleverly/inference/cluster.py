@@ -430,11 +430,14 @@ def influence_variance(
     influence_curve: FloatArray,
     cluster: IntArray | None = None,
     centring: FloatArray | None = None,
+    positive_count: int | None = None,
 ) -> float:
     r"""Variance of an estimator from its influence curve.
 
-    With independent rows this is :math:`\widehat{\mathrm{var}}(\mathrm{IC};\,
-    \mathrm{ddof}=1)/n`. With clusters it is the delete-one-cluster jackknife of the
+    With independent rows of positive weight this is :math:`\widehat{\mathrm{var}}(\mathrm{IC};\,
+    \mathrm{ddof}=1)/n`. When some weights are zero, the mean and degrees of freedom use only
+    positive rows, while the curve retains its full-sample scale.
+    With clusters it is the delete-one-cluster jackknife of the
     linearised estimate (CV3 of MacKinnon, Nielsen and Webb (2023), eq. 18):
 
     .. math::
@@ -467,6 +470,8 @@ def influence_variance(
         the ATT, the reference arm's weights for the ATC, each times the stratum indicator for
         a stratum estimate. ``None`` reads one per row, the centring of an unweighted
         estimate. Ignored without ``cluster``.
+    positive_count : int or None, default=None
+        Number of rows with positive observation weight. None counts every row.
 
     Returns
     -------
@@ -481,6 +486,13 @@ def influence_variance(
         raise ValueError("need at least 2 observations to estimate a variance")
 
     if cluster is None:
+        if positive_count is not None and positive_count < n:
+            if positive_count < 2:
+                return float("nan")
+            # Excluded rows contribute exactly zero to both raw sums.
+            m = positive_count
+            centered = np.dot(ic, ic) - ic.sum() ** 2 / m
+            return float(max(centered, 0.0) * m / (m - 1) / n**2)
         return float(np.var(ic, ddof=1) / n)
 
     sums = cluster_sums(ic, cluster)
@@ -1375,6 +1387,7 @@ def influence_covariance(
     influence_curves: FloatArray,
     cluster: IntArray | None = None,
     centring: FloatArray | None = None,
+    positive_count: int | None = None,
 ) -> FloatArray:
     r"""Covariance matrix across several estimands' influence curves.
 
@@ -1396,6 +1409,8 @@ def influence_covariance(
     centring : ndarray or None, default=None
         ``(n,)`` centring mass of each row, shared by every column, or ``(n, k)``, one column
         per estimand, as in :func:`influence_variance`. ``None`` reads one per row.
+    positive_count : int or None, default=None
+        Number of rows with positive observation weight. None counts every row.
 
     Returns
     -------
@@ -1407,6 +1422,14 @@ def influence_covariance(
         raise ValueError(f"expected an (n, m) matrix of influence curves; got shape {ic.shape}")
     n, k = ic.shape
     if cluster is None:
+        if positive_count is not None and positive_count < n:
+            if positive_count < 2:
+                return np.full((k, k), np.nan)
+            m = positive_count
+            sums_ic = ic.sum(axis=0)
+            return np.asarray(
+                (ic.T @ ic - np.outer(sums_ic, sums_ic) / m) * m / (m - 1) / n**2, dtype=float
+            )
         return np.asarray(np.cov(ic, rowvar=False, ddof=1) / n, dtype=float).reshape(k, k)
     sums = cluster_sums(ic, cluster)
     n_clusters = sums.shape[0]

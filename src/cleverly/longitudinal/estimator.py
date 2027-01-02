@@ -6543,7 +6543,7 @@ def _admits_small(fit: RegimenFit) -> bool:
         ``(0.01, 1)`` would have clipped.
     """
     for node in fit.scored_nodes:
-        bounded = fit.cumulative[:, node.time - 1][node.trained_on]
+        bounded = fit.cumulative[:, node.time - 1][node.trained_on & (fit.obs_weights > 0)]
         if bounded.size and float(np.min(bounded)) < CUMULATIVE_BOUND_CAP:
             return True
     return False
@@ -6962,9 +6962,9 @@ def _omission(
     error = float(sum(errors)) * float(scaler.range)
     return _Omission(
         omitted,
-        omitted_ratio(curve, omitted, data.cluster, centring),
+        omitted_ratio(curve, omitted, data.cluster, centring, int(np.count_nonzero(data.weights))),
         error,
-        omission_reach(error, curve, data.cluster, centring),
+        omission_reach(error, curve, data.cluster, centring, int(np.count_nonzero(data.weights))),
     )
 
 
@@ -7174,6 +7174,9 @@ def _estimates(
     # Each regimen's admitted-weight flag, read once and shared by its level and every
     # contrast that reads it.
     admits = {id(fit): truncation != "off" and _admits_small(fit) for fit in fits.values()}
+    positive_count = int(np.count_nonzero(data.weights))
+    # Available estimates are restamped below. Withheld diagnostics need the same mass.
+    withheld_mass = data.weights if data.is_weighted else None
     for key, fit in fits.items():
         name = level_name[id(fit)]
         index[name] = (fit.regimen.label, fit.cause, fit.horizon)
@@ -7205,7 +7208,9 @@ def _estimates(
             level_curve,
             **node_carried((fit, 1.0)),
             n=data.n,
+            positive_count=positive_count,
             cluster=data.cluster,
+            centring=withheld_mass if not supplies_inference(status) else None,
             scale="level",
             alpha=alpha_sig,
             inference=status,
@@ -7303,7 +7308,9 @@ def _estimates(
             contrast_curve,
             **node_carried((fit, 1.0), (base, -1.0)),
             n=data.n,
+            positive_count=positive_count,
             cluster=data.cluster,
+            centring=withheld_mass if not supplies_inference(status) else None,
             scale="difference",
             alpha=alpha_sig,
             inference=status,
@@ -7715,6 +7722,7 @@ def _policy_estimates(
             level_curve,
             **carried((positions[id(fit)], 1.0)),
             n=data.n,
+            positive_count=int(np.count_nonzero(data.weights)),
             cluster=data.cluster,
             scale="level",
             alpha=alpha_sig,
@@ -7788,6 +7796,7 @@ def _policy_estimates(
             contrast_curve,
             **carried((positions[id(fit)], 1.0), (positions[id(base)], -1.0)),
             n=data.n,
+            positive_count=int(np.count_nonzero(data.weights)),
             cluster=data.cluster,
             scale="difference",
             alpha=alpha_sig,
@@ -8608,8 +8617,12 @@ def _coefficient_reading(
     omitted, error = reading
     with np.errstate(over="raise", invalid="raise"):
         try:
-            ratio = omitted_ratio(curve, omitted, data.cluster, mass)
-            reach = omission_reach(error, curve, data.cluster, mass)
+            ratio = omitted_ratio(
+                curve, omitted, data.cluster, mass, int(np.count_nonzero(data.weights))
+            )
+            reach = omission_reach(
+                error, curve, data.cluster, mass, int(np.count_nonzero(data.weights))
+            )
         except (OverflowError, FloatingPointError):
             return _Omission(np.full(data.n, np.inf), 0.0, np.inf, np.inf)
         if not np.isfinite(ratio) or not error >= 0:
@@ -8930,6 +8943,7 @@ def _msm_estimates(
                 float(msm_fit.beta[column]),
                 first_order if record is None else np.ascontiguousarray(record.curve[:, position]),
                 n=data.n,
+                positive_count=int(np.count_nonzero(data.weights)),
                 cluster=data.cluster,
                 scale="level",
                 alpha=alpha_sig,

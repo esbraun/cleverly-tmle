@@ -492,7 +492,9 @@ studies cover a weighted end-of-study fit
 [in sample](../technical-reference/method-evidence/ordinary-weighted-end-of-study-longitudinal-tmle.md)
 and
 [cross-fitted](../technical-reference/method-evidence/cross-fitted-weighted-end-of-study-longitudinal-tmle.md).
-A person with zero weight stays in the data and receives predictions. A clinic where every
+A person with zero weight stays in the data and receives predictions. Counts of people
+following a plan and checks of treatment chances exclude that person.
+A clinic where every
 person has zero weight adds nothing to the count used by a
 [stopping rule](../technical-reference/longitudinal-tmle.md#targeting-options-at-each-node).
 

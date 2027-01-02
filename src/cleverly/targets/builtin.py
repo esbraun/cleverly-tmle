@@ -949,7 +949,10 @@ def _contrast_folds(
     if ctx.fold_transfer is None:
         return None
     spread = sum(
-        influence_variance(unscale(mean.psi, mean.influence_curve, ctx.scaler, "level")[1])
+        influence_variance(
+            unscale(mean.psi, mean.influence_curve, ctx.scaler, "level")[1],
+            positive_count=int(np.count_nonzero(ctx.weights)),
+        )
         for mean in (first, second)
     )
     return replace(ctx.fold_transfer.scaled(sign), reference_variance=float(spread))
