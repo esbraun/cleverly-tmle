@@ -2193,18 +2193,24 @@ class AdaptiveIPTW(TMLE):
             natural_key = next((key for key in solved if key.spec.owner is None), None)
             seen = np.ones_like(g)
             own = residual
+            surface = y
             if natural_key is not None:
                 seen = np.broadcast_to(_ht_terms(natural_key, self.form)[2][index, None], g.shape)
-                own = (
-                    y
-                    - (natural_key.regression_initial if initial else natural_key.regression)[index]
-                )
+                surface = (natural_key.regression_initial if initial else natural_key.regression)[
+                    index
+                ]
+                own = y - surface
             natural = replace(arm, chances=(g,), response=seen, residuals=(own,))
             for name, estimate in items.items():
                 stem = parameter_stem(name)
                 if stem in ("par", "paf"):
                     items[name] = attributable(
-                        estimate, arm, natural, ctx.means[reference].psi, ctx.observed_mean.psi
+                        estimate,
+                        arm,
+                        natural,
+                        ctx.means[reference].psi,
+                        ctx.observed_mean.psi,
+                        surfaces=(updated[:, ref], surface) if stem == "paf" else None,
                     )
                 elif stem == "ey_obs":
                     items[name] = replace(estimate, _record=natural)

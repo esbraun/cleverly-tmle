@@ -110,7 +110,13 @@ from ..msm import (
     solve_projection_tiles,
 )
 from ..utils.bounds import OutcomeScaler, bound
-from ._hidden import AdaptiveRecord, PolicyRecord, adaptive_variance, hidden_variance
+from ._hidden import (
+    AdaptiveRecord,
+    PolicyRecord,
+    _RatioComponent,
+    adaptive_variance,
+    hidden_variance,
+)
 from ._incidence import Leaf
 from ._projection_leverage import (
     DecidingCombination,
@@ -2404,7 +2410,9 @@ class _PolicyInterval:
     largest: float
     reason: str = ""
     exact: float = 0.0
-    fold: tuple[PolicyRecord, PolicyRecord, tuple[float, float]] | None = None
+    fold: tuple[PolicyRecord, PolicyRecord, tuple[float, float], _RatioComponent | None] | None = (
+        None
+    )
 
     @classmethod
     def pooled(
@@ -2417,11 +2425,15 @@ class _PolicyInterval:
         if not folds:
             return cls.mixture(parts, [1.0 / len(parts)] * len(parts))
         assert len(folds) == len(parts)
-        arm = fold_record([a for a, _, _ in folds])
-        natural = fold_record([b for _, b, _ in folds])
+        arm = fold_record([a for a, _, _, _ in folds])
+        natural = fold_record([b for _, b, _, _ in folds])
         assert arm is not None and natural is not None
-        gradients = np.vstack([np.tile(s, (len(a.population.rows), 1)) for a, _, s in folds])
-        bound, _ = observed_variance(arm, natural, alpha, (gradients[:, 0], gradients[:, 1]))
+        gradients = np.vstack([np.tile(s, (len(a.population.rows), 1)) for a, _, s, _ in folds])
+        ratio = tuple(r for *_, r in folds if r is not None)
+        assert not ratio or len(ratio) == len(folds)
+        bound, _ = observed_variance(
+            arm, natural, alpha, (gradients[:, 0], gradients[:, 1]), ratio=ratio or None
+        )
         return cls(bound, 1, variance)
 
     @classmethod
@@ -6981,6 +6993,8 @@ class ArmMean(NamedTuple):
     deciding: DecidingCombination | None = None
     #: The natural course uses the residual from its own outcome update.
     residual: FloatArray | None = None
+    #: Predictions at received treatment from the natural-course solve.
+    surface: FloatArray | None = None
 
 
 def natural_course_mean(
@@ -7006,7 +7020,10 @@ def natural_course_mean(
     psi = float(np.average(prediction, weights=w))
     residual = _residual(outcome, targeted, observed)
     return ArmMean(
-        psi, w * (submodel.observed[:, 0] * residual + prediction - psi), residual=residual
+        psi,
+        w * (submodel.observed[:, 0] * residual + prediction - psi),
+        residual=residual,
+        surface=prediction,
     )
 
 
