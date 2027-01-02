@@ -50,6 +50,11 @@ no interval. If the comparison has an interval only because it accounts
 for a constant level, transforming it later loses that interval. Check the transformed
 result's `supplies_inference` before reading limits.
 
+To change the scale of a comparison, call `result.contrast()` again on the
+original fit with the new `transform=`. With repeated splits, this
+[transforms each comparison](../technical-reference/inference.md#transformed-parameters)
+before taking the median.
+
 A result (`CausalResult`) is a read-only mapping from each row name of the summary, such as `ate` or
 `ey[1]`, to that row's estimate (`ParameterEstimate`). A dose-response curve, a conditional effect
 curve and an exact-event-time survival fit return results with a different shape; [results and

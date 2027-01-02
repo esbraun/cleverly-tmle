@@ -2863,6 +2863,8 @@ class ParameterEstimate:
         default=None, compare=False, repr=False, kw_only=True
     )
     _adaptive_checked: bool = field(init=False, default=False, compare=False, repr=False)
+    # A pooled level can have neither a split contrast nor a variance addition.
+    _pooled: bool = field(default=False, compare=False, repr=False, kw_only=True)
     _split_implicit: bool = field(default=False, compare=False, repr=False, kw_only=True)
     _split_adaptive: bool = field(default=False, compare=False, repr=False, kw_only=True)
     _split_base: float | None = field(default=None, compare=False, repr=False, kw_only=True)
@@ -4738,6 +4740,7 @@ cast(Any, ParameterEstimate).__signature__ = _estimate_signature.replace(
         not in {
             "_adaptive",
             "_adaptive_pair",
+            "_pooled",
             "_split_implicit",
             "_split_adaptive",
             "_split_base",
@@ -6854,6 +6857,7 @@ def median_estimates(
             if undecided or parts[0].inference == UNSEEN_HISTORY_STATUS
             else None,
             support=parts[0].support._ordinary,
+            _pooled=True,
             # False records a checked split contrast even when all additions
             # vanish. It still uses the skew correction on its inference scale.
             _split_added=added if added or checked or any(p._contrast for p in parts) else None,

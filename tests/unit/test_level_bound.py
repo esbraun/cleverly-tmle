@@ -429,7 +429,7 @@ def test_mixed_adaptive_median(tmp_path):
     import cleverly
     from cleverly.estimators import AdaptiveIPTW
     from cleverly.inference import Transform, median_estimates
-    from cleverly.inference.results import smooth_contrast, transform_estimate
+    from cleverly.inference.results import median_derived, smooth_contrast, transform_estimate
     from cleverly.interventions import Rule, Static
 
     i = np.arange(800)
@@ -467,8 +467,8 @@ def test_mixed_adaptive_median(tmp_path):
     name = next(k for k in ordinary.estimates if k.startswith("ate"))
     assert ordinary[name]._adaptive_checked and not ordinary[name]._restored
     assert restored[name]._restored
-    # Pool the split records before fit-level support is attached. Use the
-    # stored median itself for later functions, without recomputing by split.
+    # Pool before fit-level support is attached. Read the stored median for
+    # the ratio and the original splits for the transformed interval.
     for first, second in ((ordinary, restored), (restored, ordinary)):
         draws = (first.repeats[0], second.repeats[0])
         pooled = median_estimates([draw.estimates for draw in draws])
@@ -478,7 +478,14 @@ def test_mixed_adaptive_median(tmp_path):
         for fit in (result, cleverly.load(path)):
             e = fit[name]
             assert e.supplies_inference and e.ci == pooled[name].ci
-            assert transform_estimate(e, Transform.log()).inference == restored[name]._level_loss
+            with pytest.raises(ValueError):
+                transform_estimate(e, Transform.log())
+            mapped = median_derived(
+                [draw.estimates for draw in fit.repeats],
+                lambda estimates: estimates[name],
+                transform=Transform.log(),
+            )
+            assert mapped.inference == restored[name]._level_loss
             ratio = smooth_contrast(
                 fit.estimates,
                 lambda v: v[0] / v[1],

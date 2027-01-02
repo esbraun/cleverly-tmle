@@ -3501,6 +3501,13 @@ $\nabla h$ and $f'$ and applies the chain rule. The limits are sorted after the 
 decreasing $f$ gives an ordered interval. `drtmle` does not sort them. A `Transform` built
 from lambdas does not pickle. A fit never stores a transformed estimate.
 
+With repeated splits, `result.contrast(h, names, transform=f)` applies $f$ within
+each split. Both the variance and the displacement from the median enter the
+pooling rule on that scale. The median alone cannot recover those terms.
+`cleverly.inference.results.transform_estimate` raises `ValueError` on a pooled
+median or an estimate that already has a transform. To change scales, apply
+the new transform once to each original estimate before calling `median_estimates`.
+
 For the same positive quotient $h=x/y$ and analytic gradient $(1/y,-x/y^2)$,
 `Transform.log()` and `scale="ratio"` both apply the log slope $1/h$. Their standard
 errors and intervals agree. Their p-values agree at a common positive null.

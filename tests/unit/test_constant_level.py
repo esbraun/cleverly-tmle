@@ -2386,7 +2386,10 @@ def test_level_pair_median():
     draws = [{"d": d}] * 3
     median = median_estimates(draws)["d"]
     assert median.inference == "constant_arm_cell_plugin"
-    assert transform_estimate(median, Transform.log()).inference == median.inference
+    with pytest.raises(ValueError):
+        transform_estimate(median, Transform.log())
+    mapped = transform_estimate(d, Transform.log())
+    assert median_estimates([{"d": mapped}] * 3)["d"].inference == median.inference
     assert d.supplies_inference
 
 
