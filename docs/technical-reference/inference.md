@@ -639,6 +639,13 @@ with one contributing risk per plan and spacing $h>0$, the difference in time
 lost has limits $[hL,hU]$ and the difference in survival time has limits
 $[-hU,-hL]$. Unequal absolute weights do not give this identity.
 
+Subtract the original risks from one fit. Rebuilding them through identity
+contrasts can lose a refusal, and combining derived pairs can give conflicting
+decisions. A tiny offset or a slight difference in the absolute weights can
+round away or cause the fit to withhold the interval. A nonlinear function
+with the same value and slopes as subtraction at the fitted risks can inherit
+the subtraction interval.
+
 For a non-unit scale, supply the opposite slopes with `gradient=` in `result.contrast()`
 or give the weights to `linear_functional`. Without declared slopes a scaled difference with
 a constant level is withheld. If stored differences that account for a constant level
