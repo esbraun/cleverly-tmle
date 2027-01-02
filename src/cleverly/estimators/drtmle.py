@@ -190,6 +190,7 @@ from .composite import (
     composite_state,
     composite_view,
     missing_data_route,
+    unidentified_targets,
 )
 from .ctmle import CTMLE
 from .reduced import (
@@ -2188,6 +2189,9 @@ class DRTMLE(TMLE):
             if self.guard:
                 self._refuse_classifier_regression_slots(route, data)
             return
+        if data.has_missing_treatment and (self.estimands is None or self.estimands == "all"):
+            # The shared preflight drops these from the default and "all" lists only later.
+            estimands = tuple(name for name in estimands if name not in unidentified_targets())
         outside = [name for name in estimands if name not in MEAN_GROUP_ESTIMANDS]
         if outside:
             raise CapabilityError(
